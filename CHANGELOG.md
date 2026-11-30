@@ -13,13 +13,18 @@ if it hasn't been released yet.
   use Add: Mac Window… (pick it in macOS's own window picker), Camera (any camera the Mac sees),
   or Phone Slot. Side by Side puts them in a row, and Layout › Free (or Edit) lets you drag each
   picture where you want it and drag its corner to make it bigger or smaller; edges and middles
-  snap to each other and to the Stage. Each picture's chip in the control bar (or right-click it
-  while editing) moves it, swaps the window or camera, or removes it.
-- Layout › Save Layout As… keeps the arrangement under a name, such as "Camera + Phone + Mac
-  window", to bring back from the Layout menu; Update, Rename and Delete are there too, and the
-  Stage reopens as you left it. A window can't be remembered from one launch to the next
-  (macOS only hands one over for the moment), so a saved layout's window shows a "Choose
-  Window…" button after a restart; its place in the layout is kept.
+  snap to each other and to the Stage. Each picture's chip arrow in the control bar (or
+  right-click it while editing) moves it, swaps the window or camera, or removes it.
+- Scenes: several setups ready to switch between. Scenes › Make a Scene of This Setup… (then
+  New Scene… for more) adds a button per scene to the control bar; click one to switch.
+  Changes you make are kept in the scene you're on, and the Stage reopens as you left it. A
+  window can't be remembered from one launch to the next (macOS only hands one over for the
+  moment), so after a restart its place shows a "Choose Window…" button.
+- Click a phone, window or camera chip in the control bar to show or hide it on the Stage; its
+  arrow has its options. A window or camera can be turned a quarter turn (Rotate Right/Left),
+  for a camera mounted on its side.
+- While editing, every picture has corner handles that are easy to grab, and a picture against
+  the Stage's edge can still be made bigger.
 - Cameras and window captures only run while the Stage is open, so a camera's light goes off
   when you close it. macOS asks for camera access the first time.
 

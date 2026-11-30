@@ -23,13 +23,30 @@ public struct StageItem: Codable, Equatable, Identifiable {
     /// Where it goes in a free arrangement, as fractions of the Stage's width and height (y
     /// pointing down). The picture fits inside this box, centered. Nil until it has been placed.
     public var frame: StageRect?
+    /// Quarter turns clockwise the picture is turned on the Stage (0 to 3), e.g. for a camera
+    /// mounted on its side. Nil for none.
+    public var turns: Int?
+    /// Kept in the scene but not shown for now (its chip in the control bar is off). Nil for shown.
+    public var hidden: Bool?
 
-    public init(id: UUID = UUID(), kind: StageSourceKind, key: String, label: String, frame: StageRect? = nil) {
+    public init(id: UUID = UUID(), kind: StageSourceKind, key: String, label: String, frame: StageRect? = nil, turns: Int? = nil, hidden: Bool? = nil) {
         self.id = id
         self.kind = kind
         self.key = key
         self.label = label
         self.frame = frame
+        self.turns = turns
+        self.hidden = hidden
+    }
+
+    /// Quarter turns clockwise, 0 to 3.
+    public var quarterTurns: Int { ((turns ?? 0) % 4 + 4) % 4 }
+
+    public var isHidden: Bool { hidden ?? false }
+
+    /// The shape (width over height) of a picture of this shape once the item's turns apply.
+    public func turnedAspect(_ aspect: Double) -> Double {
+        quarterTurns % 2 == 1 && aspect > 0 ? 1 / aspect : aspect
     }
 }
 
@@ -106,8 +123,8 @@ extension StageRect {
     }
 
     /// Resized by dragging `corner` by (`dx`, `dy`) while the opposite corner stays put and the
-    /// shape stays the same, no smaller than `minWidth` wide (unless `bounds` leaves no room)
-    /// and no bigger than fits inside `bounds`.
+    /// shape stays the same, no smaller than `minWidth` wide and no bigger than `bounds`. Near an
+    /// edge it grows by moving away from the edge, so it always stays inside `bounds`.
     public func resizing(corner: StageCorner, dx: Double, dy: Double, minWidth: Double, bounds: StageRect) -> StageRect {
         guard width > 0, height > 0 else { return self }
         // Dragging outward grows it, whichever corner it is.
@@ -117,11 +134,10 @@ extension StageRect {
         let ratio = height / width
         let anchorX = corner.isLeft ? maxX : x
         let anchorY = corner.isTop ? maxY : y
-        let roomX = corner.isLeft ? anchorX - bounds.x : bounds.maxX - anchorX
-        let roomY = corner.isTop ? anchorY - bounds.y : bounds.maxY - anchorY
-        let newWidth = max(0, min(max(minWidth, width * scale), roomX, roomY / ratio))
+        let newWidth = max(0, min(max(minWidth, width * scale), bounds.width, bounds.height / ratio))
         let newHeight = newWidth * ratio
         return StageRect(x: corner.isLeft ? anchorX - newWidth : anchorX, y: corner.isTop ? anchorY - newHeight : anchorY, width: newWidth, height: newHeight)
+            .clamped(inside: bounds)
     }
 }
 

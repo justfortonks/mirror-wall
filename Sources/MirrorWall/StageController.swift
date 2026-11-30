@@ -17,7 +17,7 @@ final class StageController: ObservableObject {
     /// What's on the Stage now.
     @Published private(set) var arrangement: StageArrangement
     @Published private(set) var savedLayouts: [SavedStageLayout]
-    /// The saved layout the Stage was last set to, which `isModified` compares against.
+    /// The scene the Stage is showing (every change is kept in it), if any.
     @Published private(set) var currentLayoutID: UUID?
     /// Layout editing: pictures can be dragged and resized.
     @Published var isEditing = false
@@ -175,10 +175,10 @@ final class StageController: ObservableObject {
             return size.width / size.height
         case .window:
             guard let size = windowSources[item.key]?.pixelSize, size.height > 0 else { return nil }
-            return Double(size.width / size.height)
+            return item.turnedAspect(Double(size.width / size.height))
         case .camera:
             guard let size = cameraSources[item.key]?.pixelSize, size.height > 0 else { return nil }
-            return Double(size.width / size.height)
+            return item.turnedAspect(Double(size.width / size.height))
         }
     }
 
@@ -208,6 +208,7 @@ final class StageController: ObservableObject {
         var shown: [(item: StageItem, picture: Bool, aspect: Double?)] = []
         for item in arrangement.items {
             let picture = hasPicture(item)
+            if item.isHidden { continue }
             if item.kind == .phone, !picture, !holdsPlaces { continue }
             shown.append((item, picture, aspect(of: item)))
         }
@@ -384,6 +385,38 @@ final class StageController: ObservableObject {
         persist()
     }
 
+    /// Shows or hides a picture, keeping its place in the scene (the control bar's chips).
+    func setHidden(_ item: StageItem, _ hidden: Bool) {
+        guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
+        arrangement.items[index].hidden = hidden ? true : nil
+        if hidden, selectedID == item.id { selectedID = nil }
+        reconcileSources()
+        persist()
+    }
+
+    /// A phone's chip: shows or hides its picture, putting the phone on the Stage first if it
+    /// isn't.
+    func togglePhone(_ slot: Slot) {
+        if let item = arrangement.items.first(where: { $0.kind == .phone && $0.key == String(slot.id) }) {
+            setHidden(item, !item.isHidden)
+        } else {
+            addPhone(slot)
+        }
+    }
+
+    /// Whether a phone's picture is on the Stage now (on, and not hidden).
+    func phoneIsShown(_ slot: Slot) -> Bool {
+        arrangement.items.contains { $0.kind == .phone && $0.key == String(slot.id) && !$0.isHidden }
+    }
+
+    /// Turns a window's or camera's picture a quarter turn: 1 clockwise, -1 counterclockwise.
+    func rotate(_ item: StageItem, by step: Int) {
+        guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let turns = ((arrangement.items[index].quarterTurns + step) % 4 + 4) % 4
+        arrangement.items[index].turns = turns == 0 ? nil : turns
+        persist()
+    }
+
     /// Takes an item off the Stage. A phone's slot stays; it's just off the Stage.
     func remove(_ item: StageItem) {
         if item.kind == .phone, let phone = slot(for: item) {
@@ -423,7 +456,8 @@ final class StageController: ObservableObject {
     /// Makes the running sources match the items: a camera for each camera item, and while the
     /// Stage is open, every window and camera in use running, the rest stopped.
     private func reconcileSources() {
-        let cameraKeys = Set(arrangement.items.filter { $0.kind == .camera }.map(\.key))
+        // A hidden camera is let go, so its light goes off.
+        let cameraKeys = Set(arrangement.items.filter { $0.kind == .camera && !$0.isHidden }.map(\.key))
         for key in cameraKeys where cameraSources[key] == nil {
             let label = arrangement.items.first { $0.kind == .camera && $0.key == key }?.label ?? "Camera"
             let source = StageCameraSource(deviceID: key, name: label)
@@ -439,7 +473,7 @@ final class StageController: ObservableObject {
             if isVisible { source.start() } else { source.stop() }
         }
 
-        let windowKeys = Set(arrangement.items.filter { $0.kind == .window }.map(\.key))
+        let windowKeys = Set(arrangement.items.filter { $0.kind == .window && !$0.isHidden }.map(\.key))
         for (key, source) in windowSources {
             if isVisible, windowKeys.contains(key) { source.start() } else { source.stop() }
         }
@@ -471,20 +505,18 @@ final class StageController: ObservableObject {
         return StageCameraSource.devices()
     }
 
-    // MARK: - Saved layouts
+    // MARK: - Scenes
 
+    /// The scene the Stage is showing, which every change is saved into. Nil until a scene has
+    /// been made.
     var currentLayout: SavedStageLayout? {
         currentLayoutID.flatMap { id in savedLayouts.first { $0.id == id } }
     }
 
-    /// Whether the Stage differs from the saved layout it was set to.
-    var isModified: Bool {
-        currentLayout.map { $0.arrangement != arrangement } ?? false
-    }
-
-    /// Sets the Stage to a saved layout: its items where it put them, and its phones on the
+    /// Switches the Stage to a scene: its pictures where it put them, and its phones on the
     /// Stage (others off).
     func apply(_ layout: SavedStageLayout) {
+        guard layout.id != currentLayoutID else { return }
         arrangement = layout.arrangement
         currentLayoutID = layout.id
         selectedID = nil
@@ -504,22 +536,18 @@ final class StageController: ObservableObject {
         WindowFeedName.unique(name, among: savedLayouts.filter { $0.id != id }.map(\.name))
     }
 
-    func promptSaveAs() {
-        let suggestion = uniqueName(arrangement.items.contains { $0.kind == .camera } ? "Camera Layout" : "My Layout")
-        guard let name = StagePrompt.ask(title: "Save this layout", message: "Name it so you can bring it back from the Layout menu.", initial: suggestion, button: "Save") else { return }
+    /// Makes a new scene, starting as a copy of what's on the Stage now, and switches to it.
+    func promptNewScene() {
+        let suggestion = uniqueName("Scene \(savedLayouts.count + 1)")
+        let message = savedLayouts.isEmpty
+            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now; changes you make are kept in it."
+            : "It starts as a copy of what's on the Stage now. Changes you make are kept in the scene you're on."
+        guard let name = StagePrompt.ask(title: "New scene", message: message, initial: suggestion, button: "Create") else { return }
         let layout = SavedStageLayout(name: uniqueName(name), arrangement: arrangement)
         savedLayouts.append(layout)
         currentLayoutID = layout.id
         persistSavedLayouts()
         persist()
-    }
-
-    /// Saves what's on the Stage over the layout it started from.
-    func updateCurrentLayout() {
-        guard let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }) else { return }
-        savedLayouts[index].arrangement = arrangement
-        persistSavedLayouts()
-        objectWillChange.send()
     }
 
     func promptRename() {
@@ -531,18 +559,31 @@ final class StageController: ObservableObject {
 
     func promptDelete() {
         guard let current = currentLayout,
-              StagePrompt.confirm(title: "Delete “\(current.name)”?", message: "The Stage keeps what's on it now; only the saved layout goes.", button: "Delete") else { return }
+              StagePrompt.confirm(title: "Delete the scene “\(current.name)”?", message: "The Stage keeps showing what's on it now.", button: "Delete") else { return }
         savedLayouts.removeAll { $0.id == current.id }
         currentLayoutID = nil
         persistSavedLayouts()
         persist()
     }
 
+    /// Moves the current scene one place earlier (-1) or later (+1) in the scene buttons.
+    func moveCurrentScene(by step: Int) {
+        guard let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }),
+              savedLayouts.indices.contains(index + step) else { return }
+        savedLayouts.swapAt(index, index + step)
+        persistSavedLayouts()
+    }
+
     // MARK: - Saving
 
+    /// Saves what's on the Stage, into the current scene too.
     private func persist() {
         if let data = try? JSONEncoder().encode(arrangement) { defaults.set(data, forKey: Self.arrangementKey) }
         if let id = currentLayoutID { defaults.set(id.uuidString, forKey: Self.currentLayoutKey) } else { defaults.removeObject(forKey: Self.currentLayoutKey) }
+        if let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }), savedLayouts[index].arrangement != arrangement {
+            savedLayouts[index].arrangement = arrangement
+            persistSavedLayouts()
+        }
     }
 
     private func persistSavedLayouts() {

@@ -973,10 +973,28 @@ final class StageSceneTests: XCTestCase {
         let tiny = rect.resizing(corner: .bottomRight, dx: -500, dy: -500, minWidth: 40, bounds: area)
         XCTAssertEqual(tiny.width, 40, accuracy: 0.0001)
         XCTAssertEqual(tiny.height, 20, accuracy: 0.0001)
-        // Growing toward the right edge, which is 900 away from x = 100, stops there.
+        // Growing past the right edge stops at the Stage's width, moving left to stay inside.
         let huge = rect.resizing(corner: .bottomRight, dx: 5000, dy: 2500, minWidth: 40, bounds: area)
-        XCTAssertEqual(huge.maxX, 1000, accuracy: 0.0001)
+        XCTAssertEqual(huge.width, 1000, accuracy: 0.0001)
+        XCTAssertEqual(huge.x, 0, accuracy: 0.0001)
         XCTAssertEqual(huge.width / huge.height, 2, accuracy: 0.0001)
+        // Against the right edge, dragging the right corner out still grows it, leftward.
+        let atEdge = StageRect(x: 800, y: 100, width: 200, height: 100)
+        let grown = atEdge.resizing(corner: .bottomRight, dx: 100, dy: 50, minWidth: 40, bounds: area)
+        XCTAssertEqual(grown.width, 300, accuracy: 0.0001)
+        XCTAssertEqual(grown.maxX, 1000, accuracy: 0.0001)
+    }
+
+    func testTurnsSwapTheShape() {
+        var item = StageItem(kind: .camera, key: "c", label: "Cam")
+        XCTAssertEqual(item.turnedAspect(16.0 / 9.0), 16.0 / 9.0, accuracy: 0.0001)
+        item.turns = 1
+        XCTAssertEqual(item.turnedAspect(16.0 / 9.0), 9.0 / 16.0, accuracy: 0.0001)
+        item.turns = 2
+        XCTAssertEqual(item.turnedAspect(2), 2, accuracy: 0.0001)
+        item.turns = -1
+        XCTAssertEqual(item.quarterTurns, 3)
+        XCTAssertFalse(item.isHidden)
     }
 
     func testSnapPullsEdgesAndMiddlesToTargets() {

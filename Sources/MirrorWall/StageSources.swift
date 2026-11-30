@@ -83,12 +83,18 @@ final class StagePictureRelay {
 /// Shows a captured window's pictures, straight from the capture's memory, with no copying.
 struct StageSurfaceView: NSViewRepresentable {
     let relay: StagePictureRelay
+    /// Quarter turns clockwise.
+    var turns = 0
 
     func makeNSView(context: Context) -> SurfaceHostView {
-        SurfaceHostView(relay: relay)
+        let view = SurfaceHostView(relay: relay)
+        view.turns = turns
+        return view
     }
 
-    func updateNSView(_ view: SurfaceHostView, context: Context) {}
+    func updateNSView(_ view: SurfaceHostView, context: Context) {
+        view.turns = turns
+    }
 
     static func dismantleNSView(_ view: SurfaceHostView, coordinator: ()) {
         view.detach()
@@ -97,13 +103,21 @@ struct StageSurfaceView: NSViewRepresentable {
     final class SurfaceHostView: NSView {
         private let relay: StagePictureRelay
         private var token: UUID?
+        private let picture = CALayer()
+
+        var turns = 0 {
+            didSet { if turns != oldValue { needsLayout = true } }
+        }
 
         init(relay: StagePictureRelay) {
             self.relay = relay
             super.init(frame: .zero)
+            let host = CALayer()
+            host.backgroundColor = NSColor.black.cgColor
+            picture.contentsGravity = .resizeAspect
+            host.addSublayer(picture)
+            layer = host
             wantsLayer = true
-            layer?.backgroundColor = NSColor.black.cgColor
-            layer?.contentsGravity = .resizeAspect
             token = relay.add { [weak self] surface in self?.show(surface) }
             if let surface = relay.latest { show(surface) }
         }
@@ -114,8 +128,13 @@ struct StageSurfaceView: NSViewRepresentable {
         private func show(_ surface: IOSurface) {
             CATransaction.begin()
             CATransaction.setDisableActions(true)
-            layer?.contents = surface
+            picture.contents = surface
             CATransaction.commit()
+        }
+
+        override func layout() {
+            super.layout()
+            layOutTurned(picture, in: bounds, turns: turns)
         }
 
         func detach() {
@@ -448,15 +467,25 @@ final class StageCameraSource: ObservableObject {
 /// Shows a camera's picture.
 struct StageCameraPreview: NSViewRepresentable {
     let session: AVCaptureSession
+    /// Quarter turns clockwise.
+    var turns = 0
 
     func makeNSView(context: Context) -> CameraHostView {
-        CameraHostView(session: session)
+        let view = CameraHostView(session: session)
+        view.turns = turns
+        return view
     }
 
-    func updateNSView(_ view: CameraHostView, context: Context) {}
+    func updateNSView(_ view: CameraHostView, context: Context) {
+        view.turns = turns
+    }
 
     final class CameraHostView: NSView {
         private let preview: AVCaptureVideoPreviewLayer
+
+        var turns = 0 {
+            didSet { if turns != oldValue { needsLayout = true } }
+        }
 
         init(session: AVCaptureSession) {
             preview = AVCaptureVideoPreviewLayer(session: session)
@@ -477,10 +506,22 @@ struct StageCameraPreview: NSViewRepresentable {
 
         override func layout() {
             super.layout()
-            CATransaction.begin()
-            CATransaction.setDisableActions(true)
-            preview.frame = bounds
-            CATransaction.commit()
+            layOutTurned(preview, in: bounds, turns: turns)
         }
     }
+}
+
+/// Fills `bounds` with `layer` turned this many quarter turns clockwise: the layer is laid out
+/// at the turned size and rotated about the middle, so the picture keeps its shape.
+func layOutTurned(_ layer: CALayer, in bounds: CGRect, turns: Int) {
+    let quarter = ((turns % 4) + 4) % 4
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    layer.setAffineTransform(.identity)
+    let size = quarter % 2 == 1 ? CGSize(width: bounds.height, height: bounds.width) : bounds.size
+    layer.bounds = CGRect(origin: .zero, size: size)
+    layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
+    // The view's layer has y pointing up, so a clockwise turn is a negative angle.
+    layer.setAffineTransform(CGAffineTransform(rotationAngle: -CGFloat(quarter) * .pi / 2))
+    CATransaction.commit()
 }

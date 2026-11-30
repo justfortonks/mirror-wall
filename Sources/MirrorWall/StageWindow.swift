@@ -123,6 +123,9 @@ struct StageView: View {
             Menu("Layout") {
                 StageLayoutItems(stage: stage)
             }
+            Menu("Scenes") {
+                StageSceneItems(stage: stage)
+            }
             Button(stage.isEditing ? "Done Editing" : "Edit Layout") { stage.toggleEditing() }
             Toggle("Show Caption Bar", isOn: $showsCaption)
             Divider()
@@ -170,8 +173,12 @@ private struct StageControls: View {
     var body: some View {
         let sources = stage.arrangement.items.filter { $0.kind != .phone }
         HStack(spacing: 4) {
+            if !stage.savedLayouts.isEmpty {
+                StageSceneButtons(stage: stage)
+                Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 2)
+            }
             ForEach(connected) { slot in
-                StageSlotChip(slot: slot, store: store)
+                StageSlotChip(slot: slot, store: store, stage: stage)
             }
             ForEach(sources) { item in
                 StageSourceChip(stage: stage, item: item)
@@ -197,7 +204,14 @@ private struct StageControls: View {
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("How the pictures are arranged, and your saved layouts")
+            .help("How the pictures are arranged")
+            Menu { StageSceneItems(stage: stage) } label: {
+                HUDLabel(title: stage.savedLayouts.isEmpty ? "Scenes" : nil, systemImage: "square.stack.3d.up")
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Scenes: setups you can switch between")
             Button { stage.toggleEditing() } label: {
                 HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
             }
@@ -265,13 +279,21 @@ private struct StageSlotChip: View {
     @CurrentTheme private var theme
     @ObservedObject var slot: Slot
     let store: SlotStore
+    @ObservedObject var stage: StageController
 
     var body: some View {
-        Menu {
-            Toggle("On Stage", isOn: Binding(
-                get: { slot.showsOnStage },
-                set: { store.setShowsOnStage(slot, on: $0) }
-            ))
+        let shown = stage.phoneIsShown(slot)
+        StageChip(isOn: shown, help: shown ? "On the Stage. Click to take it off; the arrow has this phone's options." : "Off the Stage. Click to put it on.") {
+            stage.togglePhone(slot)
+        } label: {
+            HStack(spacing: 6) {
+                Circle().fill(theme.statusColor(slot.state)).frame(width: 8, height: 8)
+                Text(slot.phoneName ?? slot.name).lineLimit(1)
+                if slot.recordingSince != nil {
+                    Text("REC").foregroundStyle(theme.red)
+                }
+            }
+        } menu: {
             Toggle("Phone Bezel", isOn: Binding(
                 get: { slot.showsBezel },
                 set: { store.setBezel(slot, on: $0) }
@@ -290,26 +312,53 @@ private struct StageSlotChip: View {
                 Button("Open in Own Window") { store.openOwnWindow(slot) }
             }
             Button("More in the Wall…") { MainWindow.show() }
-        } label: {
-            HStack(spacing: 6) {
-                Circle().fill(theme.statusColor(slot.state)).frame(width: 8, height: 8)
-                Text(slot.phoneName ?? slot.name).lineLimit(1)
-                if slot.recordingSince != nil {
-                    Text("REC").foregroundStyle(theme.red)
-                }
+            if let item = stage.arrangement.items.first(where: { $0.kind == .phone && $0.key == String(slot.id) }) {
+                Divider()
+                StageItemMenuItems(stage: stage, item: item)
             }
-            .font(theme.font(12, .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
-            .opacity(slot.showsOnStage ? 1 : 0.55)
-            .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
+    }
+}
+
+/// A chip in the control bar: clicking it shows or hides that picture on the Stage, and its
+/// arrow opens the picture's options.
+private struct StageChip<Label: View, Items: View>: View {
+    @CurrentTheme private var theme
+    let isOn: Bool
+    let help: String
+    let toggle: () -> Void
+    @ViewBuilder let label: () -> Label
+    @ViewBuilder let menu: () -> Items
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: toggle) {
+                label()
+                    .padding(.leading, 10)
+                    .padding(.trailing, 4)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            Menu { menu() } label: {
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 6)
+                    .frame(height: 28)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .font(theme.font(12, .semibold))
+        .foregroundStyle(.white)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(isOn ? 0.18 : 0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(isOn ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
+        .opacity(isOn ? 1 : 0.6)
         .fixedSize()
-        .help(slot.showsOnStage ? "On the Stage. Click for this phone's options." : "Off the Stage. Click to put it back.")
+        .help(help)
     }
 }
 
@@ -320,8 +369,8 @@ private struct StageSourceChip: View {
     let item: StageItem
 
     var body: some View {
-        Menu {
-            StageItemMenuItems(stage: stage, item: item)
+        StageChip(isOn: !item.isHidden, help: helpText) {
+            stage.setHidden(item, !item.isHidden)
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: item.kind == .camera ? "video.fill" : "macwindow")
@@ -330,17 +379,14 @@ private struct StageSourceChip: View {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
             }
-            .font(theme.font(12, .semibold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 10)
-            .frame(height: 28)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.1)))
-            .contentShape(Rectangle())
+        } menu: {
+            StageItemMenuItems(stage: stage, item: item)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(hidden ? "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is frozen. Bring it back to move it again." : "Click for this picture's options.")
+    }
+
+    private var helpText: String {
+        if hidden { return "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is frozen. Bring it back to move it again." }
+        return item.isHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options."
     }
 
     /// A window macOS isn't drawing, so its picture is stuck.
@@ -368,6 +414,11 @@ struct StageItemMenuItems: View {
             Divider()
         case .phone:
             EmptyView()
+        }
+        if item.kind != .phone {
+            Button("Rotate Right") { stage.rotate(item, by: 1) }
+            Button("Rotate Left") { stage.rotate(item, by: -1) }
+            Divider()
         }
         Button(stage.arrangement.isFree ? "Send Backward" : "Move Left") { stage.moveItem(item.id, by: -1) }
             .disabled(!stage.canMoveItem(item.id, by: -1))
@@ -432,7 +483,7 @@ private struct StageItemContent: View {
             }
         case .camera:
             if let source = stage.cameraSource(for: item) {
-                StageCameraTile(source: source)
+                StageCameraTile(source: source, turns: item.quarterTurns)
             } else {
                 StagePlaceholder(systemImage: "video", title: item.label, detail: "Starting…")
             }
@@ -452,7 +503,7 @@ private struct StageWindowTile: View {
                 stage.chooseWindow(for: item)
             }
         } else {
-            StageSurfaceView(relay: source.relay)
+            StageSurfaceView(relay: source.relay, turns: item.quarterTurns)
                 .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
@@ -462,11 +513,12 @@ private struct StageWindowTile: View {
 /// A camera's picture, or why there isn't one.
 private struct StageCameraTile: View {
     @ObservedObject var source: StageCameraSource
+    let turns: Int
 
     var body: some View {
         switch source.status {
         case .live:
-            StageCameraPreview(session: source.session)
+            StageCameraPreview(session: source.session, turns: turns)
                 .background(Color.black)
         case .starting:
             StagePlaceholder(systemImage: "video", title: source.name, detail: "Starting the camera…")
@@ -562,7 +614,10 @@ private struct StageEditItem: View {
     @State private var moveStart: StageRect?
     @State private var resizeStart: StageRect?
 
-    private let handleSize: CGFloat = 16
+    /// The dot drawn at each corner, and the square inside the corner that grabs it: big, and
+    /// inside the picture, so one click is enough.
+    private let handleSize: CGFloat = 14
+    private let grabSize: CGFloat = 34
 
     var body: some View {
         let selected = stage.selectedID == entry.id
@@ -586,10 +641,10 @@ private struct StageEditItem: View {
                     .padding(6)
                     .allowsHitTesting(false)
             }
-            .overlay(alignment: .topLeading) { if selected { handle(.topLeft) } }
-            .overlay(alignment: .topTrailing) { if selected { handle(.topRight) } }
-            .overlay(alignment: .bottomLeading) { if selected { handle(.bottomLeft) } }
-            .overlay(alignment: .bottomTrailing) { if selected { handle(.bottomRight) } }
+            .overlay(alignment: .topLeading) { handle(.topLeft, selected: selected) }
+            .overlay(alignment: .topTrailing) { handle(.topRight, selected: selected) }
+            .overlay(alignment: .bottomLeading) { handle(.bottomLeft, selected: selected) }
+            .overlay(alignment: .bottomTrailing) { handle(.bottomRight, selected: selected) }
             .contentShape(Rectangle())
             .onTapGesture { stage.select(entry.id) }
             .gesture(moveGesture)
@@ -601,13 +656,28 @@ private struct StageEditItem: View {
         StageRect(x: 0, y: 0, width: area.width, height: area.height)
     }
 
-    private func handle(_ corner: StageCorner) -> some View {
-        Circle()
-            .fill(Color.accentColor)
-            .overlay(Circle().strokeBorder(Color.white, lineWidth: 2))
-            .frame(width: handleSize, height: handleSize)
-            .offset(x: corner.isLeft ? -handleSize / 2 : handleSize / 2, y: corner.isTop ? -handleSize / 2 : handleSize / 2)
-            .gesture(resizeGesture(corner))
+    private func handle(_ corner: StageCorner, selected: Bool) -> some View {
+        let alignment: Alignment
+        switch corner {
+        case .topLeft: alignment = .topLeading
+        case .topRight: alignment = .topTrailing
+        case .bottomLeft: alignment = .bottomLeading
+        case .bottomRight: alignment = .bottomTrailing
+        }
+        return ZStack(alignment: alignment) {
+            Color.white.opacity(0.001)
+            Circle()
+                .fill(selected ? Color.accentColor : Color.white)
+                .overlay(Circle().strokeBorder(selected ? Color.white : Color.black.opacity(0.5), lineWidth: 2))
+                .frame(width: handleSize, height: handleSize)
+                .offset(x: corner.isLeft ? -handleSize / 3 : handleSize / 3, y: corner.isTop ? -handleSize / 3 : handleSize / 3)
+        }
+        .frame(width: grabSize, height: grabSize)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            if inside { NSCursor.crosshair.push() } else { NSCursor.pop() }
+        }
+        .highPriorityGesture(resizeGesture(corner))
     }
 
     private var moveGesture: some Gesture {
@@ -783,22 +853,56 @@ struct StageLayoutItems: View {
             get: { stage.arrangement.isFree },
             set: { _ in stage.makeFree() }
         ))
-        if !stage.savedLayouts.isEmpty {
-            Divider()
-            ForEach(stage.savedLayouts) { saved in
-                Toggle(saved.name, isOn: Binding(
-                    get: { stage.currentLayoutID == saved.id && !stage.isModified },
-                    set: { _ in stage.apply(saved) }
-                ))
-            }
+    }
+}
+
+/// The scenes, ticked for the one showing, and making, renaming and deleting them. For the
+/// Scenes button, the View menu and the Stage's own menu.
+struct StageSceneItems: View {
+    @ObservedObject var stage: StageController
+
+    var body: some View {
+        ForEach(stage.savedLayouts) { scene in
+            Toggle(scene.name, isOn: Binding(
+                get: { stage.currentLayoutID == scene.id },
+                set: { _ in stage.apply(scene) }
+            ))
         }
-        Divider()
-        Button("Save Layout As…") { stage.promptSaveAs() }
+        if !stage.savedLayouts.isEmpty { Divider() }
+        Button(stage.savedLayouts.isEmpty ? "Make a Scene of This Setup…" : "New Scene…") { stage.promptNewScene() }
         if let current = stage.currentLayout {
-            Button("Update “\(current.name)”") { stage.updateCurrentLayout() }
-                .disabled(!stage.isModified)
             Button("Rename “\(current.name)”…") { stage.promptRename() }
+            Button("Move “\(current.name)” Left") { stage.moveCurrentScene(by: -1) }
+                .disabled(stage.savedLayouts.first?.id == current.id)
+            Button("Move “\(current.name)” Right") { stage.moveCurrentScene(by: 1) }
+                .disabled(stage.savedLayouts.last?.id == current.id)
             Button("Delete “\(current.name)”…") { stage.promptDelete() }
+        }
+    }
+}
+
+/// The scene selector in the control bar: a button per scene, lit for the one showing.
+private struct StageSceneButtons: View {
+    @ObservedObject var stage: StageController
+    @CurrentTheme private var theme
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(stage.savedLayouts) { scene in
+                let current = stage.currentLayoutID == scene.id
+                Button { stage.apply(scene) } label: {
+                    Text(scene.name)
+                        .lineLimit(1)
+                        .font(theme.font(12, .semibold))
+                        .foregroundStyle(current ? Color.black : Color.white.opacity(0.85))
+                        .padding(.horizontal, 10)
+                        .frame(height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current ? Color.white : Color.white.opacity(0.08)))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(current ? "Showing this scene. Changes you make are kept in it." : "Switch to this scene")
+            }
         }
     }
 }
@@ -837,6 +941,9 @@ struct StageCommands: Commands {
                 .keyboardShortcut("1")
             Menu("Stage Layout") {
                 StageLayoutItems(stage: store.stage)
+            }
+            Menu("Stage Scenes") {
+                StageSceneItems(stage: store.stage)
             }
             Menu("Add to Stage") {
                 StageAddItems(stage: store.stage, store: store)
