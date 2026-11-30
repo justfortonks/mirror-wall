@@ -287,7 +287,7 @@ private struct StageSlotChip: View {
             stage.togglePhone(slot)
         } label: {
             HStack(spacing: 6) {
-                Circle().fill(theme.statusColor(slot.state)).frame(width: 8, height: 8)
+                Circle().fill(theme.statusColor(slot)).frame(width: 8, height: 8)
                 Text(slot.phoneName ?? slot.name).lineLimit(1)
                 if slot.recordingSince != nil {
                     Text("REC").foregroundStyle(theme.red)
@@ -761,7 +761,7 @@ private struct StageEmptyState: View {
             VStack(alignment: .leading, spacing: 10) {
                 ForEach(slots) { slot in
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
-                        Circle().fill(theme.statusColor(slot.state)).frame(width: 8, height: 8)
+                        Circle().fill(theme.statusColor(slot)).frame(width: 8, height: 8)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(slot.name).font(theme.font(14, .semibold))
                             Text("iPhone: Control Center › Screen Mirroring › “\(slot.name)”   ·   Android: Mirror Wall Cast")

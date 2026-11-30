@@ -62,4 +62,11 @@ enum SaveFolders {
         try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
         NSWorkspace.shared.open(url)
     }
+
+    /// Opens the slots' logs folder (~/Library/Logs/MirrorWall), for sending logs along.
+    static func showLogsInFinder() {
+        let url = Slot.logsFolder
+        try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        NSWorkspace.shared.open(url)
+    }
 }

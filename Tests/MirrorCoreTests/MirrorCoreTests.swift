@@ -1033,3 +1033,51 @@ final class StageSceneTests: XCTestCase {
         XCTAssertNil(back[0].arrangement.items[1].frame)
     }
 }
+
+final class LogHistoryTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let day: TimeInterval = 24 * 60 * 60
+
+    func testReadsStartFromFirstLine() throws {
+        let started = try XCTUnwrap(LogHistory.startDate(firstLine: "2026-11-30 14:57:54.025 Started: uxplay -n iPhone"))
+        XCTAssertEqual(LogHistory.archivedName(slot: 2, started: started), "slot-2 2026-11-30 14.57.54.log")
+        XCTAssertNil(LogHistory.startDate(firstLine: "uxplay exited"))
+    }
+
+    func testExpiresOldFiles() {
+        let entries = [
+            LogHistory.Entry(name: "new.log", modified: now.addingTimeInterval(-day), bytes: 10),
+            LogHistory.Entry(name: "month.log", modified: now.addingTimeInterval(-29 * day), bytes: 10),
+            LogHistory.Entry(name: "old.log", modified: now.addingTimeInterval(-31 * day), bytes: 10),
+        ]
+        XCTAssertEqual(LogHistory.expired(entries, now: now), ["old.log"])
+    }
+
+    func testExpiresOldestBeyondSizeLimit() {
+        let entries = [
+            LogHistory.Entry(name: "a.log", modified: now.addingTimeInterval(-3 * day), bytes: 400),
+            LogHistory.Entry(name: "b.log", modified: now.addingTimeInterval(-1 * day), bytes: 400),
+            LogHistory.Entry(name: "c.log", modified: now.addingTimeInterval(-2 * day), bytes: 400),
+        ]
+        XCTAssertEqual(LogHistory.expired(entries, now: now, maxBytes: 1000), ["a.log"])
+    }
+
+    func testArchivesIntoHistoryAndSkipsEmptyLogs() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = folder.appendingPathComponent("History")
+        let log = folder.appendingPathComponent("slot-1.log")
+
+        try Data("2026-11-30 10:12:50.081 Started: uxplay\n".utf8).write(to: log)
+        LogHistory.archive(log, slot: 1, into: history)
+        try Data("2026-11-30 10:12:50.081 Started again in the same second\n".utf8).write(to: log)
+        LogHistory.archive(log, slot: 1, into: history)
+        try Data().write(to: log)
+        LogHistory.archive(log, slot: 1, into: history)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.path))
+        let names = try FileManager.default.contentsOfDirectory(atPath: history.path).sorted()
+        XCTAssertEqual(names, ["slot-1 2026-11-30 10.12.50 (2).log", "slot-1 2026-11-30 10.12.50.log"])
+    }
+}

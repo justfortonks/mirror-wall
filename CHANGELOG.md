@@ -5,6 +5,17 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## November 30, 2026: Notice a stuck picture, and a month of logs
+
+- When a phone keeps mirroring but its video can't be decoded on the Mac, so the picture sticks
+  on its last frame, the slot now says "Picture stuck" in orange instead of Live. Mirror Wall
+  starts its video decoder again and tries to pick the picture back up by itself; if it can't,
+  turning Screen Mirroring off and on on the phone brings it back. (Mac)
+- Slot logs are now kept for 30 days: each time a slot starts, and each new day, the log so far
+  moves to the History folder next to it. Older logs, or more than 1 GB of them, are deleted.
+- New "Open Logs Folder" item in the wall's folder button and right-click menus, the menu bar
+  (notification area) icon, each slot's Troubleshooting menu, and File (Mac) or Help (Windows).
+
 ## November 18, 2026: Build your own Stage layout, with Mac windows and a camera (Mac)
 
 - The Stage can now show a Mac window, a camera and your phones side by side, so it can stand

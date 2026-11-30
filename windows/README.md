@@ -94,4 +94,5 @@ numbered 0.&lt;commit count&gt;, like the Mac's; Help › About shows the commit
 | `installer` | The Inno Setup script |
 
 Settings are in `%APPDATA%\Mirror Wall\settings.json`. Logs (`slot-N.log`, and `crash.log` if
-something went wrong) are in `%LOCALAPPDATA%\Mirror Wall\Logs`.
+something went wrong) are in `%LOCALAPPDATA%\Mirror Wall\Logs` (Help › Open Logs Folder), with a
+month of older slot logs in its `History` folder.

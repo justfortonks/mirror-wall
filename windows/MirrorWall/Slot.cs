@@ -136,6 +136,8 @@ internal sealed class Slot : Observable
     /// (its lock screen), so frames only count as a resume once they keep coming after this.</summary>
     private DateTime? pausedAt;
     private StreamWriter? logFile;
+    /// <summary>The day the log file began.</summary>
+    private DateTime logFileDay;
     /// <summary>When the phone last checked in or sent video. A phone on a charger, its screen off,
     /// can go quiet without ending the session, and uxplay never notices; the watchdog does.</summary>
     private DateTime? lastSignOfLifeAt;
@@ -728,7 +730,10 @@ internal sealed class Slot : Observable
         // Latency reports come every second; they feed the stats overlay, not the log.
         if (uxplayEvent is not UxPlayEvent.VideoLatency)
         {
-            logFile?.WriteLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " " + line);
+            var now = DateTime.Now;
+            // A new day: start a new file, so History holds one file per slot per day.
+            if (logFile != null && now.Date != logFileDay) OpenLogFile();
+            logFile?.WriteLine(now.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " " + line);
             // The receiver's once-a-second counts go to the file only, so they don't crowd the log window.
             if (!line.Contains("Mirror Wall receiver counts:"))
             {
@@ -847,8 +852,9 @@ internal sealed class Slot : Observable
         timer.Start();
     }
 
-    /// <summary>Mirrors the log to %LOCALAPPDATA%\Mirror Wall\Logs\slot-N.log (replaced on each
-    /// start, the one before kept as slot-N.previous.log) for troubleshooting.</summary>
+    /// <summary>Mirrors the log to %LOCALAPPDATA%\Mirror Wall\Logs\slot-N.log for troubleshooting.
+    /// Each start, and each new day, moves the log so far to Logs\History, where logs are kept for
+    /// 30 days.</summary>
     private void OpenLogFile()
     {
         logFile?.Dispose();
@@ -857,8 +863,12 @@ internal sealed class Slot : Observable
         {
             Directory.CreateDirectory(AppPaths.Logs);
             var path = Path.Combine(AppPaths.Logs, $"slot-{Config.Id}.log");
-            if (File.Exists(path)) File.Copy(path, Path.Combine(AppPaths.Logs, $"slot-{Config.Id}.previous.log"), overwrite: true);
+            string history = Path.Combine(AppPaths.Logs, LogHistory.FolderName);
+            // Earlier versions kept only the log before last, under this name.
+            LogHistory.Archive(Path.Combine(AppPaths.Logs, $"slot-{Config.Id}.previous.log"), Config.Id, history);
+            LogHistory.Archive(path, Config.Id, history);
             logFile = new StreamWriter(path, append: false) { AutoFlush = true };
+            logFileDay = DateTime.Today;
         }
         catch (IOException)
         {

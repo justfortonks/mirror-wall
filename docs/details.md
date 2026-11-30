@@ -72,9 +72,13 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
     drive, falls back to the default, and Settings says so.
   - *Alerts:* the Dock icon bounces when a mirroring phone drops, until Mirror Wall is clicked.
 - The ⋯ menu also has Restart, Show Log and Remove Slot. Each slot's log is also written to
-  `~/Library/Logs/MirrorWall/slot-N.log`.
+  `~/Library/Logs/MirrorWall/slot-N.log` (File › Show Logs in Finder, or Open Logs Folder in the
+  wall's folder menu), with 30 days of older logs, one file per start or day, in its `History`
+  folder.
 - The tile footer shows the phone's name and its state: Waiting, Connecting, Live, Screen off or
-  Disconnected. Next to Live is how long the phone has been connected; next to Screen off is
+  Disconnected. "Picture stuck" (orange) means the phone is still sending video but the Mac
+  can't decode it; Mirror Wall restarts its decoder, and if that doesn't help, turning Screen
+  Mirroring off and on on the phone does. Next to Live is how long the phone has been connected; next to Screen off is
   how long the screen has been off.
 - **Screen off:** when an iPhone's screen turns off, its tile keeps the last picture and says
   Screen off. A locked phone whose screen lights up (button, notification) shows its lock
