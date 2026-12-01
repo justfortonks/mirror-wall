@@ -41,6 +41,9 @@ final class StageController: ObservableObject {
     private var slotWatchers: [AnyCancellable] = []
     private var sourceWatchers: [String: AnyCancellable] = [:]
     private var restoredPhones = false
+    /// Phones taken off the Stage by their slot's switch, with where they were, so one that comes
+    /// back goes back to the same place (and the same place in line) instead of the end.
+    private var parkedPhones: [String: (index: Int, item: StageItem)] = [:]
     /// Whether the Stage window is open, which is when cameras and window captures run.
     private var isVisible = false
 
@@ -107,10 +110,11 @@ final class StageController: ObservableObject {
         objectWillChange.send()
     }
 
-    /// At launch, a free arrangement brings its phones back onto the Stage, wherever they were
-    /// placed. (An automatic one follows each slot's own setting, as before layouts.)
+    /// At launch, the phones that were on the Stage come back onto it, each where it was: always
+    /// for a free arrangement or a scene, which say where each phone goes. (An automatic layout
+    /// without scenes follows Settings › Wall › Stage › Phones on the Stage, as before layouts.)
     private func restorePhones() {
-        guard arrangement.isFree, let store else { return }
+        guard arrangement.isFree || currentLayoutID != nil, let store else { return }
         let wanted = Set(arrangement.items.filter { $0.kind == .phone }.map(\.key))
         for slot in store.slots where wanted.contains(String(slot.id)) && !slot.showsOnStage {
             store.setShowsOnStage(slot, on: true)
@@ -123,11 +127,13 @@ final class StageController: ObservableObject {
         guard let store else { return }
         var items = arrangement.items
         var changed = false
-        let before = items.count
-        items.removeAll { item in
-            item.kind == .phone && !(store.slots.first { String($0.id) == item.key }?.showsOnStage ?? false)
+        for index in items.indices.reversed() {
+            let item = items[index]
+            guard item.kind == .phone, !(store.slots.first { String($0.id) == item.key }?.showsOnStage ?? false) else { continue }
+            parkedPhones[item.key] = (index, item)
+            items.remove(at: index)
+            changed = true
         }
-        if items.count != before { changed = true }
         for slot in store.slots where slot.showsOnStage {
             let key = String(slot.id)
             if let index = items.firstIndex(where: { $0.kind == .phone && $0.key == key }) {
@@ -135,6 +141,13 @@ final class StageController: ObservableObject {
                     items[index].label = slot.name
                     changed = true
                 }
+            } else if let parked = parkedPhones.removeValue(forKey: key) {
+                // Back where it was.
+                var item = parked.item
+                item.label = slot.name
+                if arrangement.isFree, item.frame == nil { item.frame = stageDefaultFrame(index: items.count) }
+                items.insert(item, at: min(parked.index, items.count))
+                changed = true
             } else {
                 items.append(StageItem(kind: .phone, key: key, label: slot.name, frame: arrangement.isFree ? stageDefaultFrame(index: items.count) : nil))
                 changed = true
@@ -462,6 +475,8 @@ final class StageController: ObservableObject {
             store?.setShowsOnStage(phone, on: false)
         }
         arrangement.items.removeAll { $0.id == item.id }
+        // Taken off on purpose: it doesn't keep its place for coming back.
+        if item.kind == .phone { parkedPhones[item.key] = nil }
         if selectedID == item.id { selectedID = nil }
         if item.kind == .window, !arrangement.items.contains(where: { $0.kind == .window && $0.key == item.key }) {
             // Taken off on purpose: the window isn't kept for a layout to bring back.
@@ -560,6 +575,8 @@ final class StageController: ObservableObject {
         arrangement = layout.arrangement
         currentLayoutID = layout.id
         selectedID = nil
+        // The scene says where its phones go.
+        parkedPhones = [:]
         if layout.isLocked { isEditing = false }
         if let store {
             let wanted = Set(arrangement.items.filter { $0.kind == .phone }.map(\.key))
