@@ -40,6 +40,9 @@ internal sealed class Settings
     public bool KeepAwake { get; set; } = true;
     /// <summary>Show an icon in the notification area, and keep running when the wall is closed.</summary>
     public bool TrayIcon { get; set; } = true;
+    /// <summary>Ask AppleDB for the name of an iPhone model newer than this copy of Mirror Wall (see
+    /// <see cref="PhoneModelDirectory"/>), sending only the model code. On by default.</summary>
+    public bool LookUpPhoneModels { get; set; } = true;
     /// <summary>Where each slot's own window was, by slot number.</summary>
     public Dictionary<int, double[]> PopOutPositions { get; set; } = new();
     /// <summary>Each slot's own Custom size: its window's longer side, by slot number.</summary>

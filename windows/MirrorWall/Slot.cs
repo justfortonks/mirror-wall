@@ -739,6 +739,34 @@ internal sealed class Slot : Observable
         if (uxplayEvent != null) Apply(uxplayEvent);
     }
 
+    /// <summary>A phone newer than this copy of Mirror Wall's name table connects with a model code that
+    /// has no name yet ("iPhone18,9"). Asks <see cref="PhoneModelDirectory"/> for it, which asks AppleDB
+    /// once and remembers, then shows the name where the code was.</summary>
+    private void LookUpModelName(string model)
+    {
+        if (model.Length == 0 || PhoneModels.IsKnown(model)) return;
+        _ = Task.Run(async () =>
+        {
+            var result = await PhoneModelDirectory.Shared.LookUpAsync(model).ConfigureAwait(false);
+            dispatcher.BeginInvoke(() =>
+            {
+                switch (result)
+                {
+                    case PhoneModelLookup.Found found:
+                        Append($"Looked up {model} online: {found.Name}");
+                        if (Config.LastPhoneModel == model) Stats.PhoneModel = found.Name;
+                        break;
+                    case PhoneModelLookup.NotFound:
+                        Append($"The online list has no name for {model} yet");
+                        break;
+                    case PhoneModelLookup.Failed failed:
+                        Append($"Couldn't look up the name of {model} online: {failed.Reason}");
+                        break;
+                }
+            });
+        });
+    }
+
     private void Apply(UxPlayEvent uxplayEvent)
     {
         switch (uxplayEvent)
@@ -750,6 +778,7 @@ internal sealed class Slot : Observable
                 ConnectedSince = DateTime.Now;
                 lock (recorderGate) { if (recorder != null) recorder.BaseName = name; }
                 Stats.PhoneModel = model.Length == 0 ? null : PhoneModels.Name(model);
+                LookUpModelName(model);
                 Stats.Connections++;
                 if (deviceId.Length > 0) OnPhoneSeen?.Invoke(new KnownPhone(deviceId, name, model, DateTime.Now));
                 if (Config.LastPhoneName != name || (model.Length > 0 && Config.LastPhoneModel != model))

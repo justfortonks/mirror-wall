@@ -25,6 +25,10 @@ internal sealed class SlotStore : Observable
 
     public SlotStore()
     {
+        // Names looked up for newer iPhones are kept in phone-models.json beside the settings.
+        PhoneModelDirectory.Shared.Configure(Path.Combine(AppPaths.Data, "phone-models.json"), () => settings.LookUpPhoneModels);
+        var dispatcher = Application.Current.Dispatcher;
+        PhoneModelDirectory.Shared.Learned += () => dispatcher.BeginInvoke(() => Changed(nameof(KnownPhones)));
         var configs = settings.Slots ?? Enumerable.Range(1, 2).Select(id => new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName))).ToList();
         // The Stage starts empty unless it's set to remember the phones chosen last time.
         if (settings.StagePhones != StagePhones.Chosen)
@@ -75,6 +79,8 @@ internal sealed class SlotStore : Observable
     /// <summary>Shows Mirror Wall's icon in the notification area, and keeps the app running (and
     /// mirroring) when the wall's window is closed. On by default.</summary>
     public bool ShowsTrayIcon => settings.TrayIcon;
+    /// <summary>Looks up the names of iPhone models newer than this copy of Mirror Wall online. On by default.</summary>
+    public bool LooksUpPhoneModels => settings.LookUpPhoneModels;
     /// <summary>Open to the Stage at launch, with the wall tucked away. Off by default.</summary>
     public bool OpensToStage => settings.OpenToStage;
     /// <summary>Which phones the Stage shows. None at launch by default.</summary>
@@ -665,6 +671,14 @@ internal sealed class SlotStore : Observable
     {
         AnySlotInUse = Slots.Any(slot => slot.RecordingSince != null || slot.State is SlotState.Connecting or SlotState.Live or SlotState.Paused);
         Native.KeepAwake(settings.KeepAwake && AnySlotInUse);
+    }
+
+    public void SetLooksUpPhoneModels(bool on)
+    {
+        if (on == settings.LookUpPhoneModels) return;
+        settings.LookUpPhoneModels = on;
+        settings.Save();
+        Changed(nameof(LooksUpPhoneModels));
     }
 
     public void SetShowsTrayIcon(bool on)

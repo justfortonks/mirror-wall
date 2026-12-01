@@ -109,7 +109,7 @@ public sealed record BezelGeometry
         {
             (10, 3) or (10, 6) => BezelStyle.Notch,                  // iPhone X
             (12, 8) or (14, 6) => BezelStyle.HomeButton,             // iPhone SE (2nd and 3rd generation)
-            (14, 7) or (14, 8) or (17, 5) => BezelStyle.Notch,       // iPhone 14, 14 Plus, 16e
+            (14, 7) or (14, 8) or (17, 5) or (18, 5) => BezelStyle.Notch, // iPhone 14, 14 Plus, 16e, 17e
             ( <= 10, _) => BezelStyle.HomeButton,                    // iPhone 8 and earlier
             ( <= 14, _) => BezelStyle.Notch,                         // iPhone XS to 13
             _ => BezelStyle.DynamicIsland,

@@ -15,6 +15,9 @@ struct SettingsView: View {
     @AppStorage(Updater.channelKey) private var updateChannel = UpdateChannel.stable.rawValue
     @AppStorage(SlotStore.opensToStageKey) private var opensToStage = false
     @AppStorage(SlotStore.stagePhonesKey) private var stagePhones = SlotStore.StagePhones.none.rawValue
+    @AppStorage(PhoneModelDirectory.enabledKey) private var looksUpPhoneModels = true
+    /// Counts the names PhoneModelDirectory has looked up, so the phone list below redraws with them.
+    @State private var phoneNamesRevision = 0
 
     var body: some View {
         TabView {
@@ -46,6 +49,16 @@ struct SettingsView: View {
                     Text("Alerts")
                 } footer: {
                     Text("It keeps bouncing until you click Mirror Wall. macOS doesn't bounce it while Mirror Wall is the app in front.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Toggle("Look up the names of newer iPhone models online", isOn: $looksUpPhoneModels)
+                } header: {
+                    Text("Phone names")
+                } footer: {
+                    Text("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off: a newer phone shows its model code until Mirror Wall is updated.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -165,7 +178,7 @@ struct SettingsView: View {
                             )) {
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(phone.name)
-                                    Text("\(phone.model.isEmpty ? "iPhone" : phoneModelName(phone.model)), last mirrored \(phone.lastSeen.formatted(.relative(presentation: .named)))")
+                                    Text("\(phone.model.isEmpty ? "iPhone" : modelName(phone.model)), last mirrored \(phone.lastSeen.formatted(.relative(presentation: .named)))")
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                 }
@@ -215,6 +228,15 @@ struct SettingsView: View {
             .tabItem { Label("Phones", systemImage: "iphone") }
         }
         .frame(width: 500, height: 480)
+        .onReceive(NotificationCenter.default.publisher(for: .phoneModelNamesChanged)) { _ in
+            phoneNamesRevision += 1
+        }
+    }
+
+    /// A phone's model name, redrawn when a newer model's name is looked up.
+    private func modelName(_ code: String) -> String {
+        _ = phoneNamesRevision
+        return phoneModelName(code)
     }
 
     /// Saves the typed PIN if it's usable, and shows the PIN in use either way.
