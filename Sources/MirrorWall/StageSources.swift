@@ -411,11 +411,13 @@ final class StageCameraSource: ObservableObject {
         case .authorized:
             run()
         case .notDetermined:
-            AVCaptureDevice.requestAccess(for: .video) { granted in
-                Task { @MainActor [weak self] in
-                    guard let self else { return }
-                    if granted { self.run() } else { self.status = .noPermission }
-                }
+            // Awaited rather than given a completion handler: macOS calls that on a background
+            // queue, and a closure written here belongs to the main thread, so Swift stopped the
+            // app the moment Allow was clicked.
+            Task { @MainActor [weak self] in
+                let granted = await AVCaptureDevice.requestAccess(for: .video)
+                guard let self else { return }
+                if granted { self.run() } else { self.status = .noPermission }
             }
         default:
             status = .noPermission
