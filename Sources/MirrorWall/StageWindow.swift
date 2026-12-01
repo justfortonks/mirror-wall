@@ -94,6 +94,7 @@ final class StageControlsPanel: NSObject, NSWindowDelegate {
         super.init()
         panel.contentViewController = controller
         panel.title = "Stage Controls"
+        panel.appearance = NSAppearance(named: .darkAqua)
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
@@ -255,7 +256,6 @@ struct StageControlsHost: View {
     var body: some View {
         // The Stage controller sends a change whenever any slot changes, so this is redrawn then.
         StageControls(stage: stage, store: store, connected: store.slots.filter(\.showsPicture), recording: store.isAnyRecording, inPanel: inPanel)
-            .padding(inPanel ? 8 : 0)
     }
 }
 
@@ -268,96 +268,36 @@ private struct StageControls: View {
     /// Passed in by the Stage, which redraws whenever any slot changes.
     let connected: [Slot]
     let recording: Bool
-    /// In its own window rather than on the Stage.
+    /// In its own window rather than on the Stage: laid out in sections instead of one bar.
     var inPanel = false
     @CurrentTheme private var theme
     @StageCaptionSetting private var showsCaption
     @Environment(\.openSettings) private var openSettings
 
+    private var sources: [StageItem] { stage.arrangement.items.filter { $0.kind != .phone } }
+
     var body: some View {
-        let sources = stage.arrangement.items.filter { $0.kind != .phone }
+        if inPanel { panel } else { bar }
+    }
+
+    /// On the Stage: one bar along the top.
+    private var bar: some View {
         HStack(spacing: 4) {
             if !stage.savedLayouts.isEmpty {
                 StageSceneButtons(stage: stage)
-                if stage.currentLayout != nil {
-                    let locked = stage.isLocked
-                    Button { stage.setLocked(!locked) } label: {
-                        HUDLabel(title: nil, systemImage: locked ? "lock.fill" : "lock.open", isOn: locked)
-                    }
-                    .help(locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.")
-                }
-                Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 2)
+                lockButton
+                divider
             }
-            ForEach(connected) { slot in
-                StageSlotChip(slot: slot, store: store, stage: stage)
-            }
-            ForEach(sources) { item in
-                StageSourceChip(stage: stage, item: item)
-            }
-            if !connected.isEmpty || !sources.isEmpty {
-                Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 2)
-            }
-            Button { store.addSlot() } label: {
-                HUDLabel(title: "Slot", systemImage: "plus")
-            }
-            .disabled(!store.canAddSlot)
-            .help("Add a slot another phone can mirror to")
-            Menu { StageAddItems(stage: stage, store: store) } label: {
-                HUDLabel(title: "Add", systemImage: "plus.rectangle.on.rectangle")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(stage.isLocked)
-            .help(stage.isLocked ? "Unlock the scene to add to it" : "Put a Mac window, a camera or a phone on the Stage")
-            Menu { StageLayoutItems(stage: stage) } label: {
-                HUDLabel(title: "Layout", systemImage: "rectangle.split.3x1")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .disabled(stage.isLocked)
-            .help(stage.isLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged")
-            Menu { StageSceneItems(stage: stage) } label: {
-                HUDLabel(title: stage.savedLayouts.isEmpty ? "Scenes" : nil, systemImage: "square.stack.3d.up")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
-            .help("Scenes: setups you can switch between")
-            Button { stage.toggleEditing() } label: {
-                HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
-            }
-            .disabled(stage.isLocked && !stage.isEditing)
-            .help(stage.isLocked ? "Unlock the scene to rearrange it" : stage.isEditing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them")
-            Button { store.setBezelsForAllSlots(!store.bezelsForAllSlots) } label: {
-                HUDLabel(title: "Bezels", systemImage: "iphone", isOn: store.bezelsForAllSlots)
-            }
-            .help("Phone frames around every phone")
-            Button { recording ? store.stopAllRecordings() : store.startAllRecordings() } label: {
-                HUDLabel(title: recording ? "Stop" : "Record", systemImage: recording ? "stop.fill" : "record.circle", fill: theme.red)
-            }
-            .help(recording ? "Stop all recordings" : "Record every phone")
-            Menu {
-                Toggle("Caption Bar", isOn: $showsCaption)
-                Menu("Background") { StageBackgroundItems(stage: stage) }
-                Toggle("Controls in Their Own Window", isOn: Binding(
-                    get: { stage.controlsPoppedOut },
-                    set: { stage.setControlsPoppedOut($0) }
-                ))
-                Button("Screenshot All Phones") { store.screenshotAll() }
-                Divider()
-                Button("Show Wall") { MainWindow.show() }
-                Button("Settings…") {
-                    NSApp.activate(ignoringOtherApps: true)
-                    openSettings()
-                }
-            } label: {
-                HUDLabel(title: nil, systemImage: "gearshape")
-            }
-            .menuStyle(.button)
-            .menuIndicator(.hidden)
-            .fixedSize()
+            chips
+            if !connected.isEmpty || !sources.isEmpty { divider }
+            addSlotButton
+            addMenu
+            layoutMenu
+            scenesMenu(title: stage.savedLayouts.isEmpty ? "Scenes" : nil)
+            editButton
+            bezelsButton
+            recordButton
+            moreMenu
         }
         .buttonStyle(.plain)
         .padding(5)
@@ -365,6 +305,222 @@ private struct StageControls: View {
         .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.06)))
         .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
         .fixedSize()
+    }
+
+    /// In its own window: Scenes, then what's on the Stage, then the tools, each in its own
+    /// section, wrapping onto more rows instead of growing wider.
+    private var panel: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            section("Scenes") {
+                StageFlow(spacing: 4) {
+                    if stage.savedLayouts.isEmpty {
+                        Text("None yet. Make one to switch setups with one click.")
+                            .font(theme.font(12))
+                            .foregroundStyle(.white.opacity(0.6))
+                    } else {
+                        StageSceneButtons(stage: stage, wraps: true)
+                        lockButton
+                    }
+                    scenesMenu(title: stage.savedLayouts.isEmpty ? "New Scene" : nil)
+                }
+            }
+            section("On the Stage") {
+                if connected.isEmpty && sources.isEmpty {
+                    Text("No phones connected, and no windows or cameras added.")
+                        .font(theme.font(12))
+                        .foregroundStyle(.white.opacity(0.6))
+                } else {
+                    StageFlow(spacing: 4) { chips }
+                }
+            }
+            section("Arrange") {
+                StageFlow(spacing: 4) {
+                    addMenu
+                    layoutMenu
+                    editButton
+                    addSlotButton
+                }
+            }
+            section("Phones") {
+                StageFlow(spacing: 4) {
+                    bezelsButton
+                    recordButton
+                    moreMenu
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .padding(14)
+        .frame(width: 340, alignment: .leading)
+        .background(theme.panel)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func section<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title.uppercased())
+                .font(theme.font(10, .bold))
+                .tracking(0.6)
+                .foregroundStyle(.white.opacity(0.5))
+            content()
+        }
+    }
+
+    private var divider: some View {
+        Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 2)
+    }
+
+    @ViewBuilder private var chips: some View {
+        ForEach(connected) { slot in
+            StageSlotChip(slot: slot, store: store, stage: stage)
+        }
+        ForEach(sources) { item in
+            StageSourceChip(stage: stage, item: item)
+        }
+    }
+
+    @ViewBuilder private var lockButton: some View {
+        if stage.currentLayout != nil {
+            let locked = stage.isLocked
+            Button { stage.setLocked(!locked) } label: {
+                HUDLabel(title: inPanel ? (locked ? "Locked" : "Lock") : nil, systemImage: locked ? "lock.fill" : "lock.open", isOn: locked)
+            }
+            .help(locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.")
+        }
+    }
+
+    private var addSlotButton: some View {
+        Button { store.addSlot() } label: {
+            HUDLabel(title: "Slot", systemImage: "plus")
+        }
+        .disabled(!store.canAddSlot)
+        .help("Add a slot another phone can mirror to")
+    }
+
+    private var addMenu: some View {
+        Menu { StageAddItems(stage: stage, store: store) } label: {
+            HUDLabel(title: "Add", systemImage: "plus.rectangle.on.rectangle")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(stage.isLocked)
+        .help(stage.isLocked ? "Unlock the scene to add to it" : "Put a Mac window, a camera or a phone on the Stage")
+    }
+
+    private var layoutMenu: some View {
+        Menu { StageLayoutItems(stage: stage) } label: {
+            HUDLabel(title: "Layout", systemImage: "rectangle.split.3x1")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(stage.isLocked)
+        .help(stage.isLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged")
+    }
+
+    private func scenesMenu(title: String?) -> some View {
+        Menu { StageSceneItems(stage: stage) } label: {
+            HUDLabel(title: title, systemImage: title == "New Scene" ? "plus" : "square.stack.3d.up")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Scenes: setups you can switch between")
+    }
+
+    private var editButton: some View {
+        Button { stage.toggleEditing() } label: {
+            HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
+        }
+        .disabled(stage.isLocked && !stage.isEditing)
+        .help(stage.isLocked ? "Unlock the scene to rearrange it" : stage.isEditing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them")
+    }
+
+    private var bezelsButton: some View {
+        Button { store.setBezelsForAllSlots(!store.bezelsForAllSlots) } label: {
+            HUDLabel(title: "Bezels", systemImage: "iphone", isOn: store.bezelsForAllSlots)
+        }
+        .help("Phone frames around every phone")
+    }
+
+    private var recordButton: some View {
+        Button { recording ? store.stopAllRecordings() : store.startAllRecordings() } label: {
+            HUDLabel(title: recording ? "Stop" : "Record", systemImage: recording ? "stop.fill" : "record.circle", fill: theme.red)
+        }
+        .help(recording ? "Stop all recordings" : "Record every phone")
+    }
+
+    private var moreMenu: some View {
+        Menu {
+            Toggle("Caption Bar", isOn: $showsCaption)
+            Menu("Background") { StageBackgroundItems(stage: stage) }
+            Toggle("Controls in Their Own Window", isOn: Binding(
+                get: { stage.controlsPoppedOut },
+                set: { stage.setControlsPoppedOut($0) }
+            ))
+            Button("Screenshot All Phones") { store.screenshotAll() }
+            Divider()
+            Button("Show Wall") { MainWindow.show() }
+            Button("Settings…") {
+                NSApp.activate(ignoringOtherApps: true)
+                openSettings()
+            }
+        } label: {
+            HUDLabel(title: inPanel ? "More" : nil, systemImage: "gearshape")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+}
+
+/// Lays its views out in rows, left to right, starting a new row when the next one doesn't fit.
+struct StageFlow: Layout {
+    var spacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let rows = arrange(width: proposal.width ?? .infinity, subviews: subviews)
+        let width = rows.map(\.width).max() ?? 0
+        let height = rows.map(\.height).reduce(0, +) + spacing * CGFloat(max(0, rows.count - 1))
+        return CGSize(width: proposal.width.map { min($0, width) } ?? width, height: height)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var y = bounds.minY
+        for row in arrange(width: bounds.width, subviews: subviews) {
+            var x = bounds.minX
+            for index in row.indices {
+                let size = subviews[index].sizeThatFits(.unspecified)
+                subviews[index].place(at: CGPoint(x: x, y: y + (row.height - size.height) / 2), proposal: ProposedViewSize(size))
+                x += size.width + spacing
+            }
+            y += row.height + spacing
+        }
+    }
+
+    private struct Row {
+        var indices: [Int] = []
+        var width: CGFloat = 0
+        var height: CGFloat = 0
+    }
+
+    private func arrange(width: CGFloat, subviews: Subviews) -> [Row] {
+        var rows: [Row] = []
+        var row = Row()
+        for index in subviews.indices {
+            let size = subviews[index].sizeThatFits(.unspecified)
+            let needed = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            if !row.indices.isEmpty, needed > width {
+                rows.append(row)
+                row = Row()
+            }
+            row.width = row.indices.isEmpty ? size.width : row.width + spacing + size.width
+            row.height = max(row.height, size.height)
+            row.indices.append(index)
+        }
+        if !row.indices.isEmpty { rows.append(row) }
+        return rows
     }
 }
 
@@ -1009,32 +1165,40 @@ struct StageSceneItems: View {
 /// The scene selector in the control bar: a button per scene, lit for the one showing.
 private struct StageSceneButtons: View {
     @ObservedObject var stage: StageController
+    /// In the controls' own window: one button per scene, laid out as part of the caller's rows.
+    var wraps = false
     @CurrentTheme private var theme
 
     var body: some View {
-        HStack(spacing: 2) {
-            ForEach(stage.savedLayouts) { scene in
-                let current = stage.currentLayoutID == scene.id
-                let changed = current && stage.differsFromLockedScene
-                Button { stage.apply(scene) } label: {
-                    HStack(spacing: 4) {
-                        Text(scene.name).lineLimit(1)
-                        if changed {
-                            Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .bold))
-                        } else if scene.isLocked {
-                            Image(systemName: "lock.fill").font(.system(size: 8))
-                        }
+        if wraps {
+            buttons
+        } else {
+            HStack(spacing: 2) { buttons }
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        ForEach(stage.savedLayouts) { scene in
+            let current = stage.currentLayoutID == scene.id
+            let changed = current && stage.differsFromLockedScene
+            Button { stage.apply(scene) } label: {
+                HStack(spacing: 4) {
+                    Text(scene.name).lineLimit(1)
+                    if changed {
+                        Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .bold))
+                    } else if scene.isLocked {
+                        Image(systemName: "lock.fill").font(.system(size: 8))
                     }
-                    .font(theme.font(12, .semibold))
-                    .foregroundStyle(current ? Color.black : Color.white.opacity(0.85))
-                    .padding(.horizontal, 10)
-                    .frame(height: 28)
-                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current ? Color.white : Color.white.opacity(0.08)))
-                    .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
-                .help(changed ? "Changed for now. Click to put the scene back as it was locked." : current ? (scene.isLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
+                .font(theme.font(12, .semibold))
+                .foregroundStyle(current ? Color.black : Color.white.opacity(0.85))
+                .padding(.horizontal, 10)
+                .frame(height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current ? Color.white : Color.white.opacity(0.08)))
+                .contentShape(Rectangle())
             }
+            .buttonStyle(.plain)
+            .help(changed ? "Changed for now. Click to put the scene back as it was locked." : current ? (scene.isLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
         }
     }
 }
