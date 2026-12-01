@@ -51,6 +51,7 @@ if it hasn't been released yet.
   window, so you can switch scenes without the people watching the Stage seeing the controls.
   Close that window to put the control bar back.
 - Double-click the top of the Stage to make it fill the screen, and again to go back.
+- Edit no longer shows outlines for phones that aren't mirroring, so it only shows what's on the Stage.
 - Fixed: Mirror Wall quit the moment you allowed camera access the first time.
 - Cameras and window captures only run while the Stage is open, so a camera's light goes off
   when you close it. macOS asks for camera access the first time.

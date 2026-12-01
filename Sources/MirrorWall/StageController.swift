@@ -212,15 +212,15 @@ final class StageController: ObservableObject {
     }
 
     /// The items to draw on a Stage of this size, back to front. A phone that isn't mirroring
-    /// isn't drawn, except while editing a free arrangement, where it holds its place.
+    /// isn't drawn, even while editing (its outline there was confusing); it keeps its place for
+    /// when it connects.
     func placedItems(area: CGSize) -> [PlacedItem] {
         guard area.width > 0, area.height > 0 else { return [] }
-        let holdsPlaces = arrangement.isFree && isEditing
         var shown: [(item: StageItem, picture: Bool, aspect: Double?)] = []
         for item in arrangement.items {
             let picture = hasPicture(item)
             if item.isHidden { continue }
-            if item.kind == .phone, !picture, !holdsPlaces { continue }
+            if item.kind == .phone, !picture { continue }
             shown.append((item, picture, aspect(of: item)))
         }
 
