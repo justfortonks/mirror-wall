@@ -59,6 +59,9 @@ public struct LatestRelease: Equatable {
     public var notes: String
     /// The named file attached to the release, if it has one.
     public var downloadURL: URL?
+    /// That file's SHA-256 as GitHub worked it out when it was uploaded (lowercase hex), to check
+    /// the download against before installing it. Nil if GitHub didn't give one.
+    public var sha256: String?
     /// For a test build, what it's for: the part of its GitHub title after "Mirror Wall 0.N beta K: ".
     public var title: String
     /// When GitHub published it.
@@ -68,10 +71,11 @@ public struct LatestRelease: Equatable {
     public var build: Int { number.build }
     public var version: String { number.version }
 
-    public init(number: BuildNumber, notes: String, downloadURL: URL?, title: String = "", published: Date? = nil) {
+    public init(number: BuildNumber, notes: String, downloadURL: URL?, sha256: String? = nil, title: String = "", published: Date? = nil) {
         self.number = number
         self.notes = notes
         self.downloadURL = downloadURL
+        self.sha256 = sha256
         self.title = title
         self.published = published
     }
@@ -99,6 +103,8 @@ public struct LatestRelease: Equatable {
             struct Asset: Decodable {
                 var name: String
                 var browser_download_url: URL
+                /// "sha256:<64 hex digits>".
+                var digest: String?
             }
             var tag_name: String
             var name: String?
@@ -108,11 +114,22 @@ public struct LatestRelease: Equatable {
         }
         guard let answer = try? JSONDecoder().decode(Answer.self, from: json),
               let number = BuildNumber(tag: answer.tag_name) else { return nil }
+        let file = answer.assets.first { $0.name == asset }
         self.init(number: number,
                   notes: Self.whatsNew(in: answer.body ?? ""),
-                  downloadURL: answer.assets.first { $0.name == asset }?.browser_download_url,
+                  downloadURL: file?.browser_download_url,
+                  sha256: file?.digest.flatMap(Self.sha256(fromDigest:)),
                   title: Self.title(in: answer.name ?? ""),
                   published: answer.published_at.flatMap { ISO8601DateFormatter().date(from: $0) })
+    }
+
+    /// "sha256:C6D1…" → "c6d1…"; nil for any other kind of digest or a malformed one.
+    public static func sha256(fromDigest digest: String) -> String? {
+        let parts = digest.split(separator: ":", maxSplits: 1)
+        guard parts.count == 2, parts[0].lowercased() == "sha256" else { return nil }
+        let hex = parts[1].lowercased()
+        guard hex.count == 64, hex.allSatisfy({ $0.isHexDigit }) else { return nil }
+        return hex
     }
 
     /// "Mirror Wall 0.123 beta 48: Rename a slot's OBS feed" → "Rename a slot's OBS feed"; "" for

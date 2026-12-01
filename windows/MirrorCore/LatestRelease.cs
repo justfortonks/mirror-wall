@@ -44,7 +44,10 @@ public readonly record struct BuildNumber(int Build, int? Beta = null) : ICompar
 /// <param name="Title">For a test build, what it's for: the part of its GitHub title after
 /// "Mirror Wall 0.N beta K: ".</param>
 /// <param name="Published">When GitHub published it.</param>
-public sealed record LatestRelease(BuildNumber Number, string Notes, Uri? DownloadUrl, string Title = "", DateTimeOffset? Published = null)
+/// <param name="Sha256">The download's SHA-256 as GitHub worked it out when it was uploaded
+/// (lowercase hex), to check the download against before installing it; null if GitHub didn't give
+/// one.</param>
+public sealed record LatestRelease(BuildNumber Number, string Notes, Uri? DownloadUrl, string Title = "", DateTimeOffset? Published = null, string? Sha256 = null)
 {
     /// <summary>The releases page, for when the app can't install it itself.</summary>
     public static readonly Uri PageUrl = new("https://github.com/justfortonks/mirror-wall/releases");
@@ -85,6 +88,15 @@ public sealed record LatestRelease(BuildNumber Number, string Notes, Uri? Downlo
         return choices;
     }
 
+    /// <summary>"sha256:C6D1…" → "c6d1…"; null for any other kind of digest or a malformed one.</summary>
+    public static string? Sha256FromDigest(string digest)
+    {
+        int colon = digest.IndexOf(':');
+        if (colon < 0 || !digest[..colon].Equals("sha256", StringComparison.OrdinalIgnoreCase)) return null;
+        string hex = digest[(colon + 1)..].ToLowerInvariant();
+        return hex.Length == 64 && hex.All(Uri.IsHexDigit) ? hex : null;
+    }
+
     /// <summary>"Mirror Wall 0.123 beta 48: Rename a slot's OBS feed" → "Rename a slot's OBS feed";
     /// "" for a title without that part.</summary>
     public static string TitleIn(string name)
@@ -117,6 +129,7 @@ public sealed record LatestRelease(BuildNumber Number, string Notes, Uri? Downlo
                 || BuildNumber.FromTag(tag.GetString()!) is not BuildNumber number) return null;
             string body = root.TryGetProperty("body", out var text) && text.ValueKind == JsonValueKind.String ? text.GetString()! : "";
             Uri? download = null;
+            string? sha256 = null;
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 foreach (var item in assets.EnumerateArray())
@@ -126,6 +139,8 @@ public sealed record LatestRelease(BuildNumber Number, string Notes, Uri? Downlo
                         && Uri.TryCreate(url.GetString(), UriKind.Absolute, out var parsed))
                     {
                         download = parsed;
+                        if (item.TryGetProperty("digest", out var digest) && digest.ValueKind == JsonValueKind.String)
+                            sha256 = Sha256FromDigest(digest.GetString()!);
                         break;
                     }
                 }
@@ -134,7 +149,7 @@ public sealed record LatestRelease(BuildNumber Number, string Notes, Uri? Downlo
             DateTimeOffset? published = root.TryGetProperty("published_at", out var date) && date.ValueKind == JsonValueKind.String
                 && DateTimeOffset.TryParse(date.GetString(), System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out var parsedDate)
                 ? parsedDate : null;
-            return new LatestRelease(number, WhatsNew(body), download, TitleIn(releaseName), published);
+            return new LatestRelease(number, WhatsNew(body), download, TitleIn(releaseName), published, sha256);
         }
         catch (InvalidOperationException)
         {

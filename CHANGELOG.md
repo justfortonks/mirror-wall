@@ -5,6 +5,13 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 1, 2026: Check for Update checks the download
+
+- Check for Update now makes sure the download is exactly the file that was published: it
+  compares the download's SHA-256 checksum with the one GitHub recorded for it, and installs
+  nothing if they differ (or if GitHub gives none). On Windows the installer is downloaded
+  into a new folder each time and kept locked from changes until it starts. (Mac and Windows)
+
 ## November 30, 2026: Notice a stuck picture, and a month of logs
 
 - When a phone keeps mirroring but its video can't be decoded on the Mac, so the picture sticks

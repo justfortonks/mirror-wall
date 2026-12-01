@@ -846,7 +846,7 @@ final class LatestReleaseTests: XCTestCase {
       "body": "## What's new\n\n### October 14, 2026: Android app\n\n- Each release now includes\n  Mirror Wall Cast.\n- Second.\n\n## Install\n\n### Mac\n\nDownload it.",
       "assets": [
         {"name": "MirrorWall-Setup.exe", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall-Setup.exe"},
-        {"name": "MirrorWall.dmg", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall.dmg"}
+        {"name": "MirrorWall.dmg", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall.dmg", "digest": "sha256:C6D17C495353EDFAC4B298DA58CAC438F01A3B12EE1D39DFF236B7C9BEFD3CF1"}
       ]
     }
     """#
@@ -858,6 +858,17 @@ final class LatestReleaseTests: XCTestCase {
         XCTAssertEqual(release.downloadURL?.lastPathComponent, "MirrorWall.dmg")
         XCTAssertEqual(release.notes, "October 14, 2026: Android app\n\n• Each release now includes Mirror Wall Cast.\n• Second.")
         XCTAssertNil(LatestRelease(json: Data(answer.utf8), asset: "Other.zip")?.downloadURL)
+        XCTAssertEqual(release.sha256, "c6d17c495353edfac4b298da58cac438f01a3b12ee1d39dff236b7c9befd3cf1")
+        // The Windows installer in the same answer has no digest.
+        XCTAssertNil(LatestRelease(json: Data(answer.utf8), asset: "MirrorWall-Setup.exe")?.sha256)
+    }
+
+    func testDigests() {
+        XCTAssertEqual(LatestRelease.sha256(fromDigest: "sha256:" + String(repeating: "Ab", count: 32)), String(repeating: "ab", count: 32))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: "sha1:" + String(repeating: "a", count: 40)))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: "sha256:abc"))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: "sha256:" + String(repeating: "z", count: 64)))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: ""))
     }
 
     func testTags() {

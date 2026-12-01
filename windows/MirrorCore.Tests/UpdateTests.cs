@@ -10,7 +10,7 @@ public class LatestReleaseTests
       "body": "## What's new\n\n### October 14, 2026: Android app\n\n- Each release now includes\n  Mirror Wall Cast.\n- Second.\n\n## Install\n\n### Mac\n\nDownload it.",
       "assets": [
         {"name": "MirrorWall.dmg", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall.dmg"},
-        {"name": "MirrorWall-Setup.exe", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall-Setup.exe"}
+        {"name": "MirrorWall-Setup.exe", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall-Setup.exe", "digest": "sha256:54C0D135C9C255E9F89CABD93333785DF9B2B91DB772B3B0CE2996E0C8714754"}
       ]
     }
     """;
@@ -25,6 +25,19 @@ public class LatestReleaseTests
         Assert.EndsWith("/MirrorWall-Setup.exe", release.DownloadUrl?.AbsoluteUri);
         Assert.Equal("October 14, 2026: Android app\n\n• Each release now includes Mirror Wall Cast.\n• Second.", release.Notes);
         Assert.Null(LatestRelease.Parse(Answer, "Other.zip")?.DownloadUrl);
+        Assert.Equal("54c0d135c9c255e9f89cabd93333785df9b2b91db772b3b0ce2996e0c8714754", release.Sha256);
+        // The Mac download in the same answer has no digest.
+        Assert.Null(LatestRelease.Parse(Answer, "MirrorWall.dmg")?.Sha256);
+    }
+
+    [Fact]
+    public void ReadsDigests()
+    {
+        Assert.Equal(new string('a', 64), LatestRelease.Sha256FromDigest("sha256:" + new string('A', 64)));
+        Assert.Null(LatestRelease.Sha256FromDigest("sha1:" + new string('a', 40)));
+        Assert.Null(LatestRelease.Sha256FromDigest("sha256:abc"));
+        Assert.Null(LatestRelease.Sha256FromDigest("sha256:" + new string('z', 64)));
+        Assert.Null(LatestRelease.Sha256FromDigest(""));
     }
 
     [Fact]
