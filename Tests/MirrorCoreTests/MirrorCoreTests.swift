@@ -1032,6 +1032,30 @@ final class StageSceneTests: XCTestCase {
         XCTAssertFalse(back[1].arrangement.isFree)
         XCTAssertNil(back[0].arrangement.items[1].frame)
     }
+
+    func testLockAndBackgroundSurviveSaving() throws {
+        let scene = SavedStageLayout(name: "Demo", arrangement: StageArrangement(background: StageBackground(color: "#00B140", image: "a.png")), locked: true)
+        let back = try JSONDecoder().decode(SavedStageLayout.self, from: JSONEncoder().encode(scene))
+        XCTAssertEqual(back, scene)
+        XCTAssertTrue(back.isLocked)
+        // Scenes saved before locking and backgrounds read as unlocked, with no background.
+        let old = Data(#"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Old","arrangement":{"automatic":"sideBySide","items":[]}}"#.utf8)
+        let restored = try JSONDecoder().decode(SavedStageLayout.self, from: old)
+        XCTAssertFalse(restored.isLocked)
+        XCTAssertNil(restored.arrangement.background)
+    }
+
+    func testHexColors() {
+        let green = stageColorComponents(hex: "#00B140")
+        XCTAssertEqual(green?.red, 0)
+        XCTAssertEqual(green?.green ?? 0, 177.0 / 255, accuracy: 0.0001)
+        XCTAssertEqual(green?.blue ?? 0, 64.0 / 255, accuracy: 0.0001)
+        XCTAssertNotNil(stageColorComponents(hex: "ffffff"))
+        XCTAssertNil(stageColorComponents(hex: "#FFF"))
+        XCTAssertNil(stageColorComponents(hex: "#GGGGGG"))
+        XCTAssertEqual(stageHexColor(red: 0, green: 177.0 / 255, blue: 64.0 / 255), "#00B140")
+        XCTAssertEqual(stageHexColor(red: 2, green: -1, blue: 1), "#FF00FF")
+    }
 }
 
 final class LogHistoryTests: XCTestCase {

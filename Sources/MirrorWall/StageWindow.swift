@@ -14,8 +14,14 @@ final class StageWindow: NSObject, NSWindowDelegate {
 
     let window: NSWindow
     var onClose: (() -> Void)?
+    private let stage: StageController
+    /// The control bar's own window, while it's popped out of the Stage.
+    private let controlsPanel: StageControlsPanel
+    private var poppedOutWatcher: AnyCancellable?
 
     init(store: SlotStore) {
+        stage = store.stage
+        controlsPanel = StageControlsPanel(store: store)
         window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1280, height: 720),
             // Not minimizable, for the same reason as slots' own windows: a minimized window only
@@ -37,11 +43,27 @@ final class StageWindow: NSObject, NSWindowDelegate {
         window.delegate = self
         window.center()
         window.setFrameAutosaveName("MacMirror stage")
+        controlsPanel.onUserClose = { [weak self] in self?.stage.setControlsPoppedOut(false) }
+        poppedOutWatcher = stage.$controlsPoppedOut
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated { self?.updateControlsPanel() }
+            }
     }
 
     func show() {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        updateControlsPanel()
+    }
+
+    /// The control bar's own window is open while it's popped out and the Stage is open.
+    private func updateControlsPanel() {
+        if stage.controlsPoppedOut, window.isVisible {
+            controlsPanel.show(near: window)
+        } else {
+            controlsPanel.hide()
+        }
     }
 
     func close() {
@@ -49,7 +71,64 @@ final class StageWindow: NSObject, NSWindowDelegate {
     }
 
     func windowWillClose(_ notification: Notification) {
+        controlsPanel.hide()
         onClose?()
+    }
+}
+
+/// The Stage's control bar in a small floating window of its own, so scenes can be switched
+/// without the people watching the Stage seeing the controls. Closing it puts the control bar
+/// back on the Stage.
+@MainActor
+final class StageControlsPanel: NSObject, NSWindowDelegate {
+    private let panel: NSPanel
+    var onUserClose: (() -> Void)?
+    private var closingForStage = false
+    private var placed = false
+    private static let autosaveName = "MacMirror stage controls"
+
+    init(store: SlotStore) {
+        let controller = NSHostingController(rootView: StageControlsHost(stage: store.stage, store: store, inPanel: true))
+        controller.sizingOptions = [.preferredContentSize]
+        panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 60), styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: true)
+        super.init()
+        panel.contentViewController = controller
+        panel.title = "Stage Controls"
+        panel.isFloatingPanel = true
+        panel.hidesOnDeactivate = false
+        panel.isReleasedWhenClosed = false
+        // Kept out of screen sharing and recordings where macOS allows it.
+        panel.sharingType = .none
+        panel.collectionBehavior.insert(.fullScreenAuxiliary)
+        panel.delegate = self
+        placed = panel.setFrameUsingName(Self.autosaveName)
+        panel.setFrameAutosaveName(Self.autosaveName)
+    }
+
+    func show(near stageWindow: NSWindow) {
+        if !placed {
+            // The first time: just above the Stage's top left corner, or inside it if there's
+            // no room above.
+            placed = true
+            let frame = stageWindow.frame
+            var origin = NSPoint(x: frame.minX + 20, y: frame.maxY + 8)
+            if let visible = stageWindow.screen?.visibleFrame, origin.y + panel.frame.height > visible.maxY {
+                origin.y = frame.maxY - panel.frame.height - 40
+            }
+            panel.setFrameOrigin(origin)
+        }
+        panel.orderFront(nil)
+    }
+
+    func hide() {
+        guard panel.isVisible else { return }
+        closingForStage = true
+        panel.close()
+        closingForStage = false
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        if !closingForStage { onUserClose?() }
     }
 }
 
@@ -72,10 +151,9 @@ struct StageView: View {
             let captionHeight = showsCaption ? min(64, max(34, proxy.size.height * 0.085)) : 0
             let area = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - captionHeight))
             let placed = stage.placedItems(area: area)
-            let showsControls = controlsVisible || stage.isEditing
+            let showsControls = (controlsVisible || stage.isEditing) && !stage.controlsPoppedOut
             ZStack(alignment: .topLeading) {
-                theme.stageBackground
-                    .frame(width: proxy.size.width, height: proxy.size.height)
+                StageBackdrop(stage: stage, size: proxy.size)
                 if placed.isEmpty {
                     StageEmptyState(slots: store.slots)
                         .frame(width: area.width, height: area.height)
@@ -85,6 +163,9 @@ struct StageView: View {
                         .frame(width: entry.rect.width, height: entry.rect.height)
                         .offset(x: entry.rect.x, y: entry.rect.y)
                 }
+                // Where a title bar would be: double-click to fill the screen, drag to move.
+                StageTitleBarArea()
+                    .frame(width: proxy.size.width, height: 28)
                 if stage.isEditing {
                     StageEditLayer(stage: stage, placed: placed, area: area)
                     StageEditHint()
@@ -96,7 +177,7 @@ struct StageView: View {
                         .frame(width: proxy.size.width, height: captionHeight)
                         .offset(y: proxy.size.height - captionHeight)
                 }
-                StageControls(stage: stage, store: store, connected: store.slots.filter(\.showsPicture), recording: store.isAnyRecording)
+                StageControlsHost(stage: stage, store: store, inPanel: false)
                     .onHover { inside in
                         overControls = inside
                         if inside { showControls() } else { scheduleHide() }
@@ -126,8 +207,16 @@ struct StageView: View {
             Menu("Scenes") {
                 StageSceneItems(stage: stage)
             }
+            Menu("Background") {
+                StageBackgroundItems(stage: stage)
+            }
             Button(stage.isEditing ? "Done Editing" : "Edit Layout") { stage.toggleEditing() }
+                .disabled(stage.isLocked && !stage.isEditing)
             Toggle("Show Caption Bar", isOn: $showsCaption)
+            Toggle("Controls in Their Own Window", isOn: Binding(
+                get: { stage.controlsPoppedOut },
+                set: { stage.setControlsPoppedOut($0) }
+            ))
             Divider()
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
@@ -157,6 +246,19 @@ struct StageView: View {
 
 // MARK: - The control bar
 
+/// The control bar, on the Stage or in its own window.
+struct StageControlsHost: View {
+    @ObservedObject var stage: StageController
+    @ObservedObject var store: SlotStore
+    let inPanel: Bool
+
+    var body: some View {
+        // The Stage controller sends a change whenever any slot changes, so this is redrawn then.
+        StageControls(stage: stage, store: store, connected: store.slots.filter(\.showsPicture), recording: store.isAnyRecording, inPanel: inPanel)
+            .padding(inPanel ? 8 : 0)
+    }
+}
+
 /// The Stage's control bar: a chip per connected phone, window and camera (its menu has that
 /// picture's options), then add slot, add to the Stage, layout, edit, bezels, record and more.
 /// Fades with the mouse; see StageView.
@@ -166,6 +268,8 @@ private struct StageControls: View {
     /// Passed in by the Stage, which redraws whenever any slot changes.
     let connected: [Slot]
     let recording: Bool
+    /// In its own window rather than on the Stage.
+    var inPanel = false
     @CurrentTheme private var theme
     @StageCaptionSetting private var showsCaption
     @Environment(\.openSettings) private var openSettings
@@ -175,6 +279,13 @@ private struct StageControls: View {
         HStack(spacing: 4) {
             if !stage.savedLayouts.isEmpty {
                 StageSceneButtons(stage: stage)
+                if stage.currentLayout != nil {
+                    let locked = stage.isLocked
+                    Button { stage.setLocked(!locked) } label: {
+                        HUDLabel(title: nil, systemImage: locked ? "lock.fill" : "lock.open", isOn: locked)
+                    }
+                    .help(locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.")
+                }
                 Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 2)
             }
             ForEach(connected) { slot in
@@ -197,14 +308,16 @@ private struct StageControls: View {
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Put a Mac window, a camera or a phone on the Stage")
+            .disabled(stage.isLocked)
+            .help(stage.isLocked ? "Unlock the scene to add to it" : "Put a Mac window, a camera or a phone on the Stage")
             Menu { StageLayoutItems(stage: stage) } label: {
                 HUDLabel(title: "Layout", systemImage: "rectangle.split.3x1")
             }
             .menuStyle(.button)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("How the pictures are arranged")
+            .disabled(stage.isLocked)
+            .help(stage.isLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged")
             Menu { StageSceneItems(stage: stage) } label: {
                 HUDLabel(title: stage.savedLayouts.isEmpty ? "Scenes" : nil, systemImage: "square.stack.3d.up")
             }
@@ -215,7 +328,8 @@ private struct StageControls: View {
             Button { stage.toggleEditing() } label: {
                 HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
             }
-            .help(stage.isEditing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them")
+            .disabled(stage.isLocked && !stage.isEditing)
+            .help(stage.isLocked ? "Unlock the scene to rearrange it" : stage.isEditing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them")
             Button { store.setBezelsForAllSlots(!store.bezelsForAllSlots) } label: {
                 HUDLabel(title: "Bezels", systemImage: "iphone", isOn: store.bezelsForAllSlots)
             }
@@ -226,6 +340,11 @@ private struct StageControls: View {
             .help(recording ? "Stop all recordings" : "Record every phone")
             Menu {
                 Toggle("Caption Bar", isOn: $showsCaption)
+                Menu("Background") { StageBackgroundItems(stage: stage) }
+                Toggle("Controls in Their Own Window", isOn: Binding(
+                    get: { stage.controlsPoppedOut },
+                    set: { stage.setControlsPoppedOut($0) }
+                ))
                 Button("Screenshot All Phones") { store.screenshotAll() }
                 Divider()
                 Button("Show Wall") { MainWindow.show() }
@@ -288,7 +407,7 @@ private struct StageSlotChip: View {
         } label: {
             HStack(spacing: 6) {
                 Circle().fill(theme.statusColor(slot)).frame(width: 8, height: 8)
-                Text(slot.phoneName ?? slot.name).lineLimit(1)
+                Text(slot.name).lineLimit(1)
                 if slot.recordingSince != nil {
                     Text("REC").foregroundStyle(theme.red)
                 }
@@ -415,17 +534,22 @@ struct StageItemMenuItems: View {
         case .phone:
             EmptyView()
         }
+        // A locked scene keeps its arrangement.
+        let locked = stage.isLocked
         if item.kind != .phone {
             Button("Rotate Right") { stage.rotate(item, by: 1) }
+                .disabled(locked)
             Button("Rotate Left") { stage.rotate(item, by: -1) }
+                .disabled(locked)
             Divider()
         }
         Button(stage.arrangement.isFree ? "Send Backward" : "Move Left") { stage.moveItem(item.id, by: -1) }
-            .disabled(!stage.canMoveItem(item.id, by: -1))
+            .disabled(locked || !stage.canMoveItem(item.id, by: -1))
         Button(stage.arrangement.isFree ? "Bring Forward" : "Move Right") { stage.moveItem(item.id, by: 1) }
-            .disabled(!stage.canMoveItem(item.id, by: 1))
+            .disabled(locked || !stage.canMoveItem(item.id, by: 1))
         Divider()
         Button("Remove from Stage") { stage.remove(item) }
+            .disabled(locked)
     }
 }
 
@@ -779,7 +903,7 @@ private struct StageEmptyState: View {
     }
 }
 
-/// The strip along the stage's bottom: "Live demo · Tom's iPhone & Zebra TC58".
+/// The strip along the stage's bottom: "Live demo · Demo iPhone & Scanner", by slot name.
 private struct StageCaption: View {
     @CurrentTheme private var theme
     let phones: [Slot]
@@ -808,7 +932,7 @@ private struct StageCaption: View {
     }
 
     private var names: String {
-        phones.map { $0.phoneName ?? $0.name }.formatted(.list(type: .and))
+        phones.map(\.name).formatted(.list(type: .and))
     }
 }
 
@@ -871,6 +995,7 @@ struct StageSceneItems: View {
         if !stage.savedLayouts.isEmpty { Divider() }
         Button(stage.savedLayouts.isEmpty ? "Make a Scene of This Setup…" : "New Scene…") { stage.promptNewScene() }
         if let current = stage.currentLayout {
+            Button(current.isLocked ? "Unlock “\(current.name)”" : "Lock “\(current.name)”") { stage.setLocked(!current.isLocked) }
             Button("Rename “\(current.name)”…") { stage.promptRename() }
             Button("Move “\(current.name)” Left") { stage.moveCurrentScene(by: -1) }
                 .disabled(stage.savedLayouts.first?.id == current.id)
@@ -890,18 +1015,25 @@ private struct StageSceneButtons: View {
         HStack(spacing: 2) {
             ForEach(stage.savedLayouts) { scene in
                 let current = stage.currentLayoutID == scene.id
+                let changed = current && stage.differsFromLockedScene
                 Button { stage.apply(scene) } label: {
-                    Text(scene.name)
-                        .lineLimit(1)
-                        .font(theme.font(12, .semibold))
-                        .foregroundStyle(current ? Color.black : Color.white.opacity(0.85))
-                        .padding(.horizontal, 10)
-                        .frame(height: 28)
-                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current ? Color.white : Color.white.opacity(0.08)))
-                        .contentShape(Rectangle())
+                    HStack(spacing: 4) {
+                        Text(scene.name).lineLimit(1)
+                        if changed {
+                            Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .bold))
+                        } else if scene.isLocked {
+                            Image(systemName: "lock.fill").font(.system(size: 8))
+                        }
+                    }
+                    .font(theme.font(12, .semibold))
+                    .foregroundStyle(current ? Color.black : Color.white.opacity(0.85))
+                    .padding(.horizontal, 10)
+                    .frame(height: 28)
+                    .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(current ? Color.white : Color.white.opacity(0.08)))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(current ? "Showing this scene. Changes you make are kept in it." : "Switch to this scene")
+                .help(changed ? "Changed for now. Click to put the scene back as it was locked." : current ? (scene.isLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
             }
         }
     }
@@ -950,6 +1082,164 @@ struct StageCommands: Commands {
             }
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
+            }
+        }
+    }
+}
+
+// MARK: - Background
+
+/// What's behind the pictures: the scene's background, or the Stage's, or plain black.
+private struct StageBackdrop: View {
+    @ObservedObject var stage: StageController
+    let size: CGSize
+    @CurrentTheme private var theme
+
+    var body: some View {
+        let background = stage.background
+        ZStack {
+            background?.color.flatMap(Color.init(stageHex:)) ?? theme.stageBackground
+            if let name = background?.image, let image = stage.backgroundImage(named: name) {
+                Image(nsImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size.width, height: size.height)
+                    .clipped()
+            }
+        }
+        .frame(width: size.width, height: size.height)
+        .allowsHitTesting(false)
+    }
+}
+
+extension Color {
+    /// A color from "#RRGGBB"; nil for anything else.
+    init?(stageHex hex: String) {
+        guard let parts = stageColorComponents(hex: hex) else { return nil }
+        self.init(.sRGB, red: parts.red, green: parts.green, blue: parts.blue)
+    }
+}
+
+/// The background choices: for the scene showing, and for every scene without its own.
+struct StageBackgroundItems: View {
+    @ObservedObject var stage: StageController
+
+    var body: some View {
+        if let current = stage.currentLayout {
+            Section("“\(current.name)” only") {
+                Toggle("Same as Other Scenes", isOn: Binding(
+                    get: { !stage.sceneHasOwnBackground },
+                    set: { _ in stage.setSceneBackground(nil) }
+                ))
+                StageBackgroundChoices(stage: stage, current: stage.arrangement.background) { stage.setSceneBackground($0) }
+            }
+            Divider()
+            Menu("Other Scenes") {
+                StageDefaultBackgroundItems(stage: stage)
+            }
+        } else {
+            StageDefaultBackgroundItems(stage: stage)
+        }
+    }
+}
+
+private struct StageDefaultBackgroundItems: View {
+    @ObservedObject var stage: StageController
+
+    var body: some View {
+        Toggle("Plain Black", isOn: Binding(
+            get: { stage.defaultBackground == nil },
+            set: { _ in stage.setDefaultBackground(nil) }
+        ))
+        StageBackgroundChoices(stage: stage, current: stage.defaultBackground) { stage.setDefaultBackground($0) }
+    }
+}
+
+/// A color (a few ready-made, or any) or a picture.
+private struct StageBackgroundChoices: View {
+    let stage: StageController
+    let current: StageBackground?
+    let choose: (StageBackground?) -> Void
+
+    private struct Swatch: Identifiable {
+        let name: String
+        let hex: String
+        var id: String { hex }
+    }
+
+    private static let colors = [
+        Swatch(name: "Black", hex: "#000000"),
+        Swatch(name: "Charcoal", hex: "#1C1C1E"),
+        Swatch(name: "Slate", hex: "#2E3440"),
+        Swatch(name: "Navy", hex: "#0B1F3A"),
+        Swatch(name: "Green Screen", hex: "#00B140"),
+        Swatch(name: "White", hex: "#FFFFFF"),
+    ]
+
+    var body: some View {
+        Menu("Color") {
+            ForEach(Self.colors) { color in
+                Toggle(color.name, isOn: Binding(
+                    get: { current?.image == nil && current?.color == color.hex },
+                    set: { _ in choose(StageBackground(color: color.hex)) }
+                ))
+            }
+            Divider()
+            Button("Other Color…") {
+                StageColorPicker.shared.pick(initial: current?.color) { hex in choose(StageBackground(color: hex)) }
+            }
+        }
+        Toggle("Picture…", isOn: Binding(
+            get: { current?.image != nil },
+            set: { _ in
+                if let picture = stage.chooseBackgroundPicture() { choose(picture) }
+            }
+        ))
+    }
+}
+
+/// macOS's color panel, handing each color picked to whoever asked last.
+@MainActor
+final class StageColorPicker: NSObject {
+    static let shared = StageColorPicker()
+    private var apply: ((String) -> Void)?
+
+    func pick(initial: String?, apply: @escaping (String) -> Void) {
+        let panel = NSColorPanel.shared
+        // Set before taking over the panel, so it doesn't count as a pick.
+        self.apply = nil
+        panel.showsAlpha = false
+        if let initial, let parts = stageColorComponents(hex: initial) {
+            panel.color = NSColor(srgbRed: parts.red, green: parts.green, blue: parts.blue, alpha: 1)
+        }
+        self.apply = apply
+        panel.setTarget(self)
+        panel.setAction(#selector(colorChanged(_:)))
+        panel.isContinuous = true
+        NSApp.activate(ignoringOtherApps: true)
+        panel.orderFront(nil)
+    }
+
+    @objc private func colorChanged(_ sender: NSColorPanel) {
+        guard let color = sender.color.usingColorSpace(.sRGB) else { return }
+        apply?(stageHexColor(red: Double(color.redComponent), green: Double(color.greenComponent), blue: Double(color.blueComponent)))
+    }
+}
+
+// MARK: - Title bar
+
+/// The strip along the Stage's top, where a title bar would be: double-click it to fill the
+/// screen (or go back), drag it to move the window.
+private struct StageTitleBarArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { TitleBarView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class TitleBarView: NSView {
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                window?.zoom(nil)
+            } else {
+                window?.performDrag(with: event)
             }
         }
     }

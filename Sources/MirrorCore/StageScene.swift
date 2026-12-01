@@ -56,10 +56,13 @@ public struct StageArrangement: Codable, Equatable {
     public var automatic: StageLayout?
     /// In drawing order: later items are in front of earlier ones.
     public var items: [StageItem]
+    /// What's behind the pictures in this scene; nil for the Stage's usual background.
+    public var background: StageBackground?
 
-    public init(automatic: StageLayout? = .sideBySide, items: [StageItem] = []) {
+    public init(automatic: StageLayout? = .sideBySide, items: [StageItem] = [], background: StageBackground? = nil) {
         self.automatic = automatic
         self.items = items
+        self.background = background
     }
 
     public var isFree: Bool { automatic == nil }
@@ -70,12 +73,46 @@ public struct SavedStageLayout: Codable, Equatable, Identifiable {
     public var id: UUID
     public var name: String
     public var arrangement: StageArrangement
+    /// Locked: the scene keeps its arrangement. Changes made while it shows (hiding a picture,
+    /// say) last until the scene is chosen again. Nil for unlocked, where every change is kept.
+    public var locked: Bool?
 
-    public init(id: UUID = UUID(), name: String, arrangement: StageArrangement) {
+    public init(id: UUID = UUID(), name: String, arrangement: StageArrangement, locked: Bool? = nil) {
         self.id = id
         self.name = name
         self.arrangement = arrangement
+        self.locked = locked
     }
+
+    public var isLocked: Bool { locked ?? false }
+}
+
+/// What's behind the pictures on the Stage: a color, or a picture filling it.
+public struct StageBackground: Codable, Equatable {
+    /// "#RRGGBB".
+    public var color: String?
+    /// A picture's file name in Mirror Wall's Stage backgrounds folder; drawn filling the Stage
+    /// (cropped to its shape), over `color` if both are set.
+    public var image: String?
+
+    public init(color: String? = nil, image: String? = nil) {
+        self.color = color
+        self.image = image
+    }
+}
+
+/// Red, green and blue (0 to 1) from "#RRGGBB" or "RRGGBB"; nil for anything else.
+public func stageColorComponents(hex: String) -> (red: Double, green: Double, blue: Double)? {
+    var text = hex.trimmingCharacters(in: .whitespaces)
+    if text.hasPrefix("#") { text.removeFirst() }
+    guard text.count == 6, let value = UInt32(text, radix: 16) else { return nil }
+    return (Double((value >> 16) & 0xFF) / 255, Double((value >> 8) & 0xFF) / 255, Double(value & 0xFF) / 255)
+}
+
+/// "#RRGGBB" for red, green and blue from 0 to 1 (clamped).
+public func stageHexColor(red: Double, green: Double, blue: Double) -> String {
+    func byte(_ value: Double) -> Int { Int((min(max(value, 0), 1) * 255).rounded()) }
+    return String(format: "#%02X%02X%02X", byte(red), byte(green), byte(blue))
 }
 
 // MARK: - Sizes

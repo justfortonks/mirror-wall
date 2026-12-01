@@ -27,15 +27,23 @@ if it hasn't been released yet.
   snap to each other and to the Stage. Each picture's chip arrow in the control bar (or
   right-click it while editing) moves it, swaps the window or camera, or removes it.
 - Scenes: several setups ready to switch between. Scenes › Make a Scene of This Setup… (then
-  New Scene… for more) adds a button per scene to the control bar; click one to switch.
-  Changes you make are kept in the scene you're on, and the Stage reopens as you left it. A
-  window can't be remembered from one launch to the next (macOS only hands one over for the
+  New Scene… for more) adds a button per scene to the control bar; click one to switch. A new
+  scene starts ready to arrange and keeps every change until you click the lock next to the
+  scene buttons; a locked scene keeps its arrangement, so hiding a picture there lasts only
+  until you click the scene again. The Stage reopens as you left it. A window can't be remembered from one launch to the next (macOS only hands one over for the
   moment), so after a restart its place shows a "Choose Window…" button.
 - Click a phone, window or camera chip in the control bar to show or hide it on the Stage; its
   arrow has its options. A window or camera can be turned a quarter turn (Rotate Right/Left),
   for a camera mounted on its side.
 - While editing, every picture has corner handles that are easy to grab, and a picture against
   the Stage's edge can still be made bigger.
+- Phone chips and the caption bar show each slot's name rather than the phone's.
+- Backgrounds: the gear menu's Background (or right-click the Stage) sets a color or a picture
+  behind the pictures, for every scene or just the one showing.
+- Controls in Their Own Window (in the gear menu) moves the control bar into a small floating
+  window, so you can switch scenes without the people watching the Stage seeing the controls.
+  Close that window to put the control bar back.
+- Double-click the top of the Stage to make it fill the screen, and again to go back.
 - Cameras and window captures only run while the Stage is open, so a camera's light goes off
   when you close it. macOS asks for camera access the first time.
 

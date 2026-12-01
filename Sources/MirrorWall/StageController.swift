@@ -4,6 +4,7 @@ import Combine
 import MirrorCore
 import ScreenCaptureKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// What's on the Stage and where: phones, Mac windows and cameras, placed by one of the automatic
 /// layouts or freely by dragging, and the layouts saved under names. The Stage window draws what
@@ -24,6 +25,11 @@ final class StageController: ObservableObject {
     @Published var selectedID: UUID?
     /// Counts cameras being plugged in and out, so menus that list them are drawn again.
     @Published private(set) var deviceRevision = 0
+    /// The control bar is in a floating window of its own instead of on the Stage, so people
+    /// watching the Stage don't see it.
+    @Published private(set) var controlsPoppedOut: Bool
+    /// The Stage's background, for scenes that don't have their own. Nil for plain black.
+    @Published private(set) var defaultBackground: StageBackground?
 
     /// The Stage's size in points, as its window last drew it, for placing new items.
     var areaSize = CGSize(width: 1600, height: 900)
@@ -42,6 +48,9 @@ final class StageController: ObservableObject {
     private static let arrangementKey = "stageArrangement"
     private static let savedLayoutsKey = "stageSavedLayouts"
     private static let currentLayoutKey = "stageCurrentLayout"
+    private static let controlsPoppedOutKey = "stageControlsPoppedOut"
+    private static let backgroundKey = "stageBackground"
+    private var backgroundImages: [String: NSImage] = [:]
     /// Where Mirror Wall before layouts kept the automatic layout.
     private static let legacyLayoutKey = "stageLayout"
 
@@ -54,6 +63,8 @@ final class StageController: ObservableObject {
         }
         savedLayouts = defaults.data(forKey: Self.savedLayoutsKey).flatMap { try? JSONDecoder().decode([SavedStageLayout].self, from: $0) } ?? []
         currentLayoutID = defaults.string(forKey: Self.currentLayoutKey).flatMap(UUID.init(uuidString:))
+        controlsPoppedOut = defaults.bool(forKey: Self.controlsPoppedOutKey)
+        defaultBackground = defaults.data(forKey: Self.backgroundKey).flatMap { try? JSONDecoder().decode(StageBackground.self, from: $0) }
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.camerasChanged() }
@@ -263,8 +274,36 @@ final class StageController: ObservableObject {
     }
 
     func toggleEditing() {
+        guard isEditing || !isLocked else { return }
         isEditing.toggle()
         if !isEditing { selectedID = nil }
+    }
+
+    /// Whether the scene showing is locked, so its arrangement can't be changed.
+    var isLocked: Bool { currentLayout?.isLocked ?? false }
+
+    /// Locks the current scene, keeping its arrangement as it is now, or unlocks it to change it
+    /// again (which starts editing).
+    func setLocked(_ locked: Bool) {
+        guard let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }) else { return }
+        if locked {
+            savedLayouts[index].arrangement = arrangement
+            savedLayouts[index].locked = true
+            isEditing = false
+            selectedID = nil
+        } else {
+            savedLayouts[index].locked = nil
+            isEditing = true
+        }
+        persistSavedLayouts()
+        persist()
+    }
+
+    /// Whether what's on the Stage now differs from the locked scene it's showing (a picture
+    /// hidden for now, say), so choosing the scene again puts it back.
+    var differsFromLockedScene: Bool {
+        guard let current = currentLayout, current.isLocked else { return false }
+        return current.arrangement != arrangement
     }
 
     func select(_ id: UUID?) {
@@ -516,10 +555,12 @@ final class StageController: ObservableObject {
     /// Switches the Stage to a scene: its pictures where it put them, and its phones on the
     /// Stage (others off).
     func apply(_ layout: SavedStageLayout) {
-        guard layout.id != currentLayoutID else { return }
+        // Choosing the scene showing again puts a locked one back as it was kept.
+        guard layout.id != currentLayoutID || (layout.isLocked && layout.arrangement != arrangement) else { return }
         arrangement = layout.arrangement
         currentLayoutID = layout.id
         selectedID = nil
+        if layout.isLocked { isEditing = false }
         if let store {
             let wanted = Set(arrangement.items.filter { $0.kind == .phone }.map(\.key))
             for slot in store.slots {
@@ -536,16 +577,22 @@ final class StageController: ObservableObject {
         WindowFeedName.unique(name, among: savedLayouts.filter { $0.id != id }.map(\.name))
     }
 
-    /// Makes a new scene, starting as a copy of what's on the Stage now, and switches to it.
+    /// Makes a new scene, starting as a copy of what's on the Stage now, and switches to it,
+    /// ready to arrange: it's kept as you change it until you lock it.
     func promptNewScene() {
         let suggestion = uniqueName("Scene \(savedLayouts.count + 1)")
         let message = savedLayouts.isEmpty
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now; changes you make are kept in it."
-            : "It starts as a copy of what's on the Stage now. Changes you make are kept in the scene you're on."
+            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
+            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
         guard let name = StagePrompt.ask(title: "New scene", message: message, initial: suggestion, button: "Create") else { return }
-        let layout = SavedStageLayout(name: uniqueName(name), arrangement: arrangement)
+        var copy = arrangement
+        // A background the scene showing has for itself stays with that scene.
+        copy.background = nil
+        let layout = SavedStageLayout(name: uniqueName(name), arrangement: copy)
         savedLayouts.append(layout)
+        arrangement = copy
         currentLayoutID = layout.id
+        isEditing = true
         persistSavedLayouts()
         persist()
     }
@@ -562,8 +609,11 @@ final class StageController: ObservableObject {
               StagePrompt.confirm(title: "Delete the scene “\(current.name)”?", message: "The Stage keeps showing what's on it now.", button: "Delete") else { return }
         savedLayouts.removeAll { $0.id == current.id }
         currentLayoutID = nil
+        // Its own background went with it.
+        arrangement.background = nil
         persistSavedLayouts()
         persist()
+        forgetUnusedBackgroundImages()
     }
 
     /// Moves the current scene one place earlier (-1) or later (+1) in the scene buttons.
@@ -574,13 +624,105 @@ final class StageController: ObservableObject {
         persistSavedLayouts()
     }
 
+    // MARK: - Control bar
+
+    /// Moves the control bar into a floating window of its own, or back onto the Stage.
+    func setControlsPoppedOut(_ out: Bool) {
+        guard controlsPoppedOut != out else { return }
+        controlsPoppedOut = out
+        defaults.set(out, forKey: Self.controlsPoppedOutKey)
+    }
+
+    // MARK: - Background
+
+    /// What's behind the pictures now: the scene's own background, else the Stage's.
+    var background: StageBackground? {
+        arrangement.background ?? defaultBackground
+    }
+
+    /// Whether the scene showing has a background of its own.
+    var sceneHasOwnBackground: Bool { arrangement.background != nil }
+
+    /// Sets the Stage's background, for every scene without its own (nil for plain black).
+    func setDefaultBackground(_ background: StageBackground?) {
+        defaultBackground = background
+        if let background, let data = try? JSONEncoder().encode(background) {
+            defaults.set(data, forKey: Self.backgroundKey)
+        } else {
+            defaults.removeObject(forKey: Self.backgroundKey)
+        }
+        if currentLayoutID == nil, arrangement.background != nil {
+            arrangement.background = nil
+            persist()
+        }
+        forgetUnusedBackgroundImages()
+    }
+
+    /// Gives the current scene a background of its own, or (nil) the Stage's again. Kept in the
+    /// scene even when it's locked.
+    func setSceneBackground(_ background: StageBackground?) {
+        arrangement.background = background
+        if let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }) {
+            savedLayouts[index].arrangement.background = background
+            persistSavedLayouts()
+        }
+        persist()
+        forgetUnusedBackgroundImages()
+    }
+
+    /// Asks for a picture and copies it into Mirror Wall's Stage backgrounds folder, so it stays
+    /// even if the original moves. Nil if none was chosen or it couldn't be copied.
+    func chooseBackgroundPicture() -> StageBackground? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]
+        panel.allowsMultipleSelection = false
+        panel.message = "Choose a picture for behind the Stage"
+        panel.prompt = "Use Picture"
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url, NSImage(contentsOf: url) != nil, let folder = Self.backgroundsFolder() else { return nil }
+        let name = UUID().uuidString + (url.pathExtension.isEmpty ? "" : "." + url.pathExtension.lowercased())
+        do {
+            try FileManager.default.copyItem(at: url, to: folder.appendingPathComponent(name))
+        } catch {
+            return nil
+        }
+        return StageBackground(image: name)
+    }
+
+    /// A background picture, loaded once.
+    func backgroundImage(named name: String) -> NSImage? {
+        if let image = backgroundImages[name] { return image }
+        guard let url = Self.backgroundsFolder()?.appendingPathComponent(name), let image = NSImage(contentsOf: url) else { return nil }
+        backgroundImages[name] = image
+        return image
+    }
+
+    private static func backgroundsFolder() -> URL? {
+        guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
+        let folder = support.appendingPathComponent("Mirror Wall/Stage Backgrounds", isDirectory: true)
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    /// Deletes copied pictures no scene and no Stage background uses any more.
+    private func forgetUnusedBackgroundImages() {
+        var used = Set([defaultBackground?.image, arrangement.background?.image].compactMap { $0 })
+        for layout in savedLayouts { if let name = layout.arrangement.background?.image { used.insert(name) } }
+        backgroundImages = backgroundImages.filter { used.contains($0.key) }
+        guard let folder = Self.backgroundsFolder(),
+              let names = try? FileManager.default.contentsOfDirectory(atPath: folder.path) else { return }
+        for name in names where !used.contains(name) && !name.hasPrefix(".") {
+            try? FileManager.default.removeItem(at: folder.appendingPathComponent(name))
+        }
+    }
+
     // MARK: - Saving
 
-    /// Saves what's on the Stage, into the current scene too.
+    /// Saves what's on the Stage, into the current scene too unless it's locked.
     private func persist() {
         if let data = try? JSONEncoder().encode(arrangement) { defaults.set(data, forKey: Self.arrangementKey) }
         if let id = currentLayoutID { defaults.set(id.uuidString, forKey: Self.currentLayoutKey) } else { defaults.removeObject(forKey: Self.currentLayoutKey) }
-        if let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }), savedLayouts[index].arrangement != arrangement {
+        if let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }), !savedLayouts[index].isLocked, savedLayouts[index].arrangement != arrangement {
             savedLayouts[index].arrangement = arrangement
             persistSavedLayouts()
         }
