@@ -43,6 +43,23 @@ internal sealed class SlotTile : UserControl
     };
     private readonly StatsOverlay stats;
     private readonly Button popOutButton = new();
+    /// <summary>A QR code for Android phones over an empty slot (this wall's tile only: never the slot's
+    /// own window, the Stage or the Spout feed), with its address under it.</summary>
+    private readonly Border androidQr = new()
+    {
+        VerticalAlignment = VerticalAlignment.Bottom,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        Margin = new Thickness(0, 0, 0, 10),
+        Padding = new Thickness(8, 5, 8, 5),
+        CornerRadius = new CornerRadius(8),
+        Background = new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)),
+        Visibility = Visibility.Collapsed,
+    };
+    private readonly Image androidQrImage = new() { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly TextBlock androidQrAddress = new() { FontSize = 10, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+    private bool androidQrWanted;
+    private string androidQrLink = "";
+    private DateTime androidQrChecked = DateTime.MinValue;
 
     private readonly Ellipse dot = new() { Width = 8, Height = 8, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
     private readonly TextBlock nameText = new() { FontWeight = FontWeights.SemiBold, FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
@@ -89,10 +106,20 @@ internal sealed class SlotTile : UserControl
         layers.Children.Add(picture);
         layers.Children.Add(placeholder);
         layers.Children.Add(pausedBanner);
+        var qrPanel = new StackPanel();
+        qrPanel.Children.Add(androidQrImage);
+        qrPanel.Children.Add(new TextBlock { Text = "Android: scan with Mirror Wall Cast", FontSize = 10, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+        qrPanel.Children.Add(androidQrAddress);
+        androidQr.Child = qrPanel;
+        layers.Children.Add(androidQr);
         layers.Children.Add(stats);
         layers.Children.Add(popOutButton);
         frame.Child = layers;
-        frame.SizeChanged += (_, _) => ClipFrame();
+        frame.SizeChanged += (_, _) =>
+        {
+            ClipFrame();
+            UpdateAndroidQr(androidQrWanted);
+        };
         frame.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) toggleFocus(slot);
@@ -191,6 +218,35 @@ internal sealed class SlotTile : UserControl
 
     private void SlotChanged(object? sender, PropertyChangedEventArgs e) => Update();
 
+    /// <summary>Shows or hides the Android QR code, looking at this PC's addresses at most every 15 seconds
+    /// (they rarely change, and this runs on every change to the slot).</summary>
+    private void UpdateAndroidQr(bool wanted)
+    {
+        androidQrWanted = wanted;
+        if (!wanted)
+        {
+            androidQr.Visibility = Visibility.Collapsed;
+            return;
+        }
+        if (DateTime.UtcNow - androidQrChecked > TimeSpan.FromSeconds(15) || androidQrLink.Length == 0)
+        {
+            androidQrChecked = DateTime.UtcNow;
+            var hosts = ComputerAddress.IPv4();
+            int port = slot.Config.CastPort;
+            string link = hosts.Count == 0 ? "" : ConnectLink.Url(hosts, port, slot.Name);
+            if (link != androidQrLink)
+            {
+                androidQrLink = link;
+                androidQrImage.Source = link.Length == 0 ? null : QrCodeImage.Make(link);
+                androidQrAddress.Text = hosts.Count == 0 ? "" : $"{hosts[0]}:{port}" + (hosts.Count > 1 ? $" (+{hosts.Count - 1} more)" : "");
+            }
+        }
+        // Left out when the tile is too small to scan from.
+        double side = Math.Min(Math.Min(frame.ActualWidth * 0.55, frame.ActualHeight * 0.32), 170);
+        androidQrImage.Width = androidQrImage.Height = Math.Max(side, 0);
+        androidQr.Visibility = androidQrImage.Source != null && side >= 70 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void Update()
     {
         bool showsPicture = slot.ShowsPicture;
@@ -243,6 +299,7 @@ internal sealed class SlotTile : UserControl
             _ => $"On an iPhone, open Control Center › Screen Mirroring and pick “{slot.Name}”. On an Android phone, pick it in Mirror Wall Cast.",
         };
         pausedBanner.Visibility = showsPicture && slot.State == SlotState.Paused ? Visibility.Visible : Visibility.Collapsed;
+        UpdateAndroidQr(!showsPicture && store.ShowsAndroidQr && slot.State is SlotState.Waiting or SlotState.Disconnected);
         stats.Visibility = store.ShowStats ? Visibility.Visible : Visibility.Collapsed;
 
         bool poppedOut = store.IsPoppedOut(slot);

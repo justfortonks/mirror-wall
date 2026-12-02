@@ -50,7 +50,7 @@ internal sealed class SettingsWindow : Window
             or nameof(SlotStore.AllowedDeviceIds) or nameof(SlotStore.DefaultStandby) or nameof(SlotStore.FlashOnDisconnect)
             or nameof(SlotStore.ObsFeedForAllSlots) or nameof(SlotStore.ReopensOwnWindows)
             or nameof(SlotStore.BezelsForAllSlots) or nameof(SlotStore.KeepsAwake) or nameof(SlotStore.ShowsTrayIcon)
-            or nameof(SlotStore.OpensToStage) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels)
+            or nameof(SlotStore.OpensToStage) or nameof(SlotStore.ShowsAndroidQr) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels)
             or nameof(SlotStore.RequireCastPairing) or nameof(SlotStore.PairedPhones))
         {
             Build();
@@ -138,6 +138,12 @@ internal sealed class SettingsWindow : Window
         bezels.Click += (_, _) => store.SetBezelsForAllSlots(bezels.IsChecked == true);
         content.Children.Add(bezels);
         Note("Draws the phone around its picture, on the wall and in the slot's own window, styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu can still turn its own frame off or on. Recordings and screenshots stay unframed; the OBS (Spout) feed does too unless a slot's ⋯ menu › Phone Bezel › In the OBS Feed is on.");
+
+        Header("Android");
+        var androidQr = new CheckBox { Content = "Show a QR code for Android phones on empty slots", IsChecked = store.ShowsAndroidQr };
+        androidQr.Click += (_, _) => store.SetShowsAndroidQr(androidQr.IsChecked == true);
+        content.Children.Add(androidQr);
+        Note("Over an empty slot on the wall, with its address under it, to scan with Mirror Wall Cast on an Android phone. It only says where the slot is and adds no security. It never appears in a slot's own window, on the Stage or in the OBS feed. A slot's ⋯ menu › Android Address… shows it in a window.");
 
         Header("Stage");
         var openToStage = new CheckBox { Content = "Open to the Stage when Mirror Wall starts", IsChecked = store.OpensToStage };

@@ -27,6 +27,10 @@ if it hasn't been released yet.
   (this computer's address and the slot's port, for example 192.168.4.23:7450) with a Copy
   button. Handy when the phone can't find a slot by itself, such as on guest Wi-Fi. The code only
   says where the slot is; it adds no security. (Mac and Windows, and Android 0.20x or later)
+- An empty slot on the wall now shows that QR code over its waiting picture, with the address
+  under it, so an Android phone can scan it straight away. It never appears in a slot's own
+  window, on the Stage or in the OBS feed. Settings › Wall › Android turns it off. (Mac and
+  Windows)
 - Mirror Wall Cast's address box no longer shows an example address that looked real; it says
   where to find the address instead.
 

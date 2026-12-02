@@ -14,6 +14,7 @@ struct SettingsView: View {
     @AppStorage(SaveFolders.Kind.screenshots.key) private var screenshotsPath = ""
     @AppStorage(Updater.channelKey) private var updateChannel = UpdateChannel.stable.rawValue
     @AppStorage(SlotStore.opensToStageKey) private var opensToStage = false
+    @AppStorage(SlotStore.androidQRKey) private var showsAndroidQR = true
     @AppStorage(SlotStore.stagePhonesKey) private var stagePhones = SlotStore.StagePhones.none.rawValue
     @AppStorage(PhoneModelDirectory.enabledKey) private var looksUpPhoneModels = false
     /// Counts the names PhoneModelDirectory has looked up, so the phone list below redraws with them.
@@ -119,6 +120,16 @@ struct SettingsView: View {
                     Text("Phone bezels")
                 } footer: {
                     Text("Draws the phone around its picture, on the wall and in the slot's own window, styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu can still turn its own frame off or on. Recordings and screenshots stay unframed; the OBS (Syphon) feed does too unless a slot's ⋯ menu › Phone Bezel › In the OBS Feed is on.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
+                    Toggle("Show a QR code for Android phones on empty slots", isOn: $showsAndroidQR)
+                } header: {
+                    Text("Android")
+                } footer: {
+                    Text("Over an empty slot on the wall, with its address under it, to scan with Mirror Wall Cast on an Android phone. It only says where the slot is and adds no security. It never appears in a slot's own window, on the Stage or in the OBS feed. A slot's ⋯ menu › Android Address… shows it in a window.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
