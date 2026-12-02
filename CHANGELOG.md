@@ -15,6 +15,69 @@ if it hasn't been released yet.
   it tries again the next time the phone connects. Settings › General › Phone names switches
   it off (a newer phone then shows its model code, as before).
 
+## December 1, 2026: Check for Update checks the download
+
+- Check for Update now makes sure the download is exactly the file that was published: it
+  compares the download's SHA-256 checksum with the one GitHub recorded for it, and installs
+  nothing if they differ (or if GitHub gives none). On Windows the installer is downloaded
+  into a new folder each time and kept locked from changes until it starts. (Mac and Windows)
+
+## November 30, 2026: Notice a stuck picture, and a month of logs
+
+- When a phone keeps mirroring but its video can't be decoded on the Mac, so the picture sticks
+  on its last frame, the slot now says "Picture stuck" in orange instead of Live. Mirror Wall
+  starts its video decoder again and tries to pick the picture back up by itself; if it can't,
+  turning Screen Mirroring off and on on the phone brings it back. (Mac)
+- Slot logs are now kept for 30 days: each time a slot starts, and each new day, the log so far
+  moves to the History folder next to it. Older logs, or more than 1 GB of them, are deleted.
+- New "Open Logs Folder" item in the wall's folder button and right-click menus, the menu bar
+  (notification area) icon, each slot's Troubleshooting menu, and File (Mac) or Help (Windows).
+
+## November 18, 2026: Build your own Stage layout, with Mac windows and a camera (Mac)
+
+- The Stage can now show a Mac window, a camera and your phones side by side, so it can stand
+  in for OBS when all you do there is arrange pictures and show them (on a second screen, or in
+  a Teams or Zoom window share). On the Stage, move the mouse to bring up the control bar and
+  use Add: Mac Window… (pick it in macOS's own window picker), Camera (any camera the Mac sees),
+  or Phone Slot. Side by Side puts them in a row, and Layout › Free (or Edit) lets you drag each
+  picture where you want it and drag its corner to make it bigger or smaller; edges and middles
+  snap to each other and to the Stage. Each picture's chip arrow in the control bar (or
+  right-click it while editing) moves it, swaps the window or camera, or removes it.
+- Scenes: several setups ready to switch between. Scenes › Make a Scene of This Setup… (then
+  New Scene… for more) adds a button per scene to the control bar; click one to switch. A new
+  scene starts ready to arrange and keeps every change until you click the lock next to the
+  scene buttons; a locked scene keeps its arrangement, so hiding a picture there lasts only
+  until you click the scene again. The Stage reopens as you left it. A window can't be remembered from one launch to the next (macOS only hands one over for the
+  moment), so after a restart its place shows a "Choose Window…" button.
+- Click a phone, window or camera chip in the control bar to show or hide it on the Stage; its
+  arrow has its options. A window or camera can be turned a quarter turn (Rotate Right/Left),
+  for a camera mounted on its side.
+- While editing, every picture has corner handles that are easy to grab, and a picture against
+  the Stage's edge can still be made bigger.
+- Phone chips and the caption bar show each slot's name rather than the phone's.
+- Backgrounds: the gear menu's Background (or right-click the Stage) sets a color or a picture
+  behind the pictures, for every scene or just the one showing.
+- Controls in Their Own Window (in the gear menu) moves the control bar into a small floating
+  window, laid out in sections (Scenes, On the Stage, Arrange, Phones), so you can switch
+  scenes without the people watching the Stage seeing the controls. Close that window to put
+  the control bar back.
+- Double-click the top of the Stage to make it fill the screen, and again to go back.
+- Phones keep their place on the Stage when Mirror Wall is closed and opened again (with a
+  scene or a free arrangement), and a phone taken off and put back returns to the same place.
+- Edit no longer shows outlines for phones that aren't mirroring, so it only shows what's on the Stage.
+- Fixed: Mirror Wall quit the moment you allowed camera access the first time.
+- Cameras and window captures only run while the Stage is open, so a camera's light goes off
+  when you close it. macOS asks for camera access the first time.
+
+## November 18, 2026: Send any Mac window to OBS (Mac)
+
+- File › Send a Window to OBS (Syphon)… (also in the menu bar icon's menu, and by right-clicking
+  the wall) sends any Mac window, such as Screen Sharing or a browser, to OBS as a Syphon feed.
+  Pick the window in macOS's own window picker (no Screen Recording permission to set up), then
+  in OBS add a Syphon Client source and choose "[Mirror Wall] <window name>". Windows Sent to
+  OBS lists each feed with a preview, a live/not-moving status, a rename field and a Stop button.
+  Keep the window open, which can be behind other windows: macOS doesn't draw a minimized window.
+
 ## November 13, 2026: Direct connection for iPhones without a shared network (Mac)
 
 - A slot's ⋯ menu › Direct Connection lets an iPhone mirror to that slot when the phone and

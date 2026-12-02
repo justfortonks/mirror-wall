@@ -89,6 +89,7 @@ struct ContentView: View {
                     Button("Add Slot") { store.addSlot() }
                         .disabled(!store.canAddSlot)
                     Button("Show Stage") { store.showStage() }
+                    WindowFeedItems(feeds: .shared)
                     Divider()
                     SavedFilesItems(store: store)
                 }
@@ -97,7 +98,7 @@ struct ContentView: View {
     }
 }
 
-/// Opens the screenshots or recordings folder in Finder: for the toolbar, the wall's and the
+/// Opens the screenshots, recordings or logs folder in Finder: for the toolbar, the wall's and the
 /// tiles' right-click menus, and the menu bar icon.
 struct SavedFilesItems: View {
     let store: SlotStore
@@ -105,6 +106,7 @@ struct SavedFilesItems: View {
     var body: some View {
         Button("Open Screenshots Folder") { Screenshots.showInFinder() }
         Button("Open Recordings Folder") { store.showRecordings() }
+        Button("Open Logs Folder") { SaveFolders.showLogsInFinder() }
     }
 }
 
@@ -415,6 +417,7 @@ struct SlotTile: View {
         }
         Menu("Troubleshooting") {
             Button("Show Log") { showingLog = true }
+            Button("Open Logs Folder") { SaveFolders.showLogsInFinder() }
             Button("Restart Receiver") { store.restart(slot) }
         }
         Divider()
@@ -428,6 +431,7 @@ struct SlotTile: View {
     }
 
     private var statusColor: Color {
+        if slot.isPictureStuck { return .orange }
         switch slot.state {
         case .live: return .green
         case .waiting, .connecting, .paused: return .yellow
@@ -438,6 +442,9 @@ struct SlotTile: View {
     }
 
     private func statusText(now: Date) -> String {
+        if slot.isPictureStuck, let since = slot.pictureStuckSince {
+            return "Picture stuck \(Self.format(now.timeIntervalSince(since)))"
+        }
         switch slot.state {
         case .stopped: return "Stopped"
         case .failed: return "Error"

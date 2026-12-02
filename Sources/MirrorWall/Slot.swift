@@ -46,6 +46,11 @@ final class Slot: ObservableObject, Identifiable {
     private(set) var lastFrameAt: Date?
     /// True once a picture has arrived, until the slot stops.
     @Published private(set) var hasPicture = false
+    /// When video started arriving that the decoder can't decode, so the picture is stuck on its
+    /// last frame while the phone carries on; nil while pictures decode.
+    @Published private(set) var pictureStuckSince: Date?
+    /// Live in name only: frames arrive but none can be shown.
+    var isPictureStuck: Bool { pictureStuckSince != nil && state == .live }
     /// Picture size in pixels, used for the tile's aspect ratio.
     @Published private(set) var videoSize: CGSize?
     /// The last picture size seen, kept after the phone leaves, for sizing the OBS feed's standby
@@ -98,6 +103,8 @@ final class Slot: ObservableObject, Identifiable {
     /// screen), so frames only count as a resume once they keep coming after this.
     private var pausedAt: Date?
     private var logFile: FileHandle?
+    /// The day the log file began, "2026-11-30".
+    private var logFileDay = ""
     /// When the phone last checked in or sent video. A phone on a charger, its screen off, can go
     /// quiet without ending the session, and uxplay never notices; the watchdog does.
     private var lastSignOfLifeAt: Date?
@@ -133,6 +140,15 @@ final class Slot: ObservableObject, Identifiable {
         self.config = config
         renderer.onPicture = { [weak self] image, rtpTimestamp in
             self?.record(image: image, rtpTimestamp: rtpTimestamp)
+        }
+        renderer.onLog = { [weak self] line in
+            DispatchQueue.main.async { self?.append(line) }
+        }
+        renderer.onPictureStuck = { [weak self] stuck in
+            DispatchQueue.main.async {
+                guard let self, !stuck || self.carriesPhoneFrames else { return }
+                self.pictureStuckSince = stuck ? (self.pictureStuckSince ?? Date()) : nil
+            }
         }
     }
 
@@ -211,6 +227,7 @@ final class Slot: ObservableObject, Identifiable {
         stats.clearStream()
         lastFrameAt = nil
         hasPicture = false
+        pictureStuckSince = nil
         videoSize = nil
         phoneName = nil
         connectedSince = nil
@@ -616,7 +633,12 @@ final class Slot: ObservableObject, Identifiable {
         let event = UxPlayEvent(line: line)
         // Latency reports come every second; they feed the stats overlay, not the log.
         if case .videoLatency? = event {} else {
-            logFile?.write(Data((Self.timeFormatter.string(from: Date()) + " " + line + "\n").utf8))
+            let stamp = Self.timeFormatter.string(from: Date())
+            if logFile != nil, !stamp.hasPrefix(logFileDay) {
+                // A new day: start a new file, so History holds one file per slot per day.
+                openLogFile()
+            }
+            logFile?.write(Data((stamp + " " + line + "\n").utf8))
             // Once-a-second counts go to the file only, so they don't crowd the log window.
             if !line.hasPrefix("Mirror Wall app counts:") && !line.contains("Mirror Wall receiver counts:") {
                 log.lines.append(line)
@@ -766,21 +788,26 @@ final class Slot: ObservableObject, Identifiable {
         Double(DispatchTime.now().uptimeNanoseconds) / 1e9
     }
 
-    /// Mirrors the log to ~/Library/Logs/MirrorWall/slot-N.log (replaced on each start) for troubleshooting.
-    /// The one before it is kept as slot-N.previous.log, so relaunching the app or changing a
-    /// setting doesn't lose what happened.
+    /// ~/Library/Logs/MirrorWall: the slots' logs, with a month of older ones in History.
+    static var logsFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MirrorWall")
+    }
+
+    /// Mirrors the log to ~/Library/Logs/MirrorWall/slot-N.log for troubleshooting. Each start,
+    /// and each new day, moves the log so far to History, where logs are kept for 30 days.
     private func openLogFile() {
         try? logFile?.close()
-        let folder = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/MirrorWall")
+        logFile = nil
+        let folder = Self.logsFolder
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent("slot-\(config.id).log")
-        let previous = folder.appendingPathComponent("slot-\(config.id).previous.log")
-        if FileManager.default.fileExists(atPath: url.path) {
-            try? FileManager.default.removeItem(at: previous)
-            try? FileManager.default.moveItem(at: url, to: previous)
-        }
+        let history = folder.appendingPathComponent(LogHistory.folderName)
+        // Earlier versions kept only the log before last, under this name.
+        LogHistory.archive(folder.appendingPathComponent("slot-\(config.id).previous.log"), slot: config.id, into: history)
+        LogHistory.archive(url, slot: config.id, into: history)
         FileManager.default.createFile(atPath: url.path, contents: nil)
         logFile = try? FileHandle(forWritingTo: url)
+        logFileDay = String(Self.timeFormatter.string(from: Date()).prefix(10))
     }
 
     private func processExited(_ status: Int32) {

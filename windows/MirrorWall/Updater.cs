@@ -128,8 +128,15 @@ internal static class Updater
     {
         var progress = new ProgressWindow($"Downloading Mirror Wall {release.Version}…") { Owner = owner?.IsVisible == true ? owner : null };
         progress.Show();
-        string folder = Path.Combine(Path.GetTempPath(), "Mirror Wall update");
+        // A new folder each time, so nothing left in a known place can stand in for the download.
+        string folder = Path.Combine(Path.GetTempPath(), "Mirror Wall update", Guid.NewGuid().ToString("N"));
         string setup = Path.Combine(folder, "MirrorWall-Setup.exe");
+        if (release.Sha256 is not string expected)
+        {
+            progress.Close();
+            Problem(owner, $"Mirror Wall couldn't install {release.Version}.", "GitHub didn't give a checksum for this download, so Mirror Wall can't make sure it arrives intact. Nothing was changed.", offerPage: true);
+            return;
+        }
         try
         {
             Directory.CreateDirectory(folder);
@@ -159,7 +166,30 @@ internal static class Updater
         }
         progress.Close();
 
+        // Checked as it is on disk, and kept open so it can't be changed until the installer has
+        // started.
+        FileStream? held = null;
+        try
+        {
+            held = new FileStream(setup, FileMode.Open, FileAccess.Read, FileShare.Read);
+            string actual = Convert.ToHexString(await System.Security.Cryptography.SHA256.HashDataAsync(held)).ToLowerInvariant();
+            if (actual != expected)
+            {
+                held.Dispose();
+                try { File.Delete(setup); } catch (IOException) { }
+                Problem(owner, $"Mirror Wall couldn't install {release.Version}.", "The download doesn't match the checksum GitHub has for it, so it may be damaged or not the real file. Nothing was changed; try again in a moment.", offerPage: true);
+                return;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            held?.Dispose();
+            Problem(owner, $"Mirror Wall couldn't check {release.Version}.", error.Message, offerPage: true);
+            return;
+        }
+
         Process? installer;
+        using var keepOpen = held;
         try
         {
             // Asks Windows' permission now, while Mirror Wall is still open to say if it's refused.
