@@ -91,7 +91,7 @@ public class CastProtocolTests
     public void WritesWelcomeAndBusyAsCompactJson()
     {
         string welcome = Encoding.UTF8.GetString(new CastMessage.Welcome(new CastWelcome("Mirror Wall 1 · PC", 60, sharpPicture: true)).Encoded().AsSpan(5));
-        Assert.Equal("""{"protocol":1,"slot":"Mirror Wall 1 · PC","maxFrameRate":60,"sharpPicture":true}""", welcome);
+        Assert.Equal($$"""{"protocol":{{CastProtocol.Version}},"slot":"Mirror Wall 1 · PC","maxFrameRate":60,"sharpPicture":true}""", welcome);
         string busy = Encoding.UTF8.GetString(new CastMessage.Busy(new CastBusy("In use")).Encoded().AsSpan(5));
         Assert.Equal("""{"reason":"In use"}""", busy);
     }
