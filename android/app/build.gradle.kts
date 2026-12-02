@@ -60,6 +60,8 @@ android {
 }
 
 dependencies {
+    // Google's code scanner: opens its own camera screen, so the app needs no camera permission.
+    implementation("com.google.android.gms:play-services-code-scanner:16.1.0")
     testImplementation("junit:junit:4.13.2")
     // Android's own org.json is only a stub in unit tests.
     testImplementation("org.json:json:20240303")

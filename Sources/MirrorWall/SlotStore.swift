@@ -489,6 +489,55 @@ final class SlotStore: ObservableObject {
         alert.runModal()
     }
 
+    /// Shows how to reach this slot from Mirror Wall Cast on an Android phone: a QR code to scan,
+    /// and under it the address to type into "Or connect by address" if scanning isn't possible.
+    /// The QR code and the address only say where the slot is; they add no security.
+    func showAndroidAddress(for slot: Slot) {
+        let port = slot.config.castPort
+        let hosts = ComputerAddress.ipv4()
+        let alert = NSAlert()
+        guard !hosts.isEmpty else {
+            alert.messageText = "Android address for \(slot.name)"
+            alert.informativeText = "This Mac has no network address right now. Connect it to Wi-Fi or Ethernet first."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return
+        }
+        let addresses = hosts.map { "\($0):\(port)" }
+        alert.messageText = "Scan with Mirror Wall Cast to share to \(slot.name)"
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 10
+        if let image = QRCodeImage.make(for: ConnectLink.url(hosts: hosts, port: port, name: slot.name)) {
+            let view = NSImageView(image: image)
+            view.imageScaling = .scaleNone
+            view.frame.size = image.size
+            stack.addArrangedSubview(view)
+        }
+        var text = "Or, if you can't scan it, type this under “Or connect by address”:"
+        if addresses.count > 1 { text += " (this Mac has more than one address; use the one on the phone's network)" }
+        let hint = NSTextField(wrappingLabelWithString: text)
+        hint.alignment = .center
+        let list = NSTextField(wrappingLabelWithString: addresses.joined(separator: "\n"))
+        list.alignment = .center
+        list.isSelectable = true
+        list.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+        for label in [hint, list] {
+            label.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            stack.addArrangedSubview(label)
+        }
+        stack.setFrameSize(stack.fittingSize)
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Copy Address")
+        alert.addButton(withTitle: "Done")
+        if alert.runModal() == .alertFirstButtonReturn, let first = addresses.first {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(first, forType: .string)
+        }
+    }
+
     /// Sets the PIN iPhones type the first time they use a slot's Direct Connection (1...9999).
     /// Slots using Direct Connection restart to apply it.
     func setDirectLinkPIN(_ pin: Int) {

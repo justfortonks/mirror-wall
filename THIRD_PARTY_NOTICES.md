@@ -101,3 +101,5 @@ of the patches above.
 - **Spout2** (BSD 2-clause licence, `Spout2-LICENSE.txt` in the install folder): the OBS feed's
   `MirrorSpout.dll` is built from [Spout2](https://github.com/leadedge/Spout2) release 2.007.018.
 - **.NET** (MIT licence): the app includes Microsoft's .NET runtime and WPF.
+- **QRCoder** (MIT licence, Copyright (c) 2013-2018 Raffael Herrmann): draws the QR code on a slot's
+  Android Address window, from [QRCoder](https://github.com/codebude/QRCoder) 1.6.0.

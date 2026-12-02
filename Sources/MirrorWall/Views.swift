@@ -410,6 +410,10 @@ struct SlotTile: View {
                 DispatchQueue.main.async { store.setDirectLink(slot, on: on) }
             }
         ))
+        Button("Android Address…") {
+            // Once the menu has closed: an alert opened from inside it is unreliable.
+            DispatchQueue.main.async { store.showAndroidAddress(for: slot) }
+        }
         Divider()
         Button("Rename…") {
             newName = slot.name

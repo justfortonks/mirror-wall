@@ -127,4 +127,12 @@ public class CastProtocolTests
         Assert.Equal(7350, new SlotConfig(1, "a").CastPort);
         Assert.Equal(8050, new SlotConfig(8, "a").CastPort);
     }
+
+    [Fact]
+    public void ConnectLinkListsEveryAddressThePortAndTheEscapedName()
+    {
+        Assert.Equal(
+            "mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450&name=Mirror%20Wall%202%20%C2%B7%20Studio%20PC",
+            ConnectLink.Url(new[] { "192.168.4.23", "10.0.0.5" }, 7450, "Mirror Wall 2 · Studio PC"));
+    }
 }

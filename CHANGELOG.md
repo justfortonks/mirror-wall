@@ -5,6 +5,16 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 2, 2026: Mirror Wall shows the address Android phones type in
+
+- A slot's ⋯ menu now has Android Address…, which shows a QR code to scan with Mirror Wall Cast
+  (new Scan QR code button) and, under it, the address to type under "Or connect by address"
+  (this computer's address and the slot's port, for example 192.168.4.23:7450) with a Copy
+  button. Handy when the phone can't find a slot by itself, such as on guest Wi-Fi. The code only
+  says where the slot is; it adds no security. (Mac and Windows, and Android 0.20x or later)
+- Mirror Wall Cast's address box no longer shows an example address that looked real; it says
+  where to find the address instead.
+
 ## December 2, 2026: Fixes from an outside review
 
 - An Android phone with its screen off now stays "Screen off" instead of flipping back to Live

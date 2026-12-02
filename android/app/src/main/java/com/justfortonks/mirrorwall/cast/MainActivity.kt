@@ -8,6 +8,7 @@ import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -22,6 +23,11 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.Switch
 import android.widget.TextView
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+import java.net.InetSocketAddress
+import java.net.Socket
 
 /**
  * Lists the Mirror Wall slots on the network; tapping one shares the screen to it. A slot can
@@ -55,6 +61,21 @@ class MainActivity : Activity() {
         if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
         }
+        openedWithLink(intent)
+    }
+
+    /** A slot's QR code opened from the camera app (mirrorwall://connect?…). */
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        openedWithLink(intent)
+    }
+
+    private fun openedWithLink(intent: Intent?) {
+        val data: Uri = intent?.data ?: return
+        // Only once per tap: a rotation re-delivers the same intent.
+        intent.data = null
+        shareToLink(data.toString())
     }
 
     override fun onStart() {
@@ -128,6 +149,52 @@ class MainActivity : Activity() {
 
     private fun stopSharing() {
         startService(Intent(this, CastService::class.java).setAction(CastService.ACTION_STOP))
+    }
+
+    /** Opens Google's code scanner, which has its own camera screen, for a slot's QR code. */
+    private fun scanQrCode() {
+        AppLog.write("Scanning a QR code")
+        val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { barcode -> scanned(barcode.rawValue) }
+            .addOnCanceledListener { AppLog.write("QR scan cancelled") }
+            .addOnFailureListener { error ->
+                AppLog.error("QR scan failed", error)
+                CastStatus.set(false, "Couldn't scan (${error.message}). Type the address instead.")
+            }
+    }
+
+    /** What a scanned QR code says to do. Today only slot links (mirrorwall://connect) are known. */
+    private fun scanned(text: String?) {
+        shareToLink(text)
+    }
+
+    /**
+     * Shares to the slot a scanned (or opened) QR code names. The code lists every address the
+     * computer has; the first that answers is used, or the first listed if none does (sharing then
+     * says what went wrong).
+     */
+    private fun shareToLink(text: String?) {
+        val link = ConnectLink.parse(text)
+        if (link == null) {
+            AppLog.write("That QR code isn't from Mirror Wall")
+            CastStatus.set(false, "That QR code isn't from Mirror Wall. Scan the one in a slot's Android Address window.")
+            return
+        }
+        if (CastStatus.sharing) return
+        AppLog.write("QR code names ${link.name} at ${link.hosts.joinToString()} port ${link.port}")
+        CastStatus.set(false, "Looking for ${link.name}…")
+        Thread({
+            val host = link.hosts.firstOrNull { answers(it, link.port) } ?: link.hosts.first()
+            runOnUiThread { share(Slot(link.name, host, link.port)) }
+        }, "Mirror Wall QR").start()
+    }
+
+    private fun answers(host: String, port: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress(host, port), 1500) }
+        true
+    } catch (_: Exception) {
+        false
     }
 
     private fun shareToTypedAddress() {
@@ -311,10 +378,20 @@ class MainActivity : Activity() {
         slotList = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         column.addView(slotList)
 
-        column.addView(heading("Or connect by address"))
+        column.addView(heading("Slot not listed? Scan its QR code"))
+        column.addView(TextView(this).apply {
+            text = "On the Mac or PC, open the slot's ⋯ menu and choose Android Address."
+            textSize = 12f
+        })
+        column.addView(Button(this).apply {
+            text = "Scan QR code"
+            isAllCaps = false
+            setOnClickListener { scanQrCode() }
+        })
+        column.addView(heading("Or type the address it shows"))
         val addressRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         addressField = EditText(this).apply {
-            hint = "192.168.1.20"
+            hint = "Address from Mirror Wall (address:port)"
             setText(Phone.lastAddress(this@MainActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
