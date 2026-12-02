@@ -88,6 +88,12 @@ final class Slot: ObservableObject, Identifiable {
     var onPhoneSeen: ((KnownPhone) -> Void)?
     /// Called when a mirroring phone drops unexpectedly (not when the slot is stopped).
     var onPhoneDropped: (() -> Void)?
+    /// Whether Android phones have to be paired with this Mac, and which are; set by the store.
+    var castTrust = CastTrust()
+    /// Called when an Android phone has just paired with this Mac, for the store to remember.
+    var onPhonePaired: ((PairedPhone) -> Void)?
+    /// Shows the window with an Android phone's pairing code, or with nil closes it.
+    var onPairingCode: ((CastPairingPrompt?) -> Void)?
 
     private var process: ReceiverProcess?
     /// Used on the UDP thread and the main queue, so guarded by `recorderLock`.
@@ -99,6 +105,8 @@ final class Slot: ObservableObject, Identifiable {
     /// The Android phone that has the slot, if any. While one does, the slot's uxplay is stopped
     /// so iPhones don't list it.
     private var castPhone: CastConnection?
+    /// An Android phone pairing, or proving it's paired, before it can have the slot.
+    private var castPhoneChecking: CastConnection?
     /// When the phone last paused its stream. A locked phone can still send a frame or two (its lock
     /// screen), so frames only count as a resume once they keep coming after this.
     private var pausedAt: Date?
@@ -229,6 +237,7 @@ final class Slot: ObservableObject, Identifiable {
         castServer?.stop()
         castServer = nil
         castPhone = nil
+        castPhoneChecking = nil
         receiver?.stop()
         receiver = nil
         renderer.reset()
@@ -593,19 +602,62 @@ final class Slot: ObservableObject, Identifiable {
             phone.refuse("\(name) is showing another phone.")
             return
         }
+        guard castPhoneChecking == nil else {
+            phone.refuse("\(name) is pairing with another phone. Try again in a minute.")
+            return
+        }
         if state == .connecting || state == .live || state == .paused {
             phone.refuse("\(name) is showing \(phoneName ?? "another phone").")
             return
         }
-        if let allowedDevices, !allowedDevices.contains(hello.deviceID) {
+        // With pairing required, being paired is what lets an Android phone in; the allow-list is
+        // for everything else.
+        if !castTrust.requirePairing, let allowedDevices, !allowedDevices.contains(hello.deviceID) {
             onPhoneSeen?(KnownPhone(deviceID: hello.deviceID, name: hello.name, model: hello.model, lastSeen: Date()))
             append("Turned away \(hello.name) (\(hello.model)): not on the allow-list")
             phone.refuse("This phone isn't allowed on \(name). It can be allowed in Mirror Wall's Settings.")
             return
         }
+        castPhoneChecking = phone
+        phone.authenticate(hello, trust: castTrust, slotName: name, computerName: SlotStore.computerName ?? name, showCode: { [weak self, weak phone] code in
+            guard let self else { return }
+            guard let code else {
+                self.onPairingCode?(nil)
+                return
+            }
+            self.append("Pairing an Android phone: \(hello.name) (\(hello.model)), code shown on this Mac")
+            self.onPairingCode?(CastPairingPrompt(phoneName: hello.name, phoneModel: hello.model, code: code) {
+                phone?.refuse("Pairing was cancelled on the computer.")
+            })
+        }) { [weak self, weak phone] result in
+            guard let self, let phone else { return }
+            if self.castPhoneChecking === phone { self.castPhoneChecking = nil }
+            self.castPhoneReady(hello, from: phone, result)
+        }
+    }
+
+    /// The phone is through pairing or the handshake (or needed neither): it takes the slot,
+    /// unless something else took it meanwhile.
+    private func castPhoneReady(_ hello: CastHello, from phone: CastConnection, _ result: CastAuthentication) {
+        guard castServer != nil, castPhone == nil else {
+            phone.refuse("\(name) is showing another phone.")
+            return
+        }
+        if state == .connecting || state == .live || state == .paused {
+            phone.refuse("\(name) is showing \(phoneName ?? "another phone").")
+            return
+        }
+        var secure = false
+        if case .secure(let key, let newlyPaired) = result {
+            secure = true
+            if newlyPaired {
+                append("Paired \(hello.name) (\(hello.model)) with this Mac")
+                onPhonePaired?(PairedPhone(key: key, name: hello.name, model: hello.model, deviceID: hello.deviceID, pairedAt: Date()))
+            }
+        }
         castPhone = phone
         phoneTurns = nil
-        append("Android phone connecting: \(hello.name) (\(hello.model)) from \(phone.remoteDescription)")
+        append("Android phone connecting: \(hello.name) (\(hello.model)) from \(phone.remoteDescription)\(secure ? ", paired and encrypted" : "")")
         // Take the slot off iPhones' Screen Mirroring list while the Android phone has it. The
         // generation bump keeps the stopping uxplay's exit, and any pending restart, from
         // touching the slot.
@@ -618,6 +670,7 @@ final class Slot: ObservableObject, Identifiable {
             castStreamCodec = .h264
         }
         apply(.clientConnecting(name: hello.name, model: hello.model, deviceID: hello.deviceID))
+        stats.link = secure ? "Network, paired and encrypted" : "Network, not encrypted"
         lastSignOfLifeAt = Date()
         phone.accept(CastWelcome(slot: name, maxFrameRate: maxFrameRate, sharpPicture: sharpPicture))
     }
@@ -625,6 +678,7 @@ final class Slot: ObservableObject, Identifiable {
     /// The Android phone hung up, or the connection broke. Ends like an iPhone disconnecting:
     /// Disconnected, then a fresh uxplay so iPhones can see the slot again.
     private func castPhoneLeft(_ phone: CastConnection) {
+        if phone === castPhoneChecking { castPhoneChecking = nil }
         guard phone === castPhone else { return }
         castPhone = nil
         phoneTurns = nil
@@ -838,6 +892,7 @@ final class Slot: ObservableObject, Identifiable {
             castServer?.stop()
             castServer = nil
             castPhone = nil
+            castPhoneChecking = nil
             state = .failed("The receiver stopped (exit status \(status)). Use Restart, or check the log.")
             return
         }

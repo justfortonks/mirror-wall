@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import MirrorCore
 import Network
@@ -75,6 +76,11 @@ final class CastServer {
 }
 
 /// One phone's connection. Set the callbacks before it starts; they run on the server's queue.
+///
+/// Once the slot has the phone's hello it calls `authenticate`, which either leaves the connection
+/// as it always was (plain) or runs the secure handshake first, pairing the phone if it's new
+/// ("Pairing and encryption" in docs/mirror-wall-cast.md). After a secure handshake every message
+/// both ways is sealed; `onMessage` and `send` see them unsealed either way.
 final class CastConnection {
     private let connection: NWConnection
     private let queue: DispatchQueue
@@ -93,6 +99,35 @@ final class CastConnection {
     /// Set (on the queue) once the slot has taken this phone; its video is ignored until then.
     private(set) var isAccepted = false
 
+    /// A phone pairs within this long of saying hello, or the connection ends.
+    static let pairingTimeLimit: TimeInterval = 150
+
+    /// The secure handshake under way (queue only).
+    private var handshake: Handshake?
+    /// Set once a secure handshake is done: every message both ways is sealed from then on.
+    private var sealer: CastChannel?
+    private var opener: CastChannel?
+    private var saidHello = false
+    /// Set once the phone is being turned away: nothing more from it counts.
+    private var refusing = false
+
+    private struct Handshake {
+        var phoneKey: [UInt8]
+        var phoneKeyText: String
+        var phoneEphemeral: [UInt8]
+        var ephemeral: P256.KeyAgreement.PrivateKey
+        var transcript2: [UInt8]
+        var completion: (CastAuthentication) -> Void
+        /// Shows the pairing code on the Mac (main queue), and nil hides it again.
+        var showCode: (Int?) -> Void
+        /// The code being checked, while pairing.
+        var code: Int?
+        var round = 0
+        var phoneCommitment: [UInt8]?
+        var nonce: [UInt8]?
+        var newlyPaired = false
+    }
+
     fileprivate init(_ connection: NWConnection, queue: DispatchQueue) {
         self.connection = connection
         self.queue = queue
@@ -109,6 +144,70 @@ final class CastConnection {
         receive()
     }
 
+    /// Decides, from the phone's hello, whether the connection is secured, and runs the handshake
+    /// (and pairing) if it is. `completion` runs on the main queue once the slot can welcome the
+    /// phone; it never runs if the phone is turned away or leaves. While pairing, `showCode` gets
+    /// the code to show (main queue), then nil when pairing is over either way. `computerName` is
+    /// what the phone calls this Mac while pairing and in its list. Safe from any queue.
+    func authenticate(_ hello: CastHello, trust: CastTrust, slotName: String, computerName: String, showCode: @escaping (Int?) -> Void, completion: @escaping (CastAuthentication) -> Void) {
+        queue.async { [self] in
+            guard !ended else { return }
+            let done = { (result: CastAuthentication) in DispatchQueue.main.async { completion(result) } }
+            guard let offer = hello.secure, hello.protocol >= 2 else {
+                if trust.requirePairing {
+                    refuseNow("\(slotName) only takes Android phones paired with it. Update Mirror Wall Cast on this phone, then connect again to pair it.")
+                } else {
+                    done(.plain)
+                }
+                return
+            }
+            guard let phoneKey = Data(base64Encoded: offer.key).map({ [UInt8]($0) }), (try? CastSecurity.signingKey(phoneKey)) != nil,
+                  let phoneEphemeral = Data(base64Encoded: offer.ephemeral).map({ [UInt8]($0) }), (try? CastSecurity.signingKey(phoneEphemeral)) != nil,
+                  let helloPayload = reader.helloPayload else {
+                close()
+                return
+            }
+            // Paired only if both ends still know each other: either side may have forgotten.
+            let paired = trust.pairedKeys.contains(offer.key) && (offer.known ?? []).contains(CastIdentity.fingerprint)
+            guard trust.requirePairing || offer.require == true || paired else {
+                done(.plain)
+                return
+            }
+            let ephemeral = P256.KeyAgreement.PrivateKey()
+            let ephemeralPublic = Array(ephemeral.publicKey.x963Representation)
+            let transcript1 = CastSecurity.transcript1(hello: helloPayload, computerKey: CastIdentity.publicKey, computerEphemeral: ephemeralPublic)
+            guard let signature = try? CastSecurity.sign(CastIdentity.key, transcript1) else {
+                close()
+                return
+            }
+            handshake = Handshake(
+                phoneKey: phoneKey,
+                phoneKeyText: offer.key,
+                phoneEphemeral: phoneEphemeral,
+                ephemeral: ephemeral,
+                transcript2: CastSecurity.transcript2(transcript1, computerSignature: signature),
+                completion: done,
+                showCode: { code in DispatchQueue.main.async { showCode(code) } }
+            )
+            transmit(.secure(CastSecure(
+                key: Data(CastIdentity.publicKey).base64EncodedString(),
+                ephemeral: Data(ephemeralPublic).base64EncodedString(),
+                signature: Data(signature).base64EncodedString(),
+                paired: paired,
+                computer: computerName
+            )))
+            if !paired {
+                let code = CastSecurity.newCode()
+                handshake?.code = code
+                handshake?.showCode(code)
+            }
+            queue.asyncAfter(deadline: .now() + Self.pairingTimeLimit) { [weak self] in
+                guard let self, !self.ended, self.handshake != nil else { return }
+                self.refuseNow("Pairing took too long. Connect again to get a new code.")
+            }
+        }
+    }
+
     /// Tells the phone it has the slot. Safe from any queue.
     func accept(_ welcome: CastWelcome) {
         queue.async { [self] in
@@ -122,10 +221,18 @@ final class CastConnection {
     func refuse(_ reason: String) {
         queue.async { [self] in
             guard !ended else { return }
-            connection.send(content: Data(CastMessage.busy(CastBusy(reason: reason)).encoded()), completion: .contentProcessed { [weak self] _ in
-                self?.close()
-            })
+            refuseNow(reason)
         }
+    }
+
+    private func refuseNow(_ reason: String) {
+        guard !refusing else { return }
+        refusing = true
+        hidePairingCode()
+        handshake = nil
+        connection.send(content: Data(wrap(.busy(CastBusy(reason: reason)))), completion: .contentProcessed { [weak self] _ in
+            self?.close()
+        })
     }
 
     /// Hangs up. Call on the queue.
@@ -143,7 +250,15 @@ final class CastConnection {
     }
 
     private func transmit(_ message: CastMessage) {
-        connection.send(content: Data(message.encoded()), completion: .contentProcessed { _ in })
+        connection.send(content: Data(wrap(message)), completion: .contentProcessed { _ in })
+    }
+
+    /// The message as it goes on the wire: sealed once the connection is secure.
+    private func wrap(_ message: CastMessage) -> [UInt8] {
+        let bytes = message.encoded()
+        guard let sealer else { return bytes }
+        guard let box = try? sealer.seal(bytes) else { return [] }
+        return CastMessage.computerSealed(box).encoded()
     }
 
     private func receive() {
@@ -152,7 +267,8 @@ final class CastConnection {
             if let data, !data.isEmpty {
                 do {
                     for message in try self.reader.push(Array(data)) {
-                        self.onMessage?(message)
+                        try self.handle(message)
+                        if self.ended { return }
                     }
                 } catch {
                     self.close()
@@ -167,9 +283,96 @@ final class CastConnection {
         }
     }
 
+    private struct Refused: Error {}
+
+    private func handle(_ message: CastMessage) throws {
+        if refusing { return }
+        if let opener {
+            // Secure: only sealed messages, each opening to one message of a kind the phone sends.
+            guard case .sealed(let box) = message,
+                  let inner = try CastReader.decodeMessage(try opener.open(box)) else {
+                if case .sealed = message { return } // a newer message type, sealed: skipped
+                throw Refused()
+            }
+            switch inner {
+            case .sealed, .proof, .pairCommit, .pairReveal, .hello: throw Refused()
+            default: onMessage?(inner)
+            }
+        } else if handshake != nil {
+            try continueHandshake(message)
+        } else {
+            if case .hello = message {
+                // Only one: a secure connection's handshake covers that hello.
+                if saidHello { throw Refused() }
+                saidHello = true
+            }
+            onMessage?(message)
+        }
+    }
+
+    private func continueHandshake(_ message: CastMessage) throws {
+        guard var step = handshake else { return }
+        switch message {
+        case .pairCommit(let round, let commitment) where step.code != nil && round == step.round && step.phoneCommitment == nil:
+            let nonce = CastSecurity.newNonce()
+            step.phoneCommitment = commitment
+            step.nonce = nonce
+            handshake = step
+            transmit(.computerPairCommit(round: round, commitment: CastSecurity.commitment(
+                fromPhone: false, nonce: nonce, phoneKey: step.phoneKey, computerKey: CastIdentity.publicKey,
+                round: round, bit: CastSecurity.codeBit(step.code!, round: round)
+            )))
+        case .pairReveal(let round, let phoneNonce) where step.code != nil && round == step.round && step.phoneCommitment != nil:
+            let expected = CastSecurity.commitment(
+                fromPhone: true, nonce: phoneNonce, phoneKey: step.phoneKey, computerKey: CastIdentity.publicKey,
+                round: round, bit: CastSecurity.codeBit(step.code!, round: round)
+            )
+            guard sameBytes(expected, step.phoneCommitment!) else {
+                refuseNow("That code doesn't match the one on the computer. Connect again to get a new code.")
+                return
+            }
+            transmit(.computerPairReveal(round: round, nonce: step.nonce!))
+            step.round += 1
+            step.phoneCommitment = nil
+            step.nonce = nil
+            if step.round == CastSecurity.codeRounds {
+                step.code = nil
+                step.newlyPaired = true
+                step.showCode(nil)
+            }
+            handshake = step
+        case .proof(let signature) where step.code == nil:
+            guard CastSecurity.verify(key: step.phoneKey, signature: signature, data: step.transcript2),
+                  let shared = try? CastSecurity.sharedSecret(step.ephemeral, other: step.phoneEphemeral) else {
+                refuseNow("This phone couldn't prove who it is. Forget it on the computer and pair it again.")
+                return
+            }
+            let keys = CastSecurity.sessionKeys(sharedSecret: shared, transcript2: step.transcript2)
+            sealer = CastChannel(key: keys.computerToPhone)
+            opener = CastChannel(key: keys.phoneToComputer)
+            handshake = nil
+            step.completion(.secure(phoneKey: step.phoneKeyText, newlyPaired: step.newlyPaired))
+        default:
+            // Anything else (a bye, a message out of turn) ends it.
+            throw Refused()
+        }
+    }
+
+    /// Compares without stopping at the first difference.
+    private func sameBytes(_ a: [UInt8], _ b: [UInt8]) -> Bool {
+        guard a.count == b.count else { return false }
+        return zip(a, b).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
+    }
+
+    private func hidePairingCode() {
+        if handshake?.code != nil { handshake?.showCode(nil) }
+    }
+
     private func end() {
         guard !ended else { return }
         ended = true
+        hidePairingCode()
+        handshake = nil
         onClose?()
         onEnded?()
         onMessage = nil

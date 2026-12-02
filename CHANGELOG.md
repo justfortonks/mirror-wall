@@ -5,6 +5,21 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 2, 2026: Optional pairing for Android phones
+
+- Android phones can now be paired with a Mac or PC, so each checks the other is the one it
+  paired with and the picture is encrypted on the way. It's optional and off by default: without
+  it, everything works as before.
+- Mac and Windows: Settings › Phones › Android pairing has "Require pairing for Android phones"
+  and the list of paired phones, each with Forget. With it on, an Android phone pairs once: Mirror
+  Wall shows a window with a QR code, which the phone scans in Mirror Wall Cast, and a six-digit
+  code under it to type instead. After that the phone connects on its own. With it on, the
+  allow-list doesn't apply to Android phones; being paired is what lets them in.
+- Mirror Wall Cast: a new "Only share with paired computers" switch (off by default) and the
+  list of paired computers, each with Forget. A paired phone and computer always connect
+  encrypted, whatever the switches say. Pairing needs this version on both the phone and the
+  computer; an older one on either side is turned away with a message saying what to update.
+
 ## December 2, 2026: Mirror Wall shows the address Android phones type in
 
 - A slot's ⋯ menu now has Android Address…, which shows a QR code to scan with Mirror Wall Cast

@@ -38,3 +38,21 @@ class ConnectLink(val hosts: List<String>, val port: Int, val name: String) {
         }
     }
 }
+
+/**
+ * What the QR code in Mirror Wall's pairing window says (docs/mirror-wall-cast.md, "Pairing"):
+ * `mirrorwall://pair?code=123456`. It only saves typing the six digits.
+ */
+object PairLink {
+    private const val PREFIX = "mirrorwall://pair?"
+
+    /** The pairing code in `text`, or null if it isn't a pairing link with a six-digit code. */
+    fun parse(text: String?): Int? {
+        val trimmed = text?.trim() ?: return null
+        if (!trimmed.startsWith(PREFIX, ignoreCase = true)) return null
+        for (pair in trimmed.substring(PREFIX.length).split('&')) {
+            if (pair.substringBefore('=') == "code") return CastSecurity.parseCode(pair.substringAfter('=', ""))
+        }
+        return null
+    }
+}

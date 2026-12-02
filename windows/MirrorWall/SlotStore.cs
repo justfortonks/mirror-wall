@@ -66,6 +66,11 @@ internal sealed class SlotStore : Observable
     public bool PopOutSizeLocked => settings.PopOutSizeLocked;
     public IReadOnlyList<KnownPhone> KnownPhones => settings.KnownPhones;
     public bool AllowListEnabled => settings.AllowListEnabled;
+    /// <summary>Android phones have to be paired with this PC once before they can share to it, and
+    /// are encrypted from then on. Off by default: any Android phone can connect, as before.</summary>
+    public bool RequireCastPairing => settings.RequireCastPairing;
+    /// <summary>Android phones paired with this PC, newest first. They connect encrypted either way.</summary>
+    public IReadOnlyList<PairedPhone> PairedPhones => settings.PairedPhones;
     public IReadOnlyCollection<string> AllowedDeviceIds => settings.AllowedDevices;
     public StandbyPicture DefaultStandby => settings.DefaultStandby;
     /// <summary>Every slot sends its picture to OBS unless turned off in its own menu. Off by default.</summary>
@@ -125,6 +130,9 @@ internal sealed class SlotStore : Observable
         slot.Renderer.SmoothMotion = settings.SmoothMotion;
         slot.SharpPicture = settings.SharpPicture;
         slot.AllowedDevices = AllowedDevices;
+        slot.CastTrust = CastTrust;
+        slot.OnPhonePaired = AddPairedPhone;
+        slot.OnPairingCode = prompt => ShowPairing(prompt, slot);
         slot.ShowsBezel = slot.Config.Bezel ?? settings.BezelsForAllSlots;
         slot.OnConfigChanged = () =>
         {
@@ -168,6 +176,69 @@ internal sealed class SlotStore : Observable
     /// <summary>The device IDs receivers are restricted to, or null when any phone may connect.</summary>
     private IReadOnlyList<string>? AllowedDevices =>
         settings.AllowListEnabled ? settings.AllowedDevices.OrderBy(id => id, StringComparer.Ordinal).ToList() : null;
+
+    // MARK: Android pairing
+
+    /// <summary>The window showing a pairing code, for each slot an Android phone is pairing with.</summary>
+    private readonly Dictionary<int, CastPairingWindow> pairingWindows = new();
+
+    private CastTrust CastTrust => new(settings.RequireCastPairing, settings.PairedPhones.Select(phone => phone.Key).ToHashSet());
+
+    /// <summary>Applies to Android phones that connect from now on; phones sharing now carry on.</summary>
+    public void SetRequireCastPairing(bool on)
+    {
+        if (on == settings.RequireCastPairing) return;
+        settings.RequireCastPairing = on;
+        settings.Save();
+        Changed(nameof(RequireCastPairing));
+        ApplyCastTrust();
+    }
+
+    /// <summary>The phone has to pair again to connect encrypted (or at all, with pairing required).</summary>
+    public void ForgetPairedPhone(PairedPhone phone)
+    {
+        settings.PairedPhones.RemoveAll(paired => paired.Key == phone.Key);
+        SavePairedPhones();
+    }
+
+    /// <summary>A phone that paired again (after reinstalling Mirror Wall Cast, say) replaces its old entry.</summary>
+    private void AddPairedPhone(PairedPhone phone)
+    {
+        settings.PairedPhones.RemoveAll(paired => paired.Key == phone.Key || paired.DeviceId == phone.DeviceId);
+        settings.PairedPhones.Insert(0, phone);
+        SavePairedPhones();
+    }
+
+    private void SavePairedPhones()
+    {
+        settings.Save();
+        Changed(nameof(PairedPhones));
+        ApplyCastTrust();
+    }
+
+    private void ApplyCastTrust()
+    {
+        var trust = CastTrust;
+        foreach (var slot in Slots) slot.CastTrust = trust;
+    }
+
+    /// <summary>Shows (or with null closes) the window with the code an Android phone pairing with
+    /// <paramref name="slot"/> scans or types.</summary>
+    private void ShowPairing(CastPairingPrompt? prompt, Slot slot)
+    {
+        if (pairingWindows.Remove(slot.Id, out var open)) open.Dismiss();
+        if (prompt == null) return;
+        int id = slot.Id;
+        CastPairingWindow? window = null;
+        window = new CastPairingWindow(prompt.PhoneName, prompt.PhoneModel, slot.Name, prompt.Code, () =>
+        {
+            if (pairingWindows.TryGetValue(id, out var shown) && shown == window) pairingWindows.Remove(id);
+            prompt.Cancel();
+        });
+        pairingWindows[id] = window;
+        window.Show();
+        window.Activate();
+    }
 
     private void Remember(KnownPhone phone)
     {

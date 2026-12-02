@@ -32,6 +32,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="mirrorwall" android:host="connect" />
             </intent-filter>
+            <!-- The pairing code in Mirror Wall's pairing window, opened from the camera app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="mirrorwall" android:host="pair" />
+            </intent-filter>
         </activity>
 
         <service

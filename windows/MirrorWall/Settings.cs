@@ -62,6 +62,11 @@ internal sealed class Settings
     public List<KnownPhone> KnownPhones { get; set; } = new();
     public bool AllowListEnabled { get; set; }
     public List<string> AllowedDevices { get; set; } = new();
+    /// <summary>Android phones have to be paired once before they can share (Settings › Phones ›
+    /// Android pairing). Off by default.</summary>
+    public bool RequireCastPairing { get; set; }
+    /// <summary>Android phones paired with this PC, newest first.</summary>
+    public List<PairedPhone> PairedPhones { get; set; } = new();
     public StandbyPicture DefaultStandby { get; set; } = StandbyPicture.Message;
     /// <summary>Flash the taskbar button when a mirroring phone drops.</summary>
     public bool FlashOnDisconnect { get; set; } = true;

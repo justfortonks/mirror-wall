@@ -51,6 +51,13 @@ final class SlotStore: ObservableObject {
     /// When on, only phones in `allowedDeviceIDs` can mirror. Off by default: any phone can.
     @Published private(set) var allowListEnabled: Bool
     @Published private(set) var allowedDeviceIDs: Set<String>
+    /// Android phones have to be paired with this Mac once before they can share to it, and are
+    /// encrypted from then on. Off by default: any Android phone can connect, as before.
+    @Published private(set) var requireCastPairing: Bool
+    /// Android phones paired with this Mac, newest first. They connect encrypted either way.
+    @Published private(set) var pairedPhones: [PairedPhone]
+    /// The window showing a pairing code, for each slot an Android phone is pairing with.
+    private var pairingWindows: [Int: CastPairingWindow] = [:]
     /// What slots show while no phone is mirroring, unless a slot has its own.
     @Published private(set) var defaultStandby: StandbyPicture
     /// Every slot sends its picture to OBS unless turned off in its own menu. Off by default.
@@ -78,6 +85,8 @@ final class SlotStore: ObservableObject {
     private let knownPhonesKey = "knownPhones"
     private let allowListEnabledKey = "allowListEnabled"
     private let allowedDevicesKey = "allowedDevices"
+    private let requireCastPairingKey = "requireCastPairing"
+    private let pairedPhonesKey = "pairedPhones"
     private let defaultStandbyKey = "defaultStandby"
     private let obsFeedForAllSlotsKey = "obsFeedForAllSlots"
     private let reopensOwnWindowsKey = "reopenOwnWindows"
@@ -162,6 +171,8 @@ final class SlotStore: ObservableObject {
         knownPhones = defaults.data(forKey: knownPhonesKey).flatMap { try? JSONDecoder().decode([KnownPhone].self, from: $0) } ?? []
         allowListEnabled = defaults.bool(forKey: allowListEnabledKey)
         allowedDeviceIDs = Set(defaults.stringArray(forKey: allowedDevicesKey) ?? [])
+        requireCastPairing = defaults.bool(forKey: requireCastPairingKey)
+        pairedPhones = defaults.data(forKey: pairedPhonesKey).flatMap { try? JSONDecoder().decode([PairedPhone].self, from: $0) } ?? []
         defaultStandby = defaults.data(forKey: defaultStandbyKey).flatMap { try? JSONDecoder().decode(StandbyPicture.self, from: $0) } ?? .message
         obsFeedForAllSlots = defaults.bool(forKey: obsFeedForAllSlotsKey)
         reopensOwnWindows = defaults.bool(forKey: reopensOwnWindowsKey)
@@ -196,6 +207,16 @@ final class SlotStore: ObservableObject {
             DispatchQueue.main.async { [weak self] in self?.recheckAirPlayReceiver() }
         }
         slot.allowedDevices = allowedDevices
+        slot.castTrust = castTrust
+        slot.onPhonePaired = { [weak self] phone in
+            MainActor.assumeIsolated { self?.addPairedPhone(phone) }
+        }
+        slot.onPairingCode = { [weak self, weak slot] prompt in
+            MainActor.assumeIsolated {
+                guard let self, let slot else { return }
+                self.showPairing(prompt, for: slot)
+            }
+        }
         slot.showsBezel = slot.config.bezel ?? bezelsForAllSlots
         slot.onConfigChanged = { [weak self] in
             MainActor.assumeIsolated {
@@ -291,6 +312,59 @@ final class SlotStore: ObservableObject {
         for slot in slots {
             slot.allowedDevices = allowedDevices
             restart(slot)
+        }
+    }
+
+    // MARK: - Android pairing
+
+    private var castTrust: CastTrust {
+        CastTrust(requirePairing: requireCastPairing, pairedKeys: Set(pairedPhones.map(\.key)))
+    }
+
+    /// Applies to Android phones that connect from now on; phones sharing now carry on.
+    func setRequireCastPairing(_ on: Bool) {
+        guard on != requireCastPairing else { return }
+        requireCastPairing = on
+        defaults.set(on, forKey: requireCastPairingKey)
+        applyCastTrust()
+    }
+
+    /// The phone has to pair again to connect encrypted (or at all, with pairing required).
+    func forgetPairedPhone(_ phone: PairedPhone) {
+        pairedPhones.removeAll { $0.key == phone.key }
+        savePairedPhones()
+    }
+
+    /// A phone that paired again (after reinstalling Mirror Wall Cast, say) replaces its old entry.
+    private func addPairedPhone(_ phone: PairedPhone) {
+        pairedPhones.removeAll { $0.key == phone.key || $0.deviceID == phone.deviceID }
+        pairedPhones.insert(phone, at: 0)
+        savePairedPhones()
+    }
+
+    private func savePairedPhones() {
+        if let data = try? JSONEncoder().encode(pairedPhones) { defaults.set(data, forKey: pairedPhonesKey) }
+        applyCastTrust()
+    }
+
+    private func applyCastTrust() {
+        for slot in slots { slot.castTrust = castTrust }
+    }
+
+    /// Shows (or with nil closes) the window with the code an Android phone pairing with `slot`
+    /// scans or types.
+    private func showPairing(_ prompt: CastPairingPrompt?, for slot: Slot) {
+        pairingWindows.removeValue(forKey: slot.id)?.dismiss()
+        guard let prompt else { return }
+        let id = slot.id
+        pairingWindows[id] = CastPairingWindow(
+            phoneName: prompt.phoneName,
+            phoneModel: prompt.phoneModel,
+            slotName: slot.name,
+            code: prompt.code
+        ) { [weak self] in
+            self?.pairingWindows[id] = nil
+            prompt.cancel()
         }
     }
 

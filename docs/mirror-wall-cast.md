@@ -25,7 +25,7 @@ Unknown types are skipped, so either side can add messages later.
 
 | Type | Direction | Payload |
 |---|---|---|
-| `0x01` hello | phone → Mirror Wall | JSON: `protocol` (1), `name`, `model`, `deviceID` |
+| `0x01` hello | phone → Mirror Wall | JSON: `protocol` (1, or 2 from the December 2026 app), `name`, `model`, `deviceID`, and from version 2 `secure` (see Pairing and encryption) |
 | `0x81` welcome | Mirror Wall → phone | JSON: `protocol` (from 0.93; absent means 1), `slot` (its name), `maxFrameRate` (30 or 60, View › Frame Rate Limit), `sharpPicture` (View › Sharper Picture: send H.265 up to 2160 pixels tall if the phone can) |
 | `0x82` busy | Mirror Wall → phone | JSON: `reason`, shown on the phone; Mirror Wall then hangs up |
 | `0x02` video | phone → Mirror Wall | 8-byte big-endian capture time in microseconds (phone's steady clock), then one H.264 or H.265 access unit in Annex B. Keyframes carry the parameter sets (H.265: VPS, SPS, PPS) in front, which is how Mirror Wall tells the codec. |
@@ -36,6 +36,14 @@ Unknown types are skipped, so either side can add messages later.
 | `0x84` ping | Mirror Wall → phone | 8 bytes, sent back unchanged in a pong; Mirror Wall sends one per heartbeat |
 | `0x07` pong | phone → Mirror Wall | the ping's 8 bytes; gives Stats for Nerds its round trip |
 | `0x08` orientation | phone → Mirror Wall | 1 byte: quarter turns left from upright, as Android's display rotation (0 upright, 1 sideways with the phone's top on the left, 2 upside down, 3 top on the right). Sent when sharing starts and whenever it changes, from app 0.125; turns the slot's phone frame. Older Mirror Walls skip it; without it a sideways frame has its top on the left. |
+| `0x85` secure | Mirror Wall → phone | Version 2, instead of welcome. JSON: `key`, `ephemeral`, `signature` (base64), `paired` (bool), `computer` (its name) |
+| `0x09` pair commit | phone → Mirror Wall | Version 2: round number (1 byte), then a 32-byte commitment |
+| `0x86` pair commit | Mirror Wall → phone | Version 2: round number, then a 32-byte commitment |
+| `0x0A` pair reveal | phone → Mirror Wall | Version 2: round number, then the 16-byte nonce behind the phone's commitment |
+| `0x87` pair reveal | Mirror Wall → phone | Version 2: round number, then the 16-byte nonce behind Mirror Wall's commitment |
+| `0x0B` proof | phone → Mirror Wall | Version 2: the phone's signature (DER) over the second transcript |
+| `0x0C` sealed | phone → Mirror Wall | Version 2: any other message, sealed (see below) |
+| `0x88` sealed | Mirror Wall → phone | Version 2: any other message, sealed |
 
 The phone sends hello and waits for the answer before sending video. A slot that's showing a
 phone (of either kind) answers busy. While an Android phone has a slot, the slot's uxplay is
@@ -55,6 +63,73 @@ the network has kept up for ten seconds.
 
 Capture times become the 90 kHz RTP timestamps the rest of Mirror Wall uses, so Smoother Motion
 and recording pace Android pictures the same way as iPhone ones.
+
+## Pairing and encryption
+
+Version 2 adds optional pairing: once a phone and a computer have paired, each checks the other is
+the one it paired with every time it connects, and everything between them is encrypted. Without
+pairing a connection is exactly version 1, as open as before.
+
+Each computer has one long-term key for all its slots, and each phone one of its own (in the
+Android Keystore). All keys are P-256. A public key travels as its 65-byte uncompressed point,
+base64 in JSON. Signatures are ECDSA with SHA-256, DER-encoded.
+
+**Hello.** A version 2 phone adds `secure` to its hello: `key` (its long-term public key),
+`ephemeral` (a public key made for this connection), `known` (for each computer it's paired with,
+the first 8 bytes of SHA-256 of that computer's key, base64) and `require: true` when its "Only
+share with paired computers" switch is on. A phone whose keystore can't make a key leaves `secure`
+out.
+
+**The computer's choice.** It secures the connection if the hello has `secure` and protocol 2 or
+more, and any of: the computer requires pairing (Settings › Phones › Require pairing for Android
+phones, off by default), the phone sent `require`, or the two are already paired (the computer
+has the phone's key and the phone's `known` lists the computer). Otherwise it answers welcome as
+in version 1. A computer that requires pairing answers a hello without `secure` with busy.
+
+**Secure.** Instead of welcome, the computer sends `0x85` secure with its long-term `key`, an
+`ephemeral` key of its own, `paired`, its name, and `signature`: its long-term key's signature
+over transcript 1 = SHA-256("Mirror Wall Cast secure 1" ‖ length of the hello payload as 4 bytes
+big-endian ‖ the hello payload exactly as sent ‖ computer key ‖ computer ephemeral key). The phone
+checks the signature, and with `paired` true checks that it's paired with that key. Transcript 2 =
+SHA-256(transcript 1 ‖ length of the signature as 4 bytes ‖ the signature).
+
+**Pairing** (when `paired` is false). The computer shows a six-digit code, 0 to 999999, in a
+window with a QR code of `mirrorwall://pair?code=123456`; the phone asks the person to scan it, or
+type the digits. The code's 20 low bits are checked one at a time, lowest first, in 20 rounds, so
+nobody in between can learn the code and pass. In round *i*, with bit *r* of the code:
+
+1. The phone sends `0x09` [*i*] ‖ HMAC-SHA256(key: a fresh 16-byte nonce, "Mirror Wall Cast pair
+   phone" ‖ phone key ‖ computer key ‖ [*i*, *r*]).
+2. The computer answers `0x86` [*i*] ‖ the same with its own nonce and "Mirror Wall Cast pair
+   computer".
+3. The phone sends `0x0A` [*i*] ‖ its nonce; the computer checks the phone's commitment.
+4. The computer sends `0x87` [*i*] ‖ its nonce; the phone checks the computer's commitment.
+
+A check that fails ends pairing: the computer sends busy ("That code doesn't match…"), or the
+phone hangs up. Each try gets a new code. Once all 20 rounds pass, each side remembers the other's
+long-term key. A computer gives a phone 150 seconds from secure to finish.
+
+**Proof and keys.** The phone sends `0x0B` proof: its long-term key's signature over transcript
+2; the computer checks it with the phone's key. Both then take ECDH of the two ephemeral keys (the
+shared point's x coordinate) and run HKDF-SHA256 over it, with transcript 2 as the salt and "Mirror
+Wall Cast keys 1" as the info, for 64 bytes: the first 32 are the phone-to-computer key, the rest
+the computer-to-phone key.
+
+**Sealed.** From the proof on, every message both ways, welcome and busy included, is sent inside
+a sealed message (`0x0C` from the phone, `0x88` from the computer) whose payload is the whole
+inner message (type, length, payload) sealed with AES-256-GCM: that direction's key, a 12-byte
+nonce of 4 zero bytes and a counter (8 bytes big-endian) that starts at 0 for each direction and
+goes up by one each message, no associated data, the 16-byte tag after the ciphertext. Anything
+that doesn't open, or isn't sealed, ends the connection. A computer that turns the phone away
+before the proof (busy, or a failed proof) sends busy unsealed.
+
+**Older peers.** A version 1 computer ignores `secure` and welcomes the phone as before; a phone
+that requires pairing then says goodbye and tells the person to update Mirror Wall. A version 1
+phone never sends `secure`, so a computer pairs with it only if it requires pairing, and then
+turns it away with busy asking for the app to be updated.
+
+The Mac (`CastSecurityTests`), Windows (`CastSecurityTests`) and Android (`CastSecurityTest`)
+tests check every step above against the same fixed values.
 
 ## QR code
 
@@ -83,7 +158,9 @@ different times. So:
 - Nobody turns the other side away for its version. A phone with a newer version than Mirror
   Wall knows is welcomed as the newest version Mirror Wall knows.
 - Version 1 stays supported for good: an app from now on must still work with Mirror Wall 0.90,
-  and a Mirror Wall from now on with the Mirror Wall Cast 0.87 app.
+  and a Mirror Wall from now on with the Mirror Wall Cast 0.87 app. Version 2 adds pairing and
+  encryption, used only when both sides have it (see Pairing and encryption); with pairing
+  required on either side, an older peer is turned away with a reason instead.
 
 The Mac tests (`CastProtocolTests`) and the Windows tests hold the version 1 messages exactly
 as 0.90 sent them, so a change that breaks an older peer fails the build.

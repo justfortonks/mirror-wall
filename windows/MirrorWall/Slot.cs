@@ -117,6 +117,12 @@ internal sealed class Slot : Observable
     public Action<KnownPhone>? OnPhoneSeen { get; set; }
     /// <summary>Called when a mirroring phone drops unexpectedly (not when the slot is stopped).</summary>
     public Action? OnPhoneDropped { get; set; }
+    /// <summary>Whether Android phones have to be paired with this PC, and which are; set by the store.</summary>
+    internal CastTrust CastTrust { get; set; } = CastTrust.None;
+    /// <summary>Called when an Android phone has just paired with this PC, for the store to remember.</summary>
+    public Action<PairedPhone>? OnPhonePaired { get; set; }
+    /// <summary>Shows the window with an Android phone's pairing code, or with null closes it.</summary>
+    internal Action<CastPairingPrompt?>? OnPairingCode { get; set; }
 
     private ReceiverProcess? process;
     /// <summary>Used on the UDP thread and the UI thread, so guarded by `recorderGate`.</summary>
@@ -132,6 +138,8 @@ internal sealed class Slot : Observable
     /// <summary>The Android phone that has the slot, if any. While one does, the slot's uxplay is
     /// stopped so iPhones don't list it.</summary>
     private CastConnection? castPhone;
+    /// <summary>An Android phone pairing, or proving it's paired, before it can have the slot.</summary>
+    private CastConnection? castPhoneChecking;
     /// <summary>When the phone last paused its stream. A locked phone can still send a frame or two
     /// (its lock screen), so frames only count as a resume once they keep coming after this.</summary>
     private DateTime? pausedAt;
@@ -252,6 +260,7 @@ internal sealed class Slot : Observable
         castServer?.Stop();
         castServer = null;
         castPhone = null;
+        castPhoneChecking = null;
         // Once this returns, no more of the Android phone's video reaches the renderer.
         lock (streamGate) streamingPhone = null;
         receiving = false;
@@ -287,6 +296,7 @@ internal sealed class Slot : Observable
         castServer?.Stop();
         castServer = null;
         castPhone = null;
+        castPhoneChecking = null;
         lock (streamGate) streamingPhone = null;
         listing?.SetRegistered(false);
         FailureMessage = message;
@@ -684,21 +694,67 @@ internal sealed class Slot : Observable
             phone.Refuse($"{Name} is showing another phone.");
             return;
         }
+        if (castPhoneChecking != null)
+        {
+            phone.Refuse($"{Name} is pairing with another phone. Try again in a minute.");
+            return;
+        }
         if (State is SlotState.Connecting or SlotState.Live or SlotState.Paused)
         {
             phone.Refuse($"{Name} is showing {PhoneName ?? "another phone"}.");
             return;
         }
-        if (AllowedDevices is { } allowed && !allowed.Contains(hello.DeviceId))
+        // With pairing required, being paired is what lets an Android phone in; the allow-list is
+        // for everything else.
+        if (!CastTrust.RequirePairing && AllowedDevices is { } allowed && !allowed.Contains(hello.DeviceId))
         {
             OnPhoneSeen?.Invoke(new KnownPhone(hello.DeviceId, hello.Name, hello.Model, DateTime.Now));
             Append($"Turned away {hello.Name} ({hello.Model}): not on the allow-list");
             phone.Refuse($"This phone isn't allowed on {Name}. It can be allowed in Mirror Wall's Settings.");
             return;
         }
+        castPhoneChecking = phone;
+        phone.Authenticate(hello, CastTrust, Name, SlotStore.ComputerName is { Length: > 0 } computer ? computer : Name,
+            code => dispatcher.BeginInvoke(() =>
+            {
+                if (code is not int shown)
+                {
+                    OnPairingCode?.Invoke(null);
+                    return;
+                }
+                Append($"Pairing an Android phone: {hello.Name} ({hello.Model}), code shown on this PC");
+                OnPairingCode?.Invoke(new CastPairingPrompt(hello.Name, hello.Model, shown,
+                    () => phone.Refuse("Pairing was cancelled on the computer.")));
+            }),
+            result => dispatcher.BeginInvoke(() =>
+            {
+                if (castPhoneChecking == phone) castPhoneChecking = null;
+                CastPhoneReady(hello, phone, result);
+            }));
+    }
+
+    /// <summary>The phone is through pairing or the handshake (or needed neither): it takes the slot,
+    /// unless something else took it meanwhile.</summary>
+    private void CastPhoneReady(CastHello hello, CastConnection phone, CastAuthentication result)
+    {
+        if (castServer == null || castPhone != null)
+        {
+            phone.Refuse($"{Name} is showing another phone.");
+            return;
+        }
+        if (State is SlotState.Connecting or SlotState.Live or SlotState.Paused)
+        {
+            phone.Refuse($"{Name} is showing {PhoneName ?? "another phone"}.");
+            return;
+        }
+        if (result.Secure && result.NewlyPaired && result.PhoneKey is { } key)
+        {
+            Append($"Paired {hello.Name} ({hello.Model}) with this PC");
+            OnPhonePaired?.Invoke(new PairedPhone(key, hello.Name, hello.Model, hello.DeviceId, DateTime.Now));
+        }
         castPhone = phone;
         PhoneTurns = null;
-        Append($"Android phone connecting: {hello.Name} ({hello.Model}) from {phone.RemoteDescription}");
+        Append($"Android phone connecting: {hello.Name} ({hello.Model}) from {phone.RemoteDescription}{(result.Secure ? ", paired and encrypted" : "")}");
         // Take the slot off iPhones' Screen Mirroring list while the Android phone has it. The
         // generation bump keeps the stopping uxplay's exit, and any pending restart, from touching
         // the slot.
@@ -720,6 +776,7 @@ internal sealed class Slot : Observable
     /// disconnecting: Disconnected, then a fresh uxplay so iPhones can see the slot again.</summary>
     private void CastPhoneLeft(CastConnection phone)
     {
+        if (phone == castPhoneChecking) castPhoneChecking = null;
         if (phone != castPhone) return;
         castPhone = null;
         PhoneTurns = null;

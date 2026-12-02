@@ -28,6 +28,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.util.DisplayMetrics
 import android.view.Display
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedOutputStream
 import java.io.DataInputStream
@@ -36,7 +37,11 @@ import java.net.InetSocketAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.ByteBuffer
+import java.security.KeyPair
+import java.security.MessageDigest
+import java.util.Base64
 import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.TimeUnit
 
 /** What the app shows about sharing. Read and changed on the main thread. */
 object CastStatus {
@@ -45,13 +50,44 @@ object CastStatus {
     var text = ""
         private set
     var listener: (() -> Unit)? = null
+    /** While a computer waits for this phone to enter its pairing code: the computer's name. */
+    var pairingWith: String? = null
+        private set
+    private var takeCode: ((Int?) -> Unit)? = null
 
     fun set(sharing: Boolean, text: String) {
         this.sharing = sharing
         this.text = text
         listener?.invoke()
     }
+
+    /** Asks for the code `computer` shows; `take` gets it, or null if pairing is cancelled. */
+    fun askForCode(computer: String, take: (Int?) -> Unit) {
+        pairingWith = computer
+        takeCode = take
+        listener?.invoke()
+    }
+
+    /** The code scanned or typed, or null to cancel. */
+    fun answerCode(code: Int?) {
+        val take = takeCode ?: return
+        takeCode = null
+        pairingWith = null
+        listener?.invoke()
+        take(code)
+    }
+
+    /** The connection that asked has ended: nothing to answer any more. */
+    fun stopAskingForCode() {
+        if (takeCode == null && pairingWith == null) return
+        takeCode = null
+        pairingWith = null
+        listener?.invoke()
+    }
 }
+
+/** The secure handshake or pairing failed, or was cancelled: shown on the phone, not retried. */
+private class HandshakeFailure(message: String) : IOException(message)
 
 /**
  * Shares the screen with one Mirror Wall slot: connects, says hello, and once welcomed sends the
@@ -85,7 +121,10 @@ class CastService : Service() {
         private const val SILENCE_MEANS_LOST_MS = 10_000
         /** After the network fell behind, how long it must keep up before the picture is sharpened again. */
         private const val RAISE_BIT_RATE_AFTER_MS = 10_000L
+        /** How long to wait for the pairing code; Mirror Wall gives up a little later. */
+        private const val CODE_WAIT_SECONDS = 140L
         private val END = ByteArray(0)
+        private const val CANCELLED = -1
     }
 
     private val main = Handler(Looper.getMainLooper())
@@ -182,6 +221,12 @@ class CastService : Service() {
         val outbox = LinkedBlockingQueue<ByteArray>()
         @Volatile private var socket: Socket? = null
         @Volatile private var closed = false
+        /** Set once a secure handshake is done: everything sent is sealed with it (sender thread only). */
+        @Volatile private var sealer: CastSecurity.Channel? = null
+        /** And everything received is opened with this (reader thread only). */
+        private var opener: CastSecurity.Channel? = null
+        /** Where the pairing code goes while the handshake waits for it; CANCELLED ends the wait. */
+        private val code = LinkedBlockingQueue<Int>()
 
         fun start() = Thread({ run() }, "Mirror Wall connection").start()
 
@@ -192,6 +237,7 @@ class CastService : Service() {
             outbox.clear()
             if (bye) outbox.offer(CastProtocol.message(CastProtocol.BYE))
             outbox.offer(END)
+            code.offer(CANCELLED)
             main.postDelayed({ closeSocket() }, 1000)
         }
 
@@ -239,16 +285,45 @@ class CastService : Service() {
                 val socket = open()
                 val output = BufferedOutputStream(socket.getOutputStream(), 64 * 1024)
                 val input = DataInputStream(socket.getInputStream())
+                val requiresPairing = Pairing.requiresPairing(this@CastService)
+                // The phone's key and a one-time key, offered for a secure connection. Without a
+                // working keystore the phone connects as before (and can't if it requires pairing).
+                val identity = try {
+                    Pairing.identity()
+                } catch (error: Exception) {
+                    AppLog.error("Couldn't get this phone's pairing key", error)
+                    null
+                }
+                val ephemeral = CastSecurity.newKeyPair()
                 val hello = JSONObject()
                     .put("protocol", CastProtocol.VERSION)
                     .put("name", Phone.name(this@CastService))
                     .put("model", Phone.model())
                     .put("deviceID", Phone.id(this@CastService))
-                output.write(CastProtocol.message(CastProtocol.HELLO, hello.toString().toByteArray()))
+                if (identity != null) {
+                    val secure = JSONObject()
+                        .put("key", base64(CastSecurity.publicKeyBytes(identity.public)))
+                        .put("ephemeral", base64(CastSecurity.publicKeyBytes(ephemeral.public)))
+                        .put("known", JSONArray(Pairing.fingerprints(this@CastService)))
+                    if (requiresPairing) secure.put("require", true)
+                    hello.put("secure", secure)
+                }
+                val helloBytes = hello.toString().toByteArray()
+                output.write(CastProtocol.message(CastProtocol.HELLO, helloBytes))
                 output.flush()
 
                 socket.soTimeout = 8000
-                val answer = CastProtocol.readAnswer(input)
+                var answer = CastProtocol.readAnswer(input)
+                if (answer.type == CastProtocol.SECURE) {
+                    if (identity == null) throw HandshakeFailure("This phone couldn't make its pairing key. Share the log with whoever looks after Mirror Wall.")
+                    answer = secureHandshake(answer, helloBytes, identity, ephemeral, socket, input, output)
+                } else if (answer.type == CastProtocol.WELCOME && requiresPairing) {
+                    output.write(CastProtocol.message(CastProtocol.BYE))
+                    output.flush()
+                    throw HandshakeFailure(
+                        "$slotName can't pair. Update Mirror Wall on that computer, or turn off \"Only share with paired computers\" in this app.",
+                    )
+                }
                 socket.soTimeout = 0
                 when (answer.type) {
                     CastProtocol.BUSY -> {
@@ -268,14 +343,29 @@ class CastService : Service() {
 
                 Thread({ send(output) }, "Mirror Wall sender").start()
                 while (true) {
-                    val message = CastProtocol.read(input)
+                    var message = CastProtocol.read(input)
+                    val opener = opener
+                    if (opener != null) {
+                        // Secure: everything from Mirror Wall comes sealed.
+                        if (message.type != CastProtocol.COMPUTER_SEALED) throw IOException("Mirror Wall sent something unsealed")
+                        message = CastProtocol.decode(opener.open(message.payload))
+                    }
                     if (message.type == CastProtocol.PING) {
                         outbox.offer(CastProtocol.message(CastProtocol.PONG, message.payload))
                         // This Mirror Wall pings (0.90 didn't), so silence from now on means it's gone.
                         if (socket.soTimeout == 0) socket.soTimeout = SILENCE_MEANS_LOST_MS
                     }
                 }
+            } catch (failure: HandshakeFailure) {
+                closeSocket()
+                outbox.offer(END)
+                main.post { CastStatus.stopAskingForCode() }
+                if (!closed) {
+                    AppLog.write("Didn't connect: ${failure.message}")
+                    main.post { turnedAway(this, failure.message ?: "Couldn't connect to $slotName.") }
+                }
             } catch (caught: Exception) {
+                main.post { CastStatus.stopAskingForCode() }
                 val error = if (caught is SocketTimeoutException && gotWelcome) {
                     IOException("nothing heard from Mirror Wall for ${SILENCE_MEANS_LOST_MS / 1000} s")
                 } else {
@@ -292,13 +382,130 @@ class CastService : Service() {
             }
         }
 
+        /**
+         * The secure handshake ("Pairing and encryption" in docs/mirror-wall-cast.md): checks the
+         * computer's signature, pairs if the computer doesn't know this phone yet (with the code the
+         * person scans or types), proves this phone's key, and from then on seals everything. Returns
+         * Mirror Wall's real answer: welcome or busy.
+         */
+        private fun secureHandshake(
+            secure: CastProtocol.Message,
+            hello: ByteArray,
+            identity: KeyPair,
+            ephemeral: KeyPair,
+            socket: Socket,
+            input: DataInputStream,
+            output: BufferedOutputStream,
+        ): CastProtocol.Message {
+            val offer = JSONObject(String(secure.payload))
+            val computer = offer.optString("computer").ifBlank { slotName }
+            val computerKey: ByteArray
+            val computerEphemeral: ByteArray
+            val signature: ByteArray
+            try {
+                computerKey = Base64.getDecoder().decode(offer.getString("key"))
+                computerEphemeral = Base64.getDecoder().decode(offer.getString("ephemeral"))
+                signature = Base64.getDecoder().decode(offer.getString("signature"))
+            } catch (error: Exception) {
+                throw IOException("Mirror Wall sent a secure answer this app can't read")
+            }
+            val transcript1 = CastSecurity.transcript1(hello, computerKey, computerEphemeral)
+            if (!CastSecurity.verify(computerKey, signature, transcript1)) {
+                throw HandshakeFailure("$computer couldn't prove who it is, so this phone didn't share to it.")
+            }
+            val transcript2 = CastSecurity.transcript2(transcript1, signature)
+            val computerKeyText = base64(computerKey)
+            if (offer.optBoolean("paired")) {
+                if (!Pairing.isPaired(this@CastService, computerKeyText)) {
+                    throw HandshakeFailure("$computer isn't one this phone paired with. Forget this phone in Mirror Wall's Settings on that computer, then pair again.")
+                }
+            } else {
+                val code = askForCode(computer, socket)
+                pair(code, computer, CastSecurity.publicKeyBytes(identity.public), computerKey, input, output)
+                Pairing.add(this@CastService, computerKeyText, computer)
+                AppLog.write("Paired with $computer")
+            }
+            output.write(CastProtocol.message(CastProtocol.PROOF, CastSecurity.sign(identity.private, transcript2)))
+            output.flush()
+            val keys = CastSecurity.sessionKeys(CastSecurity.sharedSecret(ephemeral.private, computerEphemeral), transcript2)
+            sealer = CastSecurity.Channel(keys.phoneToComputer)
+            val opener = CastSecurity.Channel(keys.computerToPhone)
+            this.opener = opener
+            AppLog.write("Connected securely to $computer")
+            while (true) {
+                val message = CastProtocol.read(input)
+                when (message.type) {
+                    // Turned away before the keys were in use (the proof wasn't accepted).
+                    CastProtocol.BUSY -> return message
+                    CastProtocol.COMPUTER_SEALED -> {
+                        val inner = CastProtocol.decode(opener.open(message.payload))
+                        if (inner.type == CastProtocol.WELCOME || inner.type == CastProtocol.BUSY) return inner
+                    }
+                    else -> throw IOException("Mirror Wall sent something unsealed")
+                }
+            }
+        }
+
+        /** Waits for the person to scan or type the code `computer` shows. */
+        private fun askForCode(computer: String, socket: Socket): Int {
+            AppLog.write("$computer asks to pair: waiting for its code")
+            code.clear()
+            main.post {
+                update("Pair with $computer: scan or type the code it shows")
+                CastStatus.askForCode(computer) { answer -> code.offer(answer ?: CANCELLED) }
+            }
+            val answer = code.poll(CODE_WAIT_SECONDS, TimeUnit.SECONDS)
+            main.post { CastStatus.stopAskingForCode() }
+            if (closed) throw IOException("Stopped")
+            if (answer == null) throw HandshakeFailure("Pairing took too long. Share again to get a new code.")
+            if (answer == CANCELLED) throw HandshakeFailure("Pairing cancelled.")
+            main.post { update("Pairing with $computer…") }
+            socket.soTimeout = 8000
+            return answer
+        }
+
+        /**
+         * Checks the code with the computer, one bit a round, each side committing to its bit
+         * before either shows it, so a stranger in between can't learn the code and pass.
+         */
+        private fun pair(code: Int, computer: String, phoneKey: ByteArray, computerKey: ByteArray, input: DataInputStream, output: BufferedOutputStream) {
+            for (round in 0 until CastSecurity.CODE_ROUNDS) {
+                val bit = CastSecurity.codeBit(code, round)
+                val nonce = CastSecurity.newNonce()
+                val mine = CastSecurity.commitment(true, nonce, phoneKey, computerKey, round, bit)
+                output.write(CastProtocol.message(CastProtocol.PAIR_COMMIT, byteArrayOf(round.toByte()) + mine))
+                output.flush()
+                val theirs = expect(input, CastProtocol.COMPUTER_PAIR_COMMIT, round, CastSecurity.COMMITMENT_SIZE)
+                output.write(CastProtocol.message(CastProtocol.PAIR_REVEAL, byteArrayOf(round.toByte()) + nonce))
+                output.flush()
+                val theirNonce = expect(input, CastProtocol.COMPUTER_PAIR_REVEAL, round, CastSecurity.NONCE_SIZE)
+                val expected = CastSecurity.commitment(false, theirNonce, phoneKey, computerKey, round, bit)
+                if (!MessageDigest.isEqual(expected, theirs)) {
+                    throw HandshakeFailure("That code doesn't match the one on $computer. Share again to get a new code.")
+                }
+            }
+        }
+
+        /** The next message, which must be `type` for `round`; a busy ends pairing with its reason. */
+        private fun expect(input: DataInputStream, type: Int, round: Int, size: Int): ByteArray {
+            val message = CastProtocol.read(input)
+            if (message.type == CastProtocol.BUSY) {
+                throw HandshakeFailure(JSONObject(String(message.payload)).optString("reason", "Pairing didn't work."))
+            }
+            if (message.type != type || message.payload.size != 1 + size || message.payload[0].toInt() != round) {
+                throw IOException("Mirror Wall sent something unexpected while pairing")
+            }
+            return message.payload.copyOfRange(1, message.payload.size)
+        }
+
         // Sender thread: writes queued messages in order, flushing whenever it catches up.
         private fun send(output: BufferedOutputStream) {
             try {
                 while (true) {
                     val message = outbox.take()
                     if (message === END) break
-                    output.write(message)
+                    val sealer = sealer
+                    output.write(if (sealer == null) message else CastProtocol.message(CastProtocol.SEALED, sealer.seal(message)))
                     if (outbox.isEmpty()) output.flush()
                 }
                 output.flush()
@@ -308,6 +515,8 @@ class CastService : Service() {
             }
         }
     }
+
+    private fun base64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
     /** A Wi-Fi network the phone is on that isn't the one Android sends traffic through, if any. */
     private fun otherWifi(): Network? {
@@ -638,6 +847,7 @@ class CastService : Service() {
         projection = null
         link?.close(bye = true)
         link = null
+        CastStatus.stopAskingForCode()
         CastStatus.set(false, reason ?: "")
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
