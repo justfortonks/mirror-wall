@@ -106,7 +106,7 @@ internal static class Updater
         }
         return Message(owner,
             $"Mirror Wall {release.Version} is available. You have {Current?.Version}.{notes}\n\n" +
-            "Install it now? Mirror Wall will close, Windows will ask to let the installer make changes, and Mirror Wall opens again when it's done. Phones reconnect by themselves.",
+            "Install it now? Mirror Wall will close, Windows will ask to let the installer make changes, and Mirror Wall opens again when it's done. Android phones reconnect by themselves; iPhones need Screen Mirroring picked again.",
             MessageBoxButton.YesNo) == MessageBoxResult.Yes;
     }
 
@@ -302,7 +302,7 @@ internal static class Updater
             var intro = new TextBlock
             {
                 Text = $"Choose a Mirror Wall build. {have} Test builds are listed most recent first, then the newest release."
-                    + (current != null ? " Mirror Wall will close, Windows will ask to let the installer make changes, and Mirror Wall opens again when it's done. Phones reconnect by themselves." : ""),
+                    + (current != null ? " Mirror Wall will close, Windows will ask to let the installer make changes, and Mirror Wall opens again when it's done. Android phones reconnect by themselves; iPhones need Screen Mirroring picked again." : ""),
                 TextWrapping = TextWrapping.Wrap,
                 Margin = new Thickness(0, 0, 0, 10),
             };

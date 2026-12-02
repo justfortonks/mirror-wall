@@ -5,6 +5,25 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 2, 2026: Fixes from an outside review
+
+- An Android phone with its screen off now stays "Screen off" instead of flipping back to Live
+  after 75 seconds (that rule is for dimmed iPhones only).
+- A Direct Connection PIN starting with 0 (0001 to 0999) is kept after relaunch on the Mac
+  instead of being replaced by a random one.
+- Two phones with the same name recorded or screenshotted at once (Record All, Screenshot All)
+  get separate files ("… 2") instead of one failing (Mac) or both writing the same file (Windows).
+- Windows recordings are written in 2-second pieces, so a crash or power cut leaves a playable
+  file, and a recording that can't start waits 2 seconds before trying again.
+- A slot whose receiver failed to start no longer accepts an Android phone it can't show.
+- Mac: a restarting slot can no longer be flipped to Live by a picture from the old
+  connection, and a rare race when a picture arrives as a slot changes is fixed.
+- Texts on tiles, pop-outs, the Stage and the update message now cover Android phones too, and
+  the empty Stage says how phones get onto it.
+- "Open to the Stage" on the Mac no longer quits at launch when the menu bar icon is off, and the
+  Stage's Show Wall now works even before the Window menu has been opened.
+- Mirror Wall Cast (Android) no longer leaves a thread behind each time it reconnects.
+
 ## December 2, 2026: Android app notices a lost computer and copes with weak Wi-Fi
 
 - Mirror Wall Cast (Android) now notices within about ten seconds when the computer has gone

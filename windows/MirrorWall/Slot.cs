@@ -197,7 +197,8 @@ internal sealed class Slot : Observable
         {
             depacketizer.Reset();
             meter.Reset();
-            lostPacketsCounted = 0;
+            // The depacketizer's loss count runs on across resets: count only losses from here.
+            lostPacketsCounted = depacketizer.LostPackets;
         }
 
         var newReceiver = new UdpReceiver(Config.RtpPort, Handle);
@@ -281,7 +282,13 @@ internal sealed class Slot : Observable
 
     private void Fail(string message)
     {
-        if (castServer == null) listing?.SetRegistered(false);
+        // A slot that can't run takes no Android phones either: it would let one connect, then
+        // never show its picture. Restart starts listening again.
+        castServer?.Stop();
+        castServer = null;
+        castPhone = null;
+        lock (streamGate) streamingPhone = null;
+        listing?.SetRegistered(false);
         FailureMessage = message;
         Changed(nameof(FailureMessage));
         State = SlotState.Failed;
@@ -831,7 +838,9 @@ internal sealed class Slot : Observable
 
     private void CheckForSilence()
     {
-        if (State == SlotState.Paused && pausedAt is DateTime paused && lastSignOfLifeAt is DateTime heard
+        // iPhones only: an Android phone keeps checking in with its screen off, and says itself
+        // when its screen comes back on.
+        if (State == SlotState.Paused && castPhone == null && pausedAt is DateTime paused && lastSignOfLifeAt is DateTime heard
             && DateTime.Now - paused > StillScreenLimit && DateTime.Now - heard <= SilenceLimit)
         {
             Append($"Still connected {StillScreenLimit.TotalSeconds:0} seconds after the phone paused its stream, so its screen is on; showing it as live");

@@ -37,6 +37,9 @@ final class SlotRecorder {
     var baseName: String
     private var part = 0
     private var startedAt = Date()
+    /// The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33", picked
+    /// when its first file starts so no other recording has it.
+    private var stem = ""
     private var clock = RecordingClock()
     /// When the encoder began refusing pictures (`append`'s arrival), to notice one that has
     /// stopped; nil while it's taking them.
@@ -161,9 +164,12 @@ final class SlotRecorder {
         // If this one can't start either, wait before trying again.
         retryAfter = arrival + Self.retryDelay
         part += 1
-        if part == 1 { startedAt = Date() }
+        if part == 1 {
+            startedAt = Date()
+            stem = UniqueFileNames.claim(Self.stem(base: baseName, startedAt: startedAt), in: folder, fileExtension: "mov")
+        }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(Self.fileName(base: baseName, startedAt: startedAt, part: part))
+        let url = folder.appendingPathComponent(Self.fileName(stem: stem, part: part))
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
             writer.movieTimeScale = Self.timescale
@@ -237,13 +243,18 @@ final class SlotRecorder {
         onError?("recording failed: \(writer.error?.localizedDescription ?? "unknown error")")
     }
 
-    /// "iPhone 2026-10-11 21.05.33.mov", then "… part 2.mov" and so on.
-    static func fileName(base: String, startedAt: Date, part: Int) -> String {
+    /// "iPhone 2026-10-11 21.05.33": the phone's name and when the recording started.
+    static func stem(base: String, startedAt: Date) -> String {
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let safe = base.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        let suffix = part > 1 ? " part \(part)" : ""
-        return "\(safe) \(formatter.string(from: startedAt))\(suffix).mov"
+        return "\(safe) \(formatter.string(from: startedAt))"
+    }
+
+    /// "iPhone 2026-10-11 21.05.33.mov", then "… part 2.mov" and so on.
+    static func fileName(stem: String, part: Int) -> String {
+        stem + (part > 1 ? " part \(part)" : "") + ".mov"
     }
 
     /// Where recordings go: Documents › MirrorWall › Recordings, or the folder chosen in Settings.

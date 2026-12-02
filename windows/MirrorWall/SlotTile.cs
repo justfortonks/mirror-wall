@@ -37,7 +37,7 @@ internal sealed class SlotTile : UserControl
         Padding = new Thickness(8),
         Child = new TextBlock
         {
-            Text = "Screen off. Turn it on within about a minute or the iPhone stops mirroring.",
+            Text = "Screen off. Turn it on within about a minute, or an iPhone stops mirroring.",
             Foreground = Brushes.White, FontSize = 11, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
         },
     };
@@ -236,11 +236,11 @@ internal sealed class SlotTile : UserControl
         };
         placeholderText.Text = slot.State switch
         {
-            SlotState.Connecting => $"Connecting to {slot.PhoneName ?? "iPhone"}…",
-            SlotState.Disconnected => $"{slot.PhoneName ?? "The iPhone"} stopped mirroring. To reconnect, pick “{slot.Name}” in Screen Mirroring on the phone.",
+            SlotState.Connecting => $"Connecting to {slot.PhoneName ?? "the phone"}…",
+            SlotState.Disconnected => $"{slot.PhoneName ?? "The phone"} stopped mirroring. To reconnect, pick “{slot.Name}” in Screen Mirroring on an iPhone, or in Mirror Wall Cast on an Android phone.",
             SlotState.Stopped => "Stopped",
             SlotState.Failed => slot.FailureMessage ?? "Error",
-            _ => $"On your iPhone, open Control Center › Screen Mirroring and pick “{slot.Name}”.",
+            _ => $"On an iPhone, open Control Center › Screen Mirroring and pick “{slot.Name}”. On an Android phone, pick it in Mirror Wall Cast.",
         };
         pausedBanner.Visibility = showsPicture && slot.State == SlotState.Paused ? Visibility.Visible : Visibility.Collapsed;
         stats.Visibility = store.ShowStats ? Visibility.Visible : Visibility.Collapsed;

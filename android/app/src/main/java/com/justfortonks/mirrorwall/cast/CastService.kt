@@ -282,6 +282,9 @@ class CastService : Service() {
                     caught
                 }
                 closeSocket()
+                // Wake the sender thread, which may be waiting on an empty outbox that nothing will
+                // fill now, so it ends too instead of being left behind by every reconnect.
+                outbox.offer(END)
                 if (!closed) {
                     AppLog.error("Connection to $host:$port ended", error)
                     main.post { lost(this, gotWelcome, error.message) }

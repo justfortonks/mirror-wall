@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -43,9 +44,9 @@ internal static class Screenshots
     {
         string folder = SaveFolders.Screenshots;
         Directory.CreateDirectory(folder);
-        string stem = $"{FileNames.Safe(baseName)} {DateTime.Now:yyyy-MM-dd HH.mm.ss}";
+        // Claimed, not just checked: Screenshot All saves every slot at once, on separate threads.
+        string stem = FileNames.Claim($"{FileNames.Safe(baseName)} {DateTime.Now.ToString("yyyy-MM-dd HH.mm.ss", CultureInfo.InvariantCulture)}", folder, ".png");
         string path = Path.Combine(folder, stem + ".png");
-        for (int number = 2; File.Exists(path); number++) path = Path.Combine(folder, $"{stem} {number}.png");
 
         var bitmap = BitmapSource.Create(picture.Width, picture.Height, 96, 96, PixelFormats.Bgr32, null, picture.Pixels, picture.Stride);
         var encoder = new PngBitmapEncoder();
@@ -58,6 +59,30 @@ internal static class Screenshots
 
 internal static class FileNames
 {
+    private static readonly object Gate = new();
+    /// <summary>Every name handed out since launch, as a full path without its extension. A
+    /// recording's file only appears once it starts writing, so the folder alone can't say it's taken.</summary>
+    private static readonly HashSet<string> Claimed = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The first of <paramref name="stem"/>, "stem 2", "stem 3"… that no file in
+    /// <paramref name="folder"/> has (with <paramref name="extension"/>, e.g. ".mp4") and no earlier
+    /// call has handed out. Two phones with the same name (Android phones are often just called by
+    /// their model, such as "HC50") recorded or screenshotted in the same second then don't write
+    /// over each other. Safe from any thread.</summary>
+    public static string Claim(string stem, string folder, string extension)
+    {
+        lock (Gate)
+        {
+            string candidate = stem;
+            for (int number = 2; Claimed.Contains(Path.Combine(folder, candidate)) || File.Exists(Path.Combine(folder, candidate + extension)); number++)
+            {
+                candidate = $"{stem} {number}";
+            }
+            Claimed.Add(Path.Combine(folder, candidate));
+            return candidate;
+        }
+    }
+
     /// <summary>A phone's name made safe for a file name: Windows refuses \ / : * ? " &lt; &gt; |.</summary>
     public static string Safe(string name)
     {

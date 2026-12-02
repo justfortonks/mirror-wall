@@ -151,7 +151,8 @@ final class SlotStore: ObservableObject {
         smoothMotion = defaults.bool(forKey: smoothMotionKey)
         sharpPicture = defaults.bool(forKey: sharpPictureKey)
         var pin = defaults.integer(forKey: directLinkPINKey)
-        if !(1000...9999).contains(pin) {
+        // Any PIN Settings takes, 0001 to 9999; a new one is picked only when none is saved.
+        if !(1...9999).contains(pin) {
             pin = Int.random(in: 1000...9999)
             defaults.set(pin, forKey: directLinkPINKey)
         }

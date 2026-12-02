@@ -265,7 +265,7 @@ struct StandbyContent: View {
     }
 
     private var waitingText: String {
-        let phone = slot.config.lastPhoneName ?? "an iPhone"
+        let phone = slot.config.lastPhoneName ?? "a phone"
         return "Waiting for \(phone) to mirror to “\(slot.name)”"
     }
 }

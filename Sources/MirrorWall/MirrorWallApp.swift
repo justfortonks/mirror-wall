@@ -11,6 +11,7 @@ struct MirrorWallApp: App {
         Window("Mirror Wall", id: "main") {
             ContentView()
                 .environmentObject(appDelegate.store)
+                .modifier(MainWindowOpener())
         }
         .commands {
             CommandGroup(replacing: .appInfo) {
@@ -216,11 +217,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PhoneNamesPrompt.askIfNeeded()
         }
         // Settings › Wall › Stage › "Open to the Stage": SwiftUI opens the wall on its own at
-        // launch, so tuck it away once it's up; it's still in Window › Show Wall.
+        // launch, so tuck it away once it's up; it's still in Window › Show Wall. The Stage opens
+        // first: closing the only window would quit Mirror Wall when the menu bar icon is off.
         if Self.opensToStage {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [store] in
-                MainWindow.hide()
                 store.showStage()
+                MainWindow.hide()
             }
         }
     }
@@ -338,6 +340,16 @@ enum MainWindow {
     /// Closes the wall without quitting (the Stage stays open).
     static func hide() {
         NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.close()
+    }
+}
+
+/// Hands SwiftUI's window opener to `MainWindow` as soon as the wall appears, so Show Wall on the
+/// Stage or a slot's own window can reopen a closed wall even if the Window menu was never opened.
+private struct MainWindowOpener: ViewModifier {
+    @Environment(\.openWindow) private var openWindow
+
+    func body(content: Content) -> some View {
+        content.onAppear { MainWindow.open = openWindow }
     }
 }
 

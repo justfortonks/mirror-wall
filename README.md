@@ -61,7 +61,7 @@ iPhones and Android phones can share the wall at the same time, with one phone p
 - **Staying awake:** The computer and its screen stay awake while a phone is mirroring or a slot is recording. Turn this off in Settings.
 - **Adjust the picture:** The View menu includes frame-rate limits, **Smoother Motion**, **Sharper Picture (H.265)**, and **Stats for Nerds**.
 
-Recordings contain video only. Rotation or reconnection can start a new recording file.
+Recordings contain video only. A reconnection starts a new recording file; rotating the phone doesn't.
 
 For how each feature behaves in detail, see [Mirror Wall in detail](docs/details.md).
 

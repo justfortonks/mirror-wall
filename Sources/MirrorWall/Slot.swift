@@ -125,6 +125,12 @@ final class Slot: ObservableObject, Identifiable {
     // Touched only on the UDP thread or the cast queue, under `streamLock`. (Only one of them
     // carries video at a time: uxplay is stopped while an Android phone has the slot.)
     private let streamLock = NSLock()
+    /// Which stream the video belongs to: bumped whenever the slot starts, stops or an Android
+    /// phone takes it over, so a picture decoded just before can't update the slot just after
+    /// (marking a freshly restarted, empty slot Live). Changed only on the main queue, under
+    /// `streamLock`; read under it on the UDP thread and the cast queue, and without it on the
+    /// main queue.
+    private var streamSession = 0
     private let depacketizer = H264Depacketizer()
     private let meter = StreamMeter()
     private var lostPacketsCounted = 0
@@ -164,6 +170,7 @@ final class Slot: ObservableObject, Identifiable {
             log.lines = []
             openLogFile()
         }
+        streamLock.withLock { streamSession += 1 }
         depacketizer.reset()
         meter.reset()
         lastPacketAt = nil
@@ -213,6 +220,7 @@ final class Slot: ObservableObject, Identifiable {
         // A recording carries on into the next connection, in a new file.
         recorderLock.withLock { recorder?.endFile() }
         generation += 1
+        streamLock.withLock { streamSession += 1 }
         watchdog?.invalidate()
         watchdog = nil
         lastSignOfLifeAt = nil
@@ -468,11 +476,12 @@ final class Slot: ObservableObject, Identifiable {
             meter.frame(at: arrivedAt, isKeyframe: frame.isKeyframe, macTime: shown ? Self.uptime() - arrivedAt : nil)
             rendered = rendered || shown
         }
+        let session = streamSession
         if let snapshot = meter.snapshotIfDue(at: arrivedAt) {
             let codec = renderer.codecDescription
             let (counts, waitingForKeyframe) = renderer.takeCounts()
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.receiver != nil else { return }
+                guard let self, self.receiver != nil, self.streamSession == session else { return }
                 self.stats.stream = snapshot
                 self.stats.codec = codec
                 self.append(Self.countsLine(snapshot, counts, waitingForKeyframe: waitingForKeyframe, state: self.state))
@@ -489,7 +498,7 @@ final class Slot: ObservableObject, Identifiable {
         lastDimensions = dimensions
 
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.receiver != nil else { return }
+            guard let self, self.receiver != nil, self.streamSession == session else { return }
             self.lastFrameAt = Date()
             if !self.hasPicture { self.hasPicture = true }
             if let dimensions {
@@ -604,6 +613,7 @@ final class Slot: ObservableObject, Identifiable {
         process?.stop()
         process = nil
         streamLock.withLock {
+            streamSession += 1
             depacketizer.reset()
             castStreamCodec = .h264
         }
@@ -733,7 +743,9 @@ final class Slot: ObservableObject, Identifiable {
     }
 
     private func checkForSilence() {
-        if state == .paused, let pausedAt, let lastSignOfLifeAt,
+        // iPhones only: an Android phone keeps checking in with its screen off, and says itself
+        // when its screen comes back on.
+        if state == .paused, castPhone == nil, let pausedAt, let lastSignOfLifeAt,
            Date().timeIntervalSince(pausedAt) > Self.stillScreenLimit,
            Date().timeIntervalSince(lastSignOfLifeAt) <= Self.silenceLimit {
             append("Still connected \(Int(Self.stillScreenLimit)) seconds after the phone paused its stream, so its screen is on; showing it as live")
@@ -821,6 +833,11 @@ final class Slot: ObservableObject, Identifiable {
         // and over.
         let ranAWhile = processStartedAt.map { Date().timeIntervalSince($0) > 5 } ?? false
         guard ranAWhile, let uxplay = uxplayURL else {
+            // A slot that can't run takes no Android phones either: it would let one connect,
+            // then never show its picture. Restart starts listening again.
+            castServer?.stop()
+            castServer = nil
+            castPhone = nil
             state = .failed("The receiver stopped (exit status \(status)). Use Restart, or check the log.")
             return
         }

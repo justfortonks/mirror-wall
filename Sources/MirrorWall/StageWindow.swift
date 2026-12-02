@@ -1033,7 +1033,9 @@ private struct StageEmptyState: View {
             VStack(spacing: 6) {
                 Text("Ready for phones")
                     .font(theme.font(28, .bold))
-                Text("Each phone appears here as it connects. Move the mouse and use Add to put a Mac window or a camera next to them.")
+                Text(SlotStore.StagePhones.current == .all
+                     ? "Each phone appears here as it connects. Move the mouse and use Add to put a Mac window or a camera next to them."
+                     : "Phones appear here once you add them: move the mouse, then click a phone's chip or use Add, which also puts a Mac window or a camera here.")
                     .font(theme.font(15))
                     .opacity(0.7)
                     .multilineTextAlignment(.center)

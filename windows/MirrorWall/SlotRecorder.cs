@@ -30,6 +30,13 @@ internal sealed class SlotRecorder
     private Mp4Writer? writer;
     private int part;
     private DateTime startedAt = DateTime.Now;
+    /// <summary>The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33",
+    /// picked when its first file starts so no other recording has it.</summary>
+    private string stem = "";
+    /// <summary>After a failure, no new file starts before this arrival time, so a failure that
+    /// repeats doesn't try (and log) once per picture.</summary>
+    private double retryAfter = double.MinValue;
+    private const double RetryDelay = 2;
     private RecordingClock clock = new();
     private Picture? last;
 
@@ -80,10 +87,15 @@ internal sealed class SlotRecorder
         {
             if (writer == null)
             {
+                if (arrival < retryAfter) return;
                 clock = new RecordingClock();
                 Start(Mp4Writer.SideFor(picture.Width, picture.Height));
+                if (writer == null)
+                {
+                    retryAfter = arrival + RetryDelay;
+                    return;
+                }
             }
-            if (writer == null) return;
             writer.Write(picture, clock.Time(rtp, arrival));
             last?.Release();
             last = picture.Retain();
@@ -92,6 +104,7 @@ internal sealed class SlotRecorder
         {
             OnError?.Invoke($"recording failed: {error.Message}");
             Abandon();
+            retryAfter = arrival + RetryDelay;
         }
         finally
         {
@@ -102,8 +115,12 @@ internal sealed class SlotRecorder
     private void Start(int side)
     {
         part++;
-        if (part == 1) startedAt = DateTime.Now;
-        string path = Path.Combine(folder, FileName(BaseName, startedAt, part));
+        if (part == 1)
+        {
+            startedAt = DateTime.Now;
+            stem = FileNames.Claim(Stem(BaseName, startedAt), folder, ".mp4");
+        }
+        string path = Path.Combine(folder, FileName(stem, part));
         try
         {
             Directory.CreateDirectory(folder);
@@ -140,9 +157,12 @@ internal sealed class SlotRecorder
         last = null;
     }
 
+    /// <summary>"iPhone 2026-10-11 21.05.33": the phone's name and when the recording started.</summary>
+    public static string Stem(string baseName, DateTime startedAt) =>
+        $"{FileNames.Safe(baseName)} {startedAt.ToString("yyyy-MM-dd HH.mm.ss", System.Globalization.CultureInfo.InvariantCulture)}";
+
     /// <summary>"iPhone 2026-10-11 21.05.33.mp4", then "… part 2.mp4" and so on.</summary>
-    public static string FileName(string baseName, DateTime startedAt, int part) =>
-        $"{FileNames.Safe(baseName)} {startedAt:yyyy-MM-dd HH.mm.ss}{(part > 1 ? $" part {part}" : "")}.mp4";
+    public static string FileName(string stem, int part) => $"{stem}{(part > 1 ? $" part {part}" : "")}.mp4";
 }
 
 /// <summary>One MP4 file being written: FFmpeg's H.264 encoder and MP4 muxer. The video is a square;
@@ -215,7 +235,17 @@ internal sealed unsafe class Mp4Writer : IDisposable
         Check(ffmpeg.avcodec_parameters_from_context(stream->codecpar, encoder), "couldn't set up the video track");
 
         Check(ffmpeg.avio_open(&format->pb, path, ffmpeg.AVIO_FLAG_WRITE), "couldn't create the file");
-        Check(ffmpeg.avformat_write_header(format, null), "couldn't start the file");
+        // Written in fragments every couple of seconds (and at each keyframe), as the Mac does, so
+        // a file cut short (the app or the PC stops unexpectedly) still plays up to its last
+        // fragment. A plain MP4 keeps its index for the very end, and without it nothing plays.
+        // The index waits for the first fragment (delay_moov), so it can take the H.264 settings
+        // from the first pictures, as the plain file did.
+        AVDictionary* options = null;
+        ffmpeg.av_dict_set(&options, "movflags", "frag_keyframe+empty_moov+delay_moov+default_base_moof", 0);
+        ffmpeg.av_dict_set(&options, "frag_duration", "2000000", 0);
+        int header = ffmpeg.avformat_write_header(format, &options);
+        ffmpeg.av_dict_free(&options);
+        Check(header, "couldn't start the file");
         headerWritten = true;
 
         frame = ffmpeg.av_frame_alloc();

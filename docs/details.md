@@ -117,12 +117,14 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
 - **Recording:** a tile's ⋯ menu has Start Recording (File › Record All Slots, ⇧⌘R, does every
   slot). Recording starts at once with the picture on screen and writes to `~/Documents/MirrorWall/Recordings`.
   It records the pictures decoded for the tile and compresses them again with the Mac's video
-  encoder (H.264), because the phone's own video can only be copied from a keyframe, and an
-  iPhone sends one only when mirroring starts, the screen wakes or it rotates. Frames are timed
-  from the stream's timestamps where it has them rather than their bursty arrival. The tile
-  shows ● REC and the time. A recording carries on across disconnects and reconnects, starting
-  a new file ("… part 2") each time, and also when the phone rotates. Video only: the receivers
-  run without audio. Quitting the app finishes any recording properly.
+  encoder (HEVC, or H.264 on a Mac that can't encode HEVC), because the phone's own video can
+  only be copied from a keyframe, and an iPhone sends one only when mirroring starts, the screen
+  wakes or it rotates. The video is a square with black bars, big enough for the phone either way
+  up, so rotating doesn't start a new file. Frames are timed from the stream's timestamps where
+  it has them rather than their bursty arrival. The tile shows ● REC and the time. A recording
+  carries on across disconnects and reconnects, starting a new file ("… part 2") each time. Two
+  phones with the same name recorded at once get separate files ("… 2"). Video only: the
+  receivers run without audio. Quitting the app finishes any recording properly.
 - **Frame rate:** View › Frame Rate Limit asks phones for at most 30 (uxplay's default) or 60
   frames a second. A phone may still send fewer. Changing it restarts the receivers, so phones
   have to reconnect. 60 roughly doubles the data while the screen is busy.
@@ -137,7 +139,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   iPhone 17 Pro Max sends 994×2160 instead of 498×1080, an iPhone SE 1214×2160 instead of
   608×1080. It's about four times the pixels, so expect more Wi-Fi traffic. A phone that can't
   do H.265 still sends H.264; the app reads which from the stream. Changing it restarts the
-  receivers, so phones have to reconnect. Recordings are still saved as H.264, at the larger size.
+  receivers, so phones have to reconnect. Recordings are saved the same way, at the larger size.
   If a receiver quits by itself after running a while, the slot starts a fresh one and shows
   Disconnected, as after any disconnect. (uxplay on macOS used to skip rebuilding its video
   pipeline from a receiver's second disconnect on, which in this mode crashed it; the app now
