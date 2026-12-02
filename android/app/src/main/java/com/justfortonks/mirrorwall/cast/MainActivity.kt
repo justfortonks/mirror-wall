@@ -156,12 +156,17 @@ class MainActivity : Activity() {
         AppLog.write("Scanning a QR code")
         val options = GmsBarcodeScannerOptions.Builder().setBarcodeFormats(Barcode.FORMAT_QR_CODE).build()
         GmsBarcodeScanning.getClient(this, options).startScan()
-            .addOnSuccessListener { barcode -> shareToLink(barcode.rawValue) }
+            .addOnSuccessListener { barcode -> scanned(barcode.rawValue) }
             .addOnCanceledListener { AppLog.write("QR scan cancelled") }
             .addOnFailureListener { error ->
                 AppLog.error("QR scan failed", error)
                 CastStatus.set(false, "Couldn't scan (${error.message}). Type the address instead.")
             }
+    }
+
+    /** What a scanned QR code says to do. Today only slot links (mirrorwall://connect) are known. */
+    private fun scanned(text: String?) {
+        shareToLink(text)
     }
 
     /**

@@ -146,7 +146,7 @@ internal static class AndroidAddressDialog
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
         });
-        if (QrImage(ConnectLink.Url(hosts, port, slot.Name)) is { } image)
+        if (QrCodeImage.Make(ConnectLink.Url(hosts, port, slot.Name)) is { } image)
         {
             var picture = new Image { Source = image, Width = 240, Height = 240, Margin = new Thickness(0, 12, 0, 12) };
             RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
@@ -190,8 +190,13 @@ internal static class AndroidAddressDialog
         window.Content = panel;
         window.ShowDialog();
     }
+}
 
-    private static BitmapImage? QrImage(string text)
+/// <summary>Draws QR codes for windows that show one (a slot's Android Address).</summary>
+internal static class QrCodeImage
+{
+    /// <summary>A QR code for <paramref name="text"/>, or null if it couldn't be drawn.</summary>
+    public static BitmapImage? Make(string text)
     {
         try
         {
