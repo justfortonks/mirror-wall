@@ -50,4 +50,21 @@ class CastProtocolTest {
         assertEquals(CastProtocol.WELCOME, answer.type)
         assertEquals(60, JSONObject(String(answer.payload)).optInt("maxFrameRate", 30))
     }
+
+    @Test
+    fun readsTheLinkInASlotsQrCode() {
+        val link = ConnectLink.parse("mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450&name=Mirror%20Wall%202%20%C2%B7%20Studio%20Mac")!!
+        assertEquals(listOf("192.168.4.23", "10.0.0.5"), link.hosts)
+        assertEquals(7450, link.port)
+        assertEquals("Mirror Wall 2 \u00b7 Studio Mac", link.name)
+    }
+
+    @Test
+    fun ignoresQrCodesThatAreNotMirrorWallOnes() {
+        org.junit.Assert.assertNull(ConnectLink.parse("https://example.com/?host=1.2.3.4&port=7350"))
+        org.junit.Assert.assertNull(ConnectLink.parse("mirrorwall://connect?port=7350"))
+        org.junit.Assert.assertNull(ConnectLink.parse("mirrorwall://connect?host=1.2.3.4"))
+        org.junit.Assert.assertNull(ConnectLink.parse("mirrorwall://connect?host=1.2.3.4&port=99999"))
+        org.junit.Assert.assertNull(ConnectLink.parse(null))
+    }
 }

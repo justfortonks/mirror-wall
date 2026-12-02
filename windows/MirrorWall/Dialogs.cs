@@ -2,6 +2,8 @@ using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using QRCoder;
 using MirrorWall.Core;
 
 namespace MirrorWall;
@@ -116,5 +118,97 @@ internal static class RenameDialog
         window.Content = root;
         window.Loaded += (_, _) => { box.Focus(); box.SelectAll(); };
         window.ShowDialog();
+    }
+}
+
+/// <summary>How to reach a slot from Mirror Wall Cast on an Android phone: a QR code to scan, and under it
+/// the address to type into "Or connect by address" if scanning isn't possible. The QR code and the
+/// address only say where the slot is; they add no security.</summary>
+internal static class AndroidAddressDialog
+{
+    public static void Show(Window owner, Slot slot)
+    {
+        int port = slot.Config.CastPort;
+        var hosts = ComputerAddress.IPv4();
+        if (hosts.Count == 0)
+        {
+            MessageBox.Show(owner, "This PC has no network address right now. Connect it to Wi-Fi or Ethernet first.",
+                "Android address", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        var addresses = hosts.Select(h => $"{h}:{port}").ToList();
+
+        var panel = new StackPanel { Margin = new Thickness(20), Width = 320 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = $"Scan with Mirror Wall Cast to share to {slot.Name}",
+            FontWeight = FontWeights.SemiBold,
+            TextWrapping = TextWrapping.Wrap,
+            TextAlignment = TextAlignment.Center,
+        });
+        if (QrImage(ConnectLink.Url(hosts, port, slot.Name)) is { } image)
+        {
+            var picture = new Image { Source = image, Width = 240, Height = 240, Margin = new Thickness(0, 12, 0, 12) };
+            RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
+            panel.Children.Add(picture);
+        }
+        string hint = "Or, if you can't scan it, type this under \u201cOr connect by address\u201d:";
+        if (addresses.Count > 1) hint += " (this PC has more than one address; use the one on the phone's network)";
+        panel.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
+        panel.Children.Add(new TextBox
+        {
+            Text = string.Join(Environment.NewLine, addresses),
+            IsReadOnly = true,
+            BorderThickness = new Thickness(0),
+            Background = Brushes.Transparent,
+            FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+            TextAlignment = TextAlignment.Center,
+            Margin = new Thickness(0, 6, 0, 0),
+        });
+
+        var window = new Window
+        {
+            Title = "Android address",
+            Owner = owner,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            ResizeMode = ResizeMode.NoResize,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            ShowInTaskbar = false,
+        };
+        var copy = new Button { Content = "Copy Address", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 8, 0) };
+        copy.Click += (_, _) =>
+        {
+            try { Clipboard.SetText(addresses[0]); }
+            catch (System.Runtime.InteropServices.ExternalException) { } // another program has the clipboard
+        };
+        var done = new Button { Content = "Done", IsDefault = true, IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
+        done.Click += (_, _) => window.Close();
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
+        buttons.Children.Add(copy);
+        buttons.Children.Add(done);
+        panel.Children.Add(buttons);
+        window.Content = panel;
+        window.ShowDialog();
+    }
+
+    private static BitmapImage? QrImage(string text)
+    {
+        try
+        {
+            using var generator = new QRCodeGenerator();
+            using var data = generator.CreateQrCode(text, QRCodeGenerator.ECCLevel.M);
+            byte[] png = new PngByteQRCode(data).GetGraphic(8);
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = new MemoryStream(png);
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch (Exception)
+        {
+            return null; // the typed address is still there
+        }
     }
 }

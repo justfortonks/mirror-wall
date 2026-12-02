@@ -1,5 +1,7 @@
 import AppKit
 import Combine
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import Foundation
 import MirrorCore
 import SwiftUI
@@ -488,26 +490,73 @@ final class SlotStore: ObservableObject {
         alert.runModal()
     }
 
-    /// Tells the person what to type into Mirror Wall Cast's "connect by address" box to reach
-    /// this slot: this Mac's address and the slot's Android port, with a button to copy it.
+    /// Shows how to reach this slot from Mirror Wall Cast on an Android phone: a QR code to scan,
+    /// and under it the address to type into "Or connect by address" if scanning isn't possible.
+    /// The QR code and the address only say where the slot is; they add no security.
     func showAndroidAddress(for slot: Slot) {
         let port = slot.config.castPort
-        let addresses = ComputerAddress.ipv4().map { "\($0):\(port)" }
+        let hosts = ComputerAddress.ipv4()
         let alert = NSAlert()
-        alert.messageText = "Android address for \(slot.name)"
-        if addresses.isEmpty {
+        guard !hosts.isEmpty else {
+            alert.messageText = "Android address for \(slot.name)"
             alert.informativeText = "This Mac has no network address right now. Connect it to Wi-Fi or Ethernet first."
             alert.addButton(withTitle: "OK")
-        } else {
-            var text = "If \(slot.name) isn't listed in Mirror Wall Cast on the phone, type this under “Or connect by address”:\n\n" + addresses.joined(separator: "\n")
-            if addresses.count > 1 { text += "\n\nThis Mac has more than one address. Use the one on the same network as the phone." }
-            alert.informativeText = text
-            alert.addButton(withTitle: "Copy")
-            alert.addButton(withTitle: "Done")
+            alert.runModal()
+            return
         }
+        let addresses = hosts.map { "\($0):\(port)" }
+        alert.messageText = "Scan with Mirror Wall Cast to share to \(slot.name)"
+
+        let stack = NSStackView()
+        stack.orientation = .vertical
+        stack.alignment = .centerX
+        stack.spacing = 10
+        if let image = Self.qrImage(for: ConnectLink.url(hosts: hosts, port: port, name: slot.name)) {
+            let view = NSImageView(image: image)
+            view.imageScaling = .scaleNone
+            view.frame.size = image.size
+            stack.addArrangedSubview(view)
+        }
+        var text = "Or, if you can't scan it, type this under “Or connect by address”:"
+        if addresses.count > 1 { text += " (this Mac has more than one address; use the one on the phone's network)" }
+        let hint = NSTextField(wrappingLabelWithString: text)
+        hint.alignment = .center
+        let list = NSTextField(wrappingLabelWithString: addresses.joined(separator: "\n"))
+        list.alignment = .center
+        list.isSelectable = true
+        list.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
+        for label in [hint, list] {
+            label.widthAnchor.constraint(equalToConstant: 320).isActive = true
+            stack.addArrangedSubview(label)
+        }
+        stack.setFrameSize(stack.fittingSize)
+        alert.accessoryView = stack
+        alert.addButton(withTitle: "Copy Address")
+        alert.addButton(withTitle: "Done")
         if alert.runModal() == .alertFirstButtonReturn, let first = addresses.first {
             NSPasteboard.general.clearContents()
             NSPasteboard.general.setString(first, forType: .string)
+        }
+    }
+
+    /// A QR code for `text`, with a white border and crisp square modules, about 220 points wide.
+    private static func qrImage(for text: String) -> NSImage? {
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = Data(text.utf8)
+        filter.correctionLevel = "M"
+        guard let output = filter.outputImage else { return nil }
+        let scale = max(1, (220 / output.extent.width).rounded(.down))
+        let scaled = output.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+        guard let code = CIContext().createCGImage(scaled, from: scaled.extent) else { return nil }
+        let border = 4 * scale
+        let size = NSSize(width: scaled.extent.width + 2 * border, height: scaled.extent.height + 2 * border)
+        return NSImage(size: size, flipped: false) { rect in
+            NSColor.white.setFill()
+            rect.fill()
+            NSGraphicsContext.current?.imageInterpolation = .none
+            NSImage(cgImage: code, size: scaled.extent.size)
+                .draw(in: NSRect(x: border, y: border, width: scaled.extent.width, height: scaled.extent.height))
+            return true
         }
     }
 

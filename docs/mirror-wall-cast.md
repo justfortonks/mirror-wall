@@ -56,6 +56,17 @@ the network has kept up for ten seconds.
 Capture times become the 90 kHz RTP timestamps the rest of Mirror Wall uses, so Smoother Motion
 and recording pace Android pictures the same way as iPhone ones.
 
+## QR code
+
+A slot's ⋯ menu › Android Address… (Mac and Windows) shows a QR code for the slot, with the typed
+address under it. The code is a link, `mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450
+&name=Mirror%20Wall%202`: every IPv4 address the computer has (`host`, repeated), the slot's cast port
+(`port`) and its name (`name`), values percent-escaped as UTF-8. Mirror Wall Cast scans it in the app
+(Google's code scanner) or opens it from the camera app, tries each host's port for 1.5 seconds and
+connects to the first that answers, then carries on exactly as if the address had been typed. The link
+only says where the slot is: it carries no key or password and adds no security, and the connection
+is as open as before. Readers ignore parameters they don't know.
+
 ## Compatibility
 
 Every Mirror Wall Cast app has to work with every Mirror Wall (Mac or Windows) that speaks the

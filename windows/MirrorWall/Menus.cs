@@ -139,7 +139,7 @@ internal static class Menus
             // Always offered, so a slot with an image can switch to another one.
             Item("Image…", () => store.ChooseStandbyImage(slot), isChecked: own?.Kind == StandbyKind.Image),
         });
-        yield return Item("Android Address…", () => ShowAndroidAddress(owner, slot));
+        yield return Item("Android Address…", () => AndroidAddressDialog.Show(owner, slot));
         yield return new Separator();
         yield return Item("Rename…", () => RenameDialog.Show(owner, slot, store));
         yield return Submenu("Troubleshooting", new object[]
@@ -150,30 +150,6 @@ internal static class Menus
         });
         yield return new Separator();
         yield return Item("Remove Slot", () => store.Remove(slot));
-    }
-
-    /// <summary>Tells the person what to type into Mirror Wall Cast's "connect by address" box to
-    /// reach this slot: this PC's address and the slot's Android port, with an offer to copy it.</summary>
-    private static void ShowAndroidAddress(Window owner, Slot slot)
-    {
-        int port = slot.Config.CastPort;
-        var addresses = ComputerAddress.IPv4().Select(a => $"{a}:{port}").ToList();
-        const string title = "Android address";
-        if (addresses.Count == 0)
-        {
-            MessageBox.Show(owner, "This PC has no network address right now. Connect it to Wi-Fi or Ethernet first.", title,
-                MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        string text = $"If {slot.Name} isn't listed in Mirror Wall Cast on the phone, type this under \u201cOr connect by address\u201d:\n\n"
-            + string.Join("\n", addresses);
-        if (addresses.Count > 1) text += "\n\nThis PC has more than one address. Use the one on the same network as the phone.";
-        text += $"\n\nCopy {addresses[0]}?";
-        if (MessageBox.Show(owner, text, title, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
-        {
-            try { Clipboard.SetText(addresses[0]); }
-            catch (System.Runtime.InteropServices.ExternalException) { } // another program has the clipboard
-        }
     }
 }
 
