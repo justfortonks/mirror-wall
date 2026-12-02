@@ -91,6 +91,8 @@ final class SlotStore: ObservableObject {
     static let opensToStageKey = "opensToStage"
     /// Settings › Wall › Stage › Phones on the Stage (StagePhones).
     static let stagePhonesKey = "stagePhones"
+    /// Settings › Wall › Android: show a QR code for Android phones on empty slots (on by default).
+    static let androidQRKey = "showAndroidQR"
 
     /// Which phones the Stage shows, chosen in Settings › Wall › Stage.
     enum StagePhones: String, CaseIterable, Identifiable {

@@ -83,6 +83,7 @@ internal sealed class SlotStore : Observable
     public bool LooksUpPhoneModels => settings.LookUpPhoneModels;
     /// <summary>Open to the Stage at launch, with the wall tucked away. Off by default.</summary>
     public bool OpensToStage => settings.OpenToStage;
+    public bool ShowsAndroidQr => settings.ShowAndroidQr;
     /// <summary>Which phones the Stage shows. None at launch by default.</summary>
     public StagePhones StagePhones => settings.StagePhones;
     /// <summary>The Stage's "Live demo" caption bar. Off by default.</summary>
@@ -689,6 +690,14 @@ internal sealed class SlotStore : Observable
         settings.TrayIcon = on;
         settings.Save();
         Changed(nameof(ShowsTrayIcon));
+    }
+
+    public void SetShowsAndroidQr(bool on)
+    {
+        if (on == settings.ShowAndroidQr) return;
+        settings.ShowAndroidQr = on;
+        settings.Save();
+        Changed(nameof(ShowsAndroidQr));
     }
 
     public void SetOpensToStage(bool on)
