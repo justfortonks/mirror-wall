@@ -31,6 +31,11 @@ enum Theme: String, CaseIterable, Identifiable {
     /// Recording dots and buttons, and trouble.
     var red: Color { .red }
 
+    /// A slot's status dot: its state's colour, or orange while its picture is stuck.
+    func statusColor(_ slot: Slot) -> Color {
+        slot.isPictureStuck ? .orange : statusColor(slot.state)
+    }
+
     func statusColor(_ state: Slot.State) -> Color {
         switch state {
         case .live: return .green

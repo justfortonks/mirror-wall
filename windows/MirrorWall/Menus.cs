@@ -42,12 +42,20 @@ internal static class Menus
         return menu;
     }
 
-    /// <summary>Opens the screenshots or recordings folder: for the wall's folder button, the wall's
+    /// <summary>Opens the screenshots, recordings or logs folder: for the wall's folder button, the wall's
     /// and the tiles' right-click menus.</summary>
     public static IEnumerable<object> SavedFilesItems()
     {
         yield return Item("Open Screenshots Folder", () => Native.ShowFolder(SaveFolders.Screenshots));
         yield return Item("Open Recordings Folder", () => Native.ShowFolder(SaveFolders.Recordings));
+        yield return Item("Open Logs Folder", ShowLogsFolder);
+    }
+
+    /// <summary>Opens %LOCALAPPDATA%\Mirror Wall\Logs, with a month of older logs in History.</summary>
+    public static void ShowLogsFolder()
+    {
+        Directory.CreateDirectory(AppPaths.Logs);
+        Native.ShowFolder(AppPaths.Logs);
     }
 
     public static ContextMenu Context(Func<IEnumerable<object>> items)
@@ -133,6 +141,7 @@ internal static class Menus
         yield return Submenu("Troubleshooting", new object[]
         {
             Item("Show Log", () => LogWindow.Show(owner, slot)),
+            Item("Open Logs Folder", ShowLogsFolder),
             Item("Restart Receiver", () => store.Restart(slot)),
         });
         yield return new Separator();

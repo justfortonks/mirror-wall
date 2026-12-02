@@ -174,6 +174,7 @@ internal sealed class MainWindow : Window
         menu.Items.Add(Menus.Dynamic("_Help", () => new object[]
         {
             Menus.Item("Check for Update…", () => Updater.Check(this)),
+            Menus.Item("Open Logs Folder", Menus.ShowLogsFolder),
             new Separator(),
             Menus.Item("About Mirror Wall", () => AboutWindow.Show(this)),
         }));

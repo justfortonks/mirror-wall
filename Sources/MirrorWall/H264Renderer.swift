@@ -22,6 +22,50 @@ final class H264Renderer {
     private var session: VTDecompressionSession?
     private var waitingForKeyframe = true
 
+    // Recovering a decoder that rejects every frame. UDP thread only:
+    /// Frames handed to the decoder since the last keyframe or quiet spell, while that's few enough.
+    private var recent: [RecentFrame] = []
+    private var recentBytes = 0
+    /// False once `recent` overflowed: it no longer goes back to a restart point.
+    private var recentComplete = true
+    private var lastFrameArrival: Double?
+    /// How many more frames to describe in the log after a quiet spell.
+    private var framesToDescribe = 0
+    /// True from the decoder rejecting frame after frame until pictures decode again.
+    private var pictureStuck = false
+    /// Whether this stuck spell has already tried playing `recent` to a new decoder.
+    private var replayTried = false
+    // Guarded by `lock` (decoder results arrive on VideoToolbox's threads):
+    /// Bumped with each new decoder, so late results from an old one are ignored.
+    private var decoderEpoch = 0
+    private var failureStreak = 0
+    private var successStreak = 0
+    private var lastFailure: OSStatus = noErr
+    private var recoveryRequested = false
+
+    private struct RecentFrame {
+        let frame: H264Frame
+        let videoNALs: [[UInt8]]
+        let arrival: Double
+    }
+
+    /// Rejected frames in a row before the decoder is started again (a fraction of a second).
+    static let failureLimit = 8
+    /// Decoded frames in a row that end a stuck spell.
+    static let successesToRecover = 5
+    /// A pause in the video this long, seconds, marks where a phone resumed its stream.
+    static let restartGap = 2.0
+    static let recentFrameLimit = 300
+    static let recentByteLimit = 12_000_000
+    /// Frames described in the log after each quiet spell, to show what a phone sends on resuming.
+    static let framesDescribedAfterGap = 5
+
+    /// A line for the slot's log. Called on the UDP thread.
+    var onLog: ((String) -> Void)?
+    /// Called on the UDP thread with true when frames keep arriving but none can be decoded (the
+    /// picture is stuck on the last one), and false once they decode again.
+    var onPictureStuck: ((Bool) -> Void)?
+
     private let lock = NSLock()
     // Guarded by `lock`.
     private var layers: [AVSampleBufferDisplayLayer] = []
@@ -141,45 +185,162 @@ final class H264Renderer {
             if let description = makeFormatDescription() {
                 formatDescription = description
                 invalidateSession()
+                clearRecent()
             }
         }
 
         guard let formatDescription, !videoNALs.isEmpty else { return false }
+
+        // Frames after a quiet spell (a phone resuming its stream) or from a keyframe on are kept
+        // for a while, so a decoder that loses its way can start again from there.
+        let gap = lastFrameArrival.map { arrival - $0 } ?? 0
+        lastFrameArrival = arrival
+        if gap >= Self.restartGap || frame.isKeyframe { clearRecent() }
+        if gap >= Self.restartGap {
+            // Each resume is a new chance to play the decoder a restart, even mid stuck spell.
+            replayTried = false
+            framesToDescribe = Self.framesDescribedAfterGap
+        }
+        if framesToDescribe > 0 {
+            framesToDescribe -= 1
+            onLog?("Mirror Wall app: frame \(Self.framesDescribedAfterGap - framesToDescribe) after the gap: "
+                   + describe(frame) + (waitingForKeyframe ? ", decoder waiting for a keyframe" : ""))
+        }
+
+        checkPictureBack()
+        if lock.withLock({ recoveryRequested }) {
+            recoverDecoder(format: formatDescription)
+        }
+
         if waitingForKeyframe {
             guard frame.isKeyframe else { return false }
             waitingForKeyframe = false
         }
-        guard let session = session ?? makeSession(format: formatDescription),
-              let sample = Self.makeSampleBuffer(avcc: avccData(for: videoNALs), format: formatDescription) else {
+        remember(frame, videoNALs: videoNALs, arrival: arrival)
+        return decode(frame, videoNALs: videoNALs, arrival: arrival, format: formatDescription)
+    }
+
+    /// Hands one frame to the decoder. Returns true if the decoder took it.
+    private func decode(_ frame: H264Frame, videoNALs: [[UInt8]], arrival: Double, format: CMVideoFormatDescription) -> Bool {
+        guard let session = session ?? makeSession(format: format),
+              let sample = Self.makeSampleBuffer(avcc: avccData(for: videoNALs), format: format) else {
             return false
         }
-
+        let epoch = lock.withLock { decoderEpoch }
         let status = VTDecompressionSessionDecodeFrame(
             session, sampleBuffer: sample, flags: [._1xRealTimePlayback], infoFlagsOut: nil
         ) { [weak self] status, _, imageBuffer, _, _ in
             guard let self else { return }
             guard status == noErr, let imageBuffer else {
-                self.lock.withLock {
-                    self.counts.decodeErrors += 1
-                    self.counts.lastDecodeError = status
-                }
+                self.decodeFailed(status, epoch: epoch)
                 return
             }
-            self.lock.withLock { self.counts.decoded += 1 }
+            self.lock.withLock {
+                self.counts.decoded += 1
+                if epoch == self.decoderEpoch {
+                    self.failureStreak = 0
+                    self.successStreak += 1
+                }
+            }
             self.present(imageBuffer, rtpTimestamp: frame.timestamp, arrival: arrival)
             self.onPicture?(imageBuffer, frame.timestamp)
         }
         if status != noErr {
-            lock.withLock {
-                counts.decodeErrors += 1
-                counts.lastDecodeError = status
-            }
+            decodeFailed(status, epoch: epoch)
         }
         if status == kVTInvalidSessionErr {
             // The Mac slept or the GPU changed: start over at the next keyframe.
             invalidateSession()
         }
         return status == noErr
+    }
+
+    /// Any thread: counts a frame the decoder rejected. After several in a row, asks for the
+    /// decoder to be started again with the next frame.
+    private func decodeFailed(_ status: OSStatus, epoch: Int) {
+        lock.withLock {
+            counts.decodeErrors += 1
+            counts.lastDecodeError = status
+            // A frame sent to a decoder that has since been replaced says nothing about the new one.
+            guard epoch == decoderEpoch else { return }
+            successStreak = 0
+            failureStreak += 1
+            lastFailure = status
+            if failureStreak >= Self.failureLimit { recoveryRequested = true }
+        }
+    }
+
+    /// UDP thread: the decoder has rejected frame after frame (seen with an iPhone resuming its
+    /// stream, until the phone reconnected). Says so, then starts a new decoder: first by playing
+    /// it the frames since the stream last restarted, and if that fails too, from the next keyframe.
+    private func recoverDecoder(format: CMVideoFormatDescription) {
+        let (streak, status) = lock.withLock { () -> (Int, OSStatus) in
+            let taken = (failureStreak, lastFailure)
+            recoveryRequested = false
+            failureStreak = 0
+            successStreak = 0
+            return taken
+        }
+        if !pictureStuck {
+            pictureStuck = true
+            replayTried = false
+            onPictureStuck?(true)
+        }
+        invalidateSession()
+        if !replayTried, recentComplete, !recent.isEmpty {
+            replayTried = true
+            waitingForKeyframe = false
+            onLog?("Mirror Wall app: the decoder rejected \(streak) frames in a row (error \(status)); "
+                   + "starting a new decoder and playing it the last \(recent.count) frames again")
+            for item in recent {
+                _ = decode(item.frame, videoNALs: item.videoNALs, arrival: item.arrival, format: format)
+            }
+        } else {
+            onLog?("Mirror Wall app: the decoder rejected \(streak) frames in a row (error \(status)); "
+                   + "starting a new decoder at the phone's next keyframe")
+        }
+    }
+
+    /// UDP thread: ends a stuck spell once pictures decode again.
+    private func checkPictureBack() {
+        guard pictureStuck, lock.withLock({ successStreak }) >= Self.successesToRecover else { return }
+        pictureStuck = false
+        onLog?("Mirror Wall app: pictures are decoding again")
+        onPictureStuck?(false)
+    }
+
+    /// UDP thread: keeps a frame handed to the decoder, for starting again from.
+    private func remember(_ frame: H264Frame, videoNALs: [[UInt8]], arrival: Double) {
+        guard recentComplete else { return }
+        let bytes = videoNALs.reduce(0) { $0 + $1.count }
+        guard recent.count < Self.recentFrameLimit, recentBytes + bytes <= Self.recentByteLimit else {
+            // Too long since a restart point to play it all again.
+            recent = []
+            recentBytes = 0
+            recentComplete = false
+            return
+        }
+        recent.append(RecentFrame(frame: frame, videoNALs: videoNALs, arrival: arrival))
+        recentBytes += bytes
+    }
+
+    private func clearRecent() {
+        recent = []
+        recentBytes = 0
+        recentComplete = true
+    }
+
+    /// "NAL types 32,33,34,19, 98.2 KB, keyframe", for the log.
+    private func describe(_ frame: H264Frame) -> String {
+        let types = frame.nalUnits.map { nal -> String in
+            switch frame.codec {
+            case .hevc: return HEVCNALType.of(nal).map { String($0) } ?? "?"
+            case .h264: return nal.first.map { String($0 & 0x1F) } ?? "?"
+            }
+        }
+        let bytes = frame.nalUnits.reduce(0) { $0 + $1.count }
+        return "NAL types \(types.joined(separator: ",")), " + String(format: "%.1f KB", Double(bytes) / 1000)
+            + (frame.isKeyframe ? ", keyframe" : "")
     }
 
     /// What happened to frames since the last call: decoded, failed to decode, put on screen.
@@ -208,6 +369,11 @@ final class H264Renderer {
         sps = nil
         pps = nil
         formatDescription = nil
+        clearRecent()
+        lastFrameArrival = nil
+        framesToDescribe = 0
+        pictureStuck = false
+        replayTried = false
         lock.lock()
         let current = layers
         lastPicture = nil
@@ -241,6 +407,12 @@ final class H264Renderer {
         if let session { VTDecompressionSessionInvalidate(session) }
         session = nil
         waitingForKeyframe = true
+        lock.withLock {
+            decoderEpoch += 1
+            failureStreak = 0
+            successStreak = 0
+            recoveryRequested = false
+        }
     }
 
     /// Shows a decoded picture now or, with Smoother Motion, when it's due.
