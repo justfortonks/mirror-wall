@@ -86,7 +86,7 @@ internal sealed class SettingsWindow : Window
         var lookUp = new CheckBox { Content = "Look up the names of newer iPhone models online", IsChecked = store.LooksUpPhoneModels };
         lookUp.Click += (_, _) => store.SetLooksUpPhoneModels(lookUp.IsChecked == true);
         content.Children.Add(lookUp);
-        Note("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off: a newer phone shows its model code until Mirror Wall is updated.");
+        Note("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off, the default: a newer phone shows its model code until Mirror Wall is updated. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.");
 
         Header("Updates");
         var channel = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };

@@ -15,7 +15,7 @@ struct SettingsView: View {
     @AppStorage(Updater.channelKey) private var updateChannel = UpdateChannel.stable.rawValue
     @AppStorage(SlotStore.opensToStageKey) private var opensToStage = false
     @AppStorage(SlotStore.stagePhonesKey) private var stagePhones = SlotStore.StagePhones.none.rawValue
-    @AppStorage(PhoneModelDirectory.enabledKey) private var looksUpPhoneModels = true
+    @AppStorage(PhoneModelDirectory.enabledKey) private var looksUpPhoneModels = false
     /// Counts the names PhoneModelDirectory has looked up, so the phone list below redraws with them.
     @State private var phoneNamesRevision = 0
 
@@ -55,10 +55,14 @@ struct SettingsView: View {
 
                 Section {
                     Toggle("Look up the names of newer iPhone models online", isOn: $looksUpPhoneModels)
+                        // Choosing here answers the one-time question too.
+                        .onChange(of: looksUpPhoneModels) { _, _ in
+                            UserDefaults.standard.set(true, forKey: PhoneModelDirectory.askedKey)
+                        }
                 } header: {
                     Text("Phone names")
                 } footer: {
-                    Text("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off: a newer phone shows its model code until Mirror Wall is updated.")
+                    Text("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off, the default: a newer phone shows its model code until Mirror Wall is updated. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

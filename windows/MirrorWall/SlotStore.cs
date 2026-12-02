@@ -79,7 +79,7 @@ internal sealed class SlotStore : Observable
     /// <summary>Shows Mirror Wall's icon in the notification area, and keeps the app running (and
     /// mirroring) when the wall's window is closed. On by default.</summary>
     public bool ShowsTrayIcon => settings.TrayIcon;
-    /// <summary>Looks up the names of iPhone models newer than this copy of Mirror Wall online. On by default.</summary>
+    /// <summary>Looks up the names of iPhone models newer than this copy of Mirror Wall online. Off until the person says yes.</summary>
     public bool LooksUpPhoneModels => settings.LookUpPhoneModels;
     /// <summary>Open to the Stage at launch, with the wall tucked away. Off by default.</summary>
     public bool OpensToStage => settings.OpenToStage;
@@ -673,10 +673,12 @@ internal sealed class SlotStore : Observable
         Native.KeepAwake(settings.KeepAwake && AnySlotInUse);
     }
 
+    /// <summary>Turns phone-name lookups on or off. Choosing also answers the one-time question about them.</summary>
     public void SetLooksUpPhoneModels(bool on)
     {
-        if (on == settings.LookUpPhoneModels) return;
+        if (on == settings.LookUpPhoneModels && settings.AskedAboutPhoneModelLookup) return;
         settings.LookUpPhoneModels = on;
+        settings.AskedAboutPhoneModelLookup = true;
         settings.Save();
         Changed(nameof(LooksUpPhoneModels));
     }

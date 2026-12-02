@@ -12,8 +12,11 @@ if it hasn't been released yet.
 - A phone newer than the copy of Mirror Wall you're running no longer needs an update to get its
   name: the first time it connects, Mirror Wall asks AppleDB (api.appledb.dev) for the name,
   sending only the model code, and remembers it. The same goes for iPads. If the lookup fails
-  it tries again the next time the phone connects. Settings › General › Phone names switches
-  it off (a newer phone then shows its model code, as before).
+  it tries again the next time the phone connects.
+- This lookup is off until you turn it on: the first time this version opens, after an update or
+  a fresh install, Mirror Wall asks whether to turn it on, with a short note on what it does.
+  Settings › General › Phone names changes the answer any time (a newer phone shows its model
+  code while it's off, as before).
 
 ## December 1, 2026: Check for Update checks the download
 

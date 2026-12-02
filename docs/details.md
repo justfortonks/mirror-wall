@@ -109,7 +109,9 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   is needed. Only the model code leaves the computer, and only for codes that look like Apple's
   (`iPhone18,5`, `iPad14,3`). A model AppleDB doesn't know yet is asked again after a day; a failed
   lookup (offline) is asked again at the next connection, and a phone without a name just shows its
-  code. Settings › General › Phone names switches it off. The lookup gives only a name: a newer
+  code. It's off until turned on: the first time a copy with this feature opens (a fresh install
+  or an update), a one-time question asks, with a short note on what it does, and Settings › General ›
+  Phone names changes the answer later. The lookup gives only a name: a newer
   phone is drawn with the Dynamic Island frame and a full-size window until it's added to the
   table, which only matters for phones that look different from their predecessors.
 - **Recording:** a tile's ⋯ menu has Start Recording (File › Record All Slots, ⇧⌘R, does every

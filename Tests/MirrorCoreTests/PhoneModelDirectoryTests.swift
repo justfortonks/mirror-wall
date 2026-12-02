@@ -190,6 +190,27 @@ final class PhoneModelDirectoryTests: XCTestCase {
         XCTAssertEqual(network.urls.count, 1)
     }
 
+    // MARK: - The one-time question
+
+    func testLookupsStartOffAndTheQuestionIsAskedOnce() throws {
+        let suite = "mirror-wall-tests-\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // A fresh install or an update from a copy without lookups: not asked yet, and off.
+        XCTAssertTrue(PhoneModelDirectory.needsToAsk(defaults))
+        XCTAssertFalse(defaults.bool(forKey: PhoneModelDirectory.enabledKey))
+
+        PhoneModelDirectory.record(answer: true, in: defaults)
+        XCTAssertFalse(PhoneModelDirectory.needsToAsk(defaults))
+        XCTAssertTrue(defaults.bool(forKey: PhoneModelDirectory.enabledKey))
+
+        // "Leave Off" is remembered as an answer too, so the question doesn't come back.
+        PhoneModelDirectory.record(answer: false, in: defaults)
+        XCTAssertFalse(PhoneModelDirectory.needsToAsk(defaults))
+        XCTAssertFalse(defaults.bool(forKey: PhoneModelDirectory.enabledKey))
+    }
+
     func testIgnoresEditedOrBrokenSavedEntries() throws {
         let file = temporaryFile()
         try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)

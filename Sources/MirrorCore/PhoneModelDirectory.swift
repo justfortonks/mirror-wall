@@ -32,8 +32,24 @@ public final class PhoneModelDirectory: @unchecked Sendable {
     /// Fetches a page: its body and its HTTP status. Tests give it something that doesn't use the network.
     public typealias Fetch = @Sendable (URL) async throws -> (data: Data, status: Int)
 
-    /// The UserDefaults switch for Settings › General › Phone names. On unless changed.
+    /// The UserDefaults switch for Settings › General › Phone names. Off until the person says yes,
+    /// in the one-time question (`needsToAsk`) or in Settings.
     public static let enabledKey = "lookUpPhoneModels"
+
+    /// The UserDefaults flag set once the person has been asked whether to turn lookups on.
+    public static let askedKey = "askedAboutPhoneModelLookup"
+
+    /// True until the person has answered the one-time question, which comes the first time a copy
+    /// with phone-name lookups opens: a fresh install, or an update from a copy without them.
+    public static func needsToAsk(_ defaults: UserDefaults = .standard) -> Bool {
+        !defaults.bool(forKey: askedKey)
+    }
+
+    /// Remembers the answer to the one-time question and acts on it. Settings can change it later.
+    public static func record(answer: Bool, in defaults: UserDefaults = .standard) {
+        defaults.set(answer, forKey: enabledKey)
+        defaults.set(true, forKey: askedKey)
+    }
 
     /// How long a model AppleDB didn't know is left alone before asking again.
     public static let retryAfterMiss: TimeInterval = 24 * 60 * 60
@@ -41,7 +57,7 @@ public final class PhoneModelDirectory: @unchecked Sendable {
     /// The directory the app uses, saving to ~/Library/Application Support/Mirror Wall/phone-models.json.
     public static let shared = PhoneModelDirectory(
         file: defaultFile,
-        isEnabled: { UserDefaults.standard.object(forKey: PhoneModelDirectory.enabledKey) as? Bool ?? true }
+        isEnabled: { UserDefaults.standard.bool(forKey: PhoneModelDirectory.enabledKey) }
     )
 
     private static var defaultFile: URL? {

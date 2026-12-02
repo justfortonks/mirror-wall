@@ -211,6 +211,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SlotStore.stopLeftoverReceivers()
         store.startAll()
         store.restoreOwnWindows()
+        // The one-time question about looking up newer iPhones' names, once the windows are up.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+            PhoneNamesPrompt.askIfNeeded()
+        }
         // Settings › Wall › Stage › "Open to the Stage": SwiftUI opens the wall on its own at
         // launch, so tuck it away once it's up; it's still in Window › Show Wall.
         if Self.opensToStage {
