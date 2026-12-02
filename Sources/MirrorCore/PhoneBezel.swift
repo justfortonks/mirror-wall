@@ -6,7 +6,7 @@ import Foundation
 public enum BezelStyle: String, CaseIterable {
     /// Deep top and bottom edges with a round home button: iPhone 8 and the SEs.
     case homeButton
-    /// Even edges with a notch: iPhone X to 14, and 16e.
+    /// Even edges with a notch: iPhone X to 14, and 16e and 17e.
     case notch
     /// Even edges with a Dynamic Island: iPhone 14 Pro and later, and iPhones newer than this list.
     case dynamicIsland
@@ -34,7 +34,7 @@ public enum BezelStyle: String, CaseIterable {
         switch (numbers[0], numbers[1]) {
         case (10, 3), (10, 6): self = .notch                   // iPhone X
         case (12, 8), (14, 6): self = .homeButton              // iPhone SE (2nd and 3rd generation)
-        case (14, 7), (14, 8), (17, 5): self = .notch          // iPhone 14, 14 Plus, 16e
+        case (14, 7), (14, 8), (17, 5), (18, 5): self = .notch // iPhone 14, 14 Plus, 16e, 17e
         case (...10, _): self = .homeButton                    // iPhone 8 and earlier
         case (...14, _): self = .notch                         // iPhone XS to 13
         default: self = .dynamicIsland

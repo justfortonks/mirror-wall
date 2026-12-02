@@ -50,7 +50,7 @@ internal sealed class SettingsWindow : Window
             or nameof(SlotStore.AllowedDeviceIds) or nameof(SlotStore.DefaultStandby) or nameof(SlotStore.FlashOnDisconnect)
             or nameof(SlotStore.ObsFeedForAllSlots) or nameof(SlotStore.ReopensOwnWindows)
             or nameof(SlotStore.BezelsForAllSlots) or nameof(SlotStore.KeepsAwake) or nameof(SlotStore.ShowsTrayIcon)
-            or nameof(SlotStore.OpensToStage) or nameof(SlotStore.StagePhones))
+            or nameof(SlotStore.OpensToStage) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels))
         {
             Build();
         }
@@ -81,6 +81,12 @@ internal sealed class SettingsWindow : Window
         flash.Click += (_, _) => store.FlashOnDisconnect = flash.IsChecked == true;
         content.Children.Add(flash);
         Note("It keeps flashing until you click Mirror Wall. Windows doesn't flash it while Mirror Wall is the app in front.");
+
+        Header("Phone names");
+        var lookUp = new CheckBox { Content = "Look up the names of newer iPhone models online", IsChecked = store.LooksUpPhoneModels };
+        lookUp.Click += (_, _) => store.SetLooksUpPhoneModels(lookUp.IsChecked == true);
+        content.Children.Add(lookUp);
+        Note("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off, the default: a newer phone shows its model code until Mirror Wall is updated. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.");
 
         Header("Updates");
         var channel = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };

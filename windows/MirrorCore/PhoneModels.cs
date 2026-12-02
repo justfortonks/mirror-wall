@@ -1,10 +1,16 @@
 namespace MirrorWall.Core;
 
 /// <summary>Friendly names for the model codes iPhones give AirPlay receivers, e.g. "iPhone18,2" →
-/// "iPhone 17 Pro Max". Codes not listed here (newer phones) are shown as they are.</summary>
+/// "iPhone 17 Pro Max". The table below comes first; a code that isn't in it (a phone newer than
+/// this copy of Mirror Wall) gets the name <see cref="PhoneModelDirectory"/> looked up online, if it
+/// has one, and otherwise is shown as it is.</summary>
 public static class PhoneModels
 {
-    public static string Name(string code) => Models.TryGetValue(code, out var model) ? model.Name : code;
+    public static string Name(string code) =>
+        Models.TryGetValue(code, out var model) ? model.Name : PhoneModelDirectory.Shared.NameFor(code) ?? code;
+
+    /// <summary>Whether <see cref="Name"/> has a real name for this code, without looking anything up.</summary>
+    public static bool IsKnown(string code) => Models.ContainsKey(code) || PhoneModelDirectory.Shared.NameFor(code) != null;
 
     /// <summary>The phone's screen diagonal in inches, if the model is known.</summary>
     public static double? ScreenDiagonal(string code) =>
@@ -50,5 +56,6 @@ public static class PhoneModels
         ["iPhone17,5"] = ("iPhone 16e", 6.1),
         ["iPhone18,3"] = ("iPhone 17", 6.3), ["iPhone18,4"] = ("iPhone Air", 6.5),
         ["iPhone18,1"] = ("iPhone 17 Pro", 6.3), ["iPhone18,2"] = ("iPhone 17 Pro Max", 6.9),
+        ["iPhone18,5"] = ("iPhone 17e", 6.1),
     };
 }

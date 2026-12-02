@@ -650,6 +650,30 @@ final class Slot: ObservableObject, Identifiable {
         }
     }
 
+    /// A phone newer than this copy of Mirror Wall's name table connects with a model code that has
+    /// no name yet ("iPhone18,9"). Asks PhoneModelDirectory for it, which asks AppleDB once and
+    /// remembers, then shows the name where the code was.
+    private func lookUpModelName(_ model: String) {
+        guard !model.isEmpty, !phoneModelIsKnown(model) else { return }
+        Task { [weak self] in
+            let result = await PhoneModelDirectory.shared.lookUp(model)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                switch result {
+                case .found(let name):
+                    self.append("Looked up \(model) online: \(name)")
+                    if self.config.lastPhoneModel == model { self.stats.phoneModel = name }
+                case .notFound:
+                    self.append("The online list has no name for \(model) yet")
+                case .failed(let reason):
+                    self.append("Couldn't look up the name of \(model) online: \(reason)")
+                case .skipped:
+                    break
+                }
+            }
+        }
+    }
+
     private func apply(_ event: UxPlayEvent) {
         switch event {
         case .remoteAddress(let interface):
@@ -666,6 +690,7 @@ final class Slot: ObservableObject, Identifiable {
             connectedSince = Date()
             recorderLock.withLock { recorder?.baseName = name }
             stats.phoneModel = model.isEmpty ? nil : phoneModelName(model)
+            lookUpModelName(model)
             stats.connections += 1
             if !deviceID.isEmpty {
                 onPhoneSeen?(KnownPhone(deviceID: deviceID, name: name, model: model, lastSeen: Date()))

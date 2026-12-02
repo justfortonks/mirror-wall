@@ -5,6 +5,19 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 1, 2026: iPhone 17e, and newer iPhones name themselves
+
+- An iPhone 17e now shows as "iPhone 17e" (in Stats for Nerds and the Phones list in Settings)
+  instead of its model code, and gets a notched phone frame and a true-to-life window size.
+- A phone newer than the copy of Mirror Wall you're running no longer needs an update to get its
+  name: the first time it connects, Mirror Wall asks AppleDB (api.appledb.dev) for the name,
+  sending only the model code, and remembers it. The same goes for iPads. If the lookup fails
+  it tries again the next time the phone connects.
+- This lookup is off until you turn it on: the first time this version opens, after an update or
+  a fresh install, Mirror Wall asks whether to turn it on, with a short note on what it does.
+  Settings › General › Phone names changes the answer any time (a newer phone shows its model
+  code while it's off, as before).
+
 ## December 1, 2026: Check for Update checks the download
 
 - Check for Update now makes sure the download is exactly the file that was published: it

@@ -41,6 +41,28 @@ public partial class App : Application
         Store.RestoreOwnWindows();
         if (Store.OpensToStage) Store.ShowStage();
         else window.Activate();
+        // After the windows are up, so the question has something behind it.
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => AskAboutPhoneNames());
+    }
+
+    /// <summary>The one-time question, the first time a copy with phone-name lookups opens (a fresh
+    /// install, or an update from a copy without them): whether to look up the names of iPhones newer
+    /// than this copy knows. Lookups stay off until the answer is yes; Settings › General › Phone names
+    /// changes it later.</summary>
+    private void AskAboutPhoneNames()
+    {
+        if (Store == null || Settings.Current.AskedAboutPhoneModelLookup) return;
+        const string text =
+            "Mirror Wall shows each phone's model name, such as \"iPhone 17e\". It knows the iPhones that were out when this version was made.\n\n" +
+            "Turned on, when a newer iPhone or iPad connects, Mirror Wall asks a public device list (AppleDB, api.appledb.dev) for its name, " +
+            "sending only the model code (such as iPhone18,5), and remembers the answer.\n\n" +
+            "Left off, a newer phone shows its model code instead. You can change this any time in Settings › General › Phone names.\n\n" +
+            "Turn it on? Yes turns it on, No leaves it off.";
+        const string title = "Look up the names of newer iPhones online?";
+        var answer = MainWindow is { IsVisible: true } owner
+            ? MessageBox.Show(owner, text, title, MessageBoxButton.YesNo, MessageBoxImage.Question)
+            : MessageBox.Show(text, title, MessageBoxButton.YesNo, MessageBoxImage.Question);
+        Store.SetLooksUpPhoneModels(answer == MessageBoxResult.Yes);
     }
 
     /// <summary>
