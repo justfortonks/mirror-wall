@@ -5,6 +5,15 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 2, 2026: Mirror Wall shows the address Android phones type in
+
+- A slot's ⋯ menu now has Android Address…, which shows what to type under "Or connect by
+  address" in Mirror Wall Cast (this computer's address and the slot's port, for example
+  192.168.4.23:7450) and offers to copy it. Handy when the phone can't find a slot by itself,
+  such as on guest Wi-Fi. (Mac and Windows)
+- Mirror Wall Cast's address box no longer shows an example address that looked real; it says
+  where to find the address instead.
+
 ## December 2, 2026: Android app notices a lost computer and copes with weak Wi-Fi
 
 - Mirror Wall Cast (Android) now notices within about ten seconds when the computer has gone

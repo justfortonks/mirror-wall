@@ -312,9 +312,13 @@ class MainActivity : Activity() {
         column.addView(slotList)
 
         column.addView(heading("Or connect by address"))
+        column.addView(TextView(this).apply {
+            text = "Only if no slot is listed above. On the Mac or PC, open a slot's ⋯ menu and choose Android Address, then type what it shows here."
+            textSize = 12f
+        })
         val addressRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         addressField = EditText(this).apply {
-            hint = "192.168.1.20"
+            hint = "Address from Mirror Wall (address:port)"
             setText(Phone.lastAddress(this@MainActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO

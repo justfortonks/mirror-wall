@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.NetworkInformation;
+using System.Net.Sockets;
 using System.Windows;
 using System.Windows.Controls;
 using MirrorWall.Core;
@@ -136,6 +139,7 @@ internal static class Menus
             // Always offered, so a slot with an image can switch to another one.
             Item("Image…", () => store.ChooseStandbyImage(slot), isChecked: own?.Kind == StandbyKind.Image),
         });
+        yield return Item("Android Address…", () => ShowAndroidAddress(owner, slot));
         yield return new Separator();
         yield return Item("Rename…", () => RenameDialog.Show(owner, slot, store));
         yield return Submenu("Troubleshooting", new object[]
@@ -146,5 +150,56 @@ internal static class Menus
         });
         yield return new Separator();
         yield return Item("Remove Slot", () => store.Remove(slot));
+    }
+
+    /// <summary>Tells the person what to type into Mirror Wall Cast's "connect by address" box to
+    /// reach this slot: this PC's address and the slot's Android port, with an offer to copy it.</summary>
+    private static void ShowAndroidAddress(Window owner, Slot slot)
+    {
+        int port = slot.Config.CastPort;
+        var addresses = ComputerAddress.IPv4().Select(a => $"{a}:{port}").ToList();
+        const string title = "Android address";
+        if (addresses.Count == 0)
+        {
+            MessageBox.Show(owner, "This PC has no network address right now. Connect it to Wi-Fi or Ethernet first.", title,
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+        string text = $"If {slot.Name} isn't listed in Mirror Wall Cast on the phone, type this under \u201cOr connect by address\u201d:\n\n"
+            + string.Join("\n", addresses);
+        if (addresses.Count > 1) text += "\n\nThis PC has more than one address. Use the one on the same network as the phone.";
+        text += $"\n\nCopy {addresses[0]}?";
+        if (MessageBox.Show(owner, text, title, MessageBoxButton.YesNo, MessageBoxImage.Information) == MessageBoxResult.Yes)
+        {
+            try { Clipboard.SetText(addresses[0]); }
+            catch (System.Runtime.InteropServices.ExternalException) { } // another program has the clipboard
+        }
+    }
+}
+
+/// <summary>The IPv4 addresses this PC has on its networks.</summary>
+internal static class ComputerAddress
+{
+    /// <summary>Addresses of networks that lead somewhere (those with a gateway) first, then others such
+    /// as a Mobile Hotspot's. Skips loopback, link-local (169.254.x.x) and tunnels.</summary>
+    public static List<string> IPv4()
+    {
+        var found = new List<(int Rank, string Address)>();
+        foreach (var network in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (network.OperationalStatus != OperationalStatus.Up) continue;
+            if (network.NetworkInterfaceType is NetworkInterfaceType.Loopback or NetworkInterfaceType.Tunnel) continue;
+            var properties = network.GetIPProperties();
+            bool leadsOut = properties.GatewayAddresses.Any(g =>
+                g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any));
+            foreach (var unicast in properties.UnicastAddresses)
+            {
+                if (unicast.Address.AddressFamily != AddressFamily.InterNetwork) continue;
+                string text = unicast.Address.ToString();
+                if (text.StartsWith("169.254.")) continue;
+                found.Add((leadsOut ? 0 : 1, text));
+            }
+        }
+        return found.OrderBy(f => f.Rank).Select(f => f.Address).Distinct().ToList();
     }
 }

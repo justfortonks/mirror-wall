@@ -488,6 +488,29 @@ final class SlotStore: ObservableObject {
         alert.runModal()
     }
 
+    /// Tells the person what to type into Mirror Wall Cast's "connect by address" box to reach
+    /// this slot: this Mac's address and the slot's Android port, with a button to copy it.
+    func showAndroidAddress(for slot: Slot) {
+        let port = slot.config.castPort
+        let addresses = ComputerAddress.ipv4().map { "\($0):\(port)" }
+        let alert = NSAlert()
+        alert.messageText = "Android address for \(slot.name)"
+        if addresses.isEmpty {
+            alert.informativeText = "This Mac has no network address right now. Connect it to Wi-Fi or Ethernet first."
+            alert.addButton(withTitle: "OK")
+        } else {
+            var text = "If \(slot.name) isn't listed in Mirror Wall Cast on the phone, type this under “Or connect by address”:\n\n" + addresses.joined(separator: "\n")
+            if addresses.count > 1 { text += "\n\nThis Mac has more than one address. Use the one on the same network as the phone." }
+            alert.informativeText = text
+            alert.addButton(withTitle: "Copy")
+            alert.addButton(withTitle: "Done")
+        }
+        if alert.runModal() == .alertFirstButtonReturn, let first = addresses.first {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(first, forType: .string)
+        }
+    }
+
     /// Sets the PIN iPhones type the first time they use a slot's Direct Connection (1...9999).
     /// Slots using Direct Connection restart to apply it.
     func setDirectLinkPIN(_ pin: Int) {

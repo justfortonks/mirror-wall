@@ -41,7 +41,7 @@ Requires Android 10 or later.
 2. Open the app and choose an available slot.
 3. Approve Android’s screen-sharing prompt.
 
-If no slots appear, enter the computer’s address manually. Slot 1 uses port `7350`, slot 2 uses `7450`, and each following slot adds `100`.
+If no slots appear, enter the computer’s address manually: in Mirror Wall, open the slot’s **⋯** menu and choose **Android Address…** to see exactly what to type. Slot 1 uses port `7350`, slot 2 uses `7450`, and each following slot adds `100`.
 
 Android builds use a public test signing key unless a separate signing key is configured, so each new version installs over the last one. Test builds between releases are under the **MirrorWallCast** artifact of an [Android workflow run](https://github.com/justfortonks/mirror-wall/actions/workflows/android.yml) (needs a GitHub sign-in; artifacts expire after 90 days).
 
