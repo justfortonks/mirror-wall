@@ -1,4 +1,5 @@
 import AppKit
+import CryptoKit
 import MirrorCore
 
 /// Mirror Wall › Check for Update…: compares this copy with the newest release on GitHub (or, on
@@ -7,7 +8,9 @@ import MirrorCore
 ///
 /// Nothing needs signing for this: macOS only asks "Open Anyway" about apps that arrive marked
 /// as downloaded from the internet, and that mark comes from browsers, not from a download the
-/// app makes itself. The copy is ad-hoc signed like every build, and checked before it's used.
+/// app makes itself. The copy is ad-hoc signed like every build, and checked before it's used:
+/// the download must match the SHA-256 GitHub recorded for it, and the app inside must be an
+/// intact Mirror Wall.
 @MainActor
 enum Updater {
     private static var busy = false
@@ -132,6 +135,15 @@ enum Updater {
             let dmg = work.appendingPathComponent("MirrorWall.dmg")
             try FileManager.default.moveItem(at: download, to: dmg)
 
+            progress.title = "Checking Mirror Wall \(release.version)…"
+            guard let expected = release.sha256 else {
+                throw UpdateError("GitHub didn't give a checksum for this download, so Mirror Wall can't make sure it arrived intact. Nothing was changed.")
+            }
+            let actual = try await Task.detached { try Updater.sha256(of: dmg) }.value
+            guard actual == expected else {
+                throw UpdateError("The download doesn't match the checksum GitHub has for it, so it may be damaged or not the real file. Nothing was changed; try again in a moment.")
+            }
+
             progress.title = "Installing Mirror Wall \(release.version)…"
             // Beside the app, so the swap is a rename on the same disk.
             let staged = folder.appendingPathComponent(".Mirror Wall \(release.version).app")
@@ -140,6 +152,17 @@ enum Updater {
         } catch {
             showProblem("Mirror Wall couldn't install \(release.version).", error, offerPage: true)
         }
+    }
+
+    /// The file's SHA-256, lowercase hex, read a piece at a time.
+    nonisolated private static func sha256(of file: URL) throws -> String {
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var hasher = SHA256()
+        while let chunk = try handle.read(upToCount: 1 << 20), !chunk.isEmpty {
+            hasher.update(data: chunk)
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     /// Opens the DMG out of sight, copies the app out of it and checks it's an intact Mirror Wall.

@@ -846,7 +846,7 @@ final class LatestReleaseTests: XCTestCase {
       "body": "## What's new\n\n### October 14, 2026: Android app\n\n- Each release now includes\n  Mirror Wall Cast.\n- Second.\n\n## Install\n\n### Mac\n\nDownload it.",
       "assets": [
         {"name": "MirrorWall-Setup.exe", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall-Setup.exe"},
-        {"name": "MirrorWall.dmg", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall.dmg"}
+        {"name": "MirrorWall.dmg", "browser_download_url": "https://github.com/justfortonks/mirror-wall/releases/download/v0.109/MirrorWall.dmg", "digest": "sha256:C6D17C495353EDFAC4B298DA58CAC438F01A3B12EE1D39DFF236B7C9BEFD3CF1"}
       ]
     }
     """#
@@ -858,6 +858,17 @@ final class LatestReleaseTests: XCTestCase {
         XCTAssertEqual(release.downloadURL?.lastPathComponent, "MirrorWall.dmg")
         XCTAssertEqual(release.notes, "October 14, 2026: Android app\n\n• Each release now includes Mirror Wall Cast.\n• Second.")
         XCTAssertNil(LatestRelease(json: Data(answer.utf8), asset: "Other.zip")?.downloadURL)
+        XCTAssertEqual(release.sha256, "c6d17c495353edfac4b298da58cac438f01a3b12ee1d39dff236b7c9befd3cf1")
+        // The Windows installer in the same answer has no digest.
+        XCTAssertNil(LatestRelease(json: Data(answer.utf8), asset: "MirrorWall-Setup.exe")?.sha256)
+    }
+
+    func testDigests() {
+        XCTAssertEqual(LatestRelease.sha256(fromDigest: "sha256:" + String(repeating: "Ab", count: 32)), String(repeating: "ab", count: 32))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: "sha1:" + String(repeating: "a", count: 40)))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: "sha256:abc"))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: "sha256:" + String(repeating: "z", count: 64)))
+        XCTAssertNil(LatestRelease.sha256(fromDigest: ""))
     }
 
     func testTags() {
@@ -898,5 +909,210 @@ final class LatestReleaseTests: XCTestCase {
         XCTAssertEqual(LatestRelease.title(in: "Mirror Wall 0.123 beta 48: Fix: names"), "Fix: names")
         XCTAssertEqual(LatestRelease.title(in: "Mirror Wall 0.125 beta 45"), "")
         XCTAssertEqual(LatestRelease.title(in: "Something: else"), "")
+    }
+}
+
+final class WindowFeedNameTests: XCTestCase {
+    func testNamesFromAppAndTitle() {
+        XCTAssertEqual(WindowFeedName.make(app: "Screen Sharing", title: "Studio Mac"), "Screen Sharing – Studio Mac")
+        XCTAssertEqual(WindowFeedName.make(app: "Safari", title: "  "), "Safari")
+        XCTAssertEqual(WindowFeedName.make(app: "Calculator", title: "Calculator"), "Calculator")
+        XCTAssertEqual(WindowFeedName.make(app: nil, title: "Untitled"), "Untitled")
+        XCTAssertEqual(WindowFeedName.make(app: nil, title: nil), "Window")
+    }
+
+    func testLongTitlesAreShortened() {
+        let name = WindowFeedName.make(app: "Safari", title: String(repeating: "a", count: 200))
+        XCTAssertEqual(name, "Safari – " + String(repeating: "a", count: WindowFeedName.longestTitle) + "…")
+    }
+
+    func testUniqueNames() {
+        XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Notes"]), "Safari")
+        XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Safari"]), "Safari 2")
+        XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Safari", "Safari 2"]), "Safari 3")
+    }
+}
+
+final class StageSceneTests: XCTestCase {
+    private let area = StageRect(x: 0, y: 0, width: 1000, height: 600)
+
+    func testFitCentersAPictureInABox() {
+        // A 2:1 picture in a square box fills its width, with room above and below.
+        let wide = stageFit(aspect: 2, in: StageRect(x: 100, y: 100, width: 200, height: 200))
+        XCTAssertEqual(wide, StageRect(x: 100, y: 150, width: 200, height: 100))
+        // A 1:2 picture fills its height, with room at the sides.
+        let tall = stageFit(aspect: 0.5, in: StageRect(x: 100, y: 100, width: 200, height: 200))
+        XCTAssertEqual(tall, StageRect(x: 150, y: 100, width: 100, height: 200))
+        // No shape known: the box itself.
+        let box = StageRect(x: 1, y: 2, width: 3, height: 4)
+        XCTAssertEqual(stageFit(aspect: 0, in: box), box)
+    }
+
+    func testSourceSizes() {
+        XCTAssertEqual(stageSourceSize(aspect: 2).width, 1.2, accuracy: 0.0001)
+        XCTAssertEqual(stageSourceSize(aspect: 2).height, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(stageSourceSize(aspect: 0.5).width, 0.5, accuracy: 0.0001)
+        XCTAssertEqual(stageSourceSize(aspect: 0.5).height, 1, accuracy: 0.0001)
+        XCTAssertEqual(stageSourceSize(aspect: 0).width, 1.2, accuracy: 0.0001)
+    }
+
+    func testClampKeepsARectangleInside() {
+        XCTAssertEqual(StageRect(x: -20, y: 590, width: 100, height: 50).clamped(inside: area), StageRect(x: 0, y: 550, width: 100, height: 50))
+        XCTAssertEqual(StageRect(x: 950, y: -5, width: 100, height: 50).clamped(inside: area), StageRect(x: 900, y: 0, width: 100, height: 50))
+        // Bigger than the area: lined up with its top left.
+        XCTAssertEqual(StageRect(x: 30, y: 30, width: 2000, height: 50).clamped(inside: area), StageRect(x: 0, y: 30, width: 2000, height: 50))
+    }
+
+    func testResizingKeepsTheShapeAndTheOppositeCorner() {
+        let rect = StageRect(x: 100, y: 100, width: 200, height: 100)
+        // Dragging the bottom right corner outward grows it from the top left.
+        let bigger = rect.resizing(corner: .bottomRight, dx: 100, dy: 50, minWidth: 20, bounds: area)
+        XCTAssertEqual(bigger.x, 100, accuracy: 0.0001)
+        XCTAssertEqual(bigger.y, 100, accuracy: 0.0001)
+        XCTAssertEqual(bigger.width, 300, accuracy: 0.0001)
+        XCTAssertEqual(bigger.height, 150, accuracy: 0.0001)
+        // Dragging the top left corner outward (up and left) grows it from the bottom right.
+        let fromTopLeft = rect.resizing(corner: .topLeft, dx: -40, dy: -20, minWidth: 20, bounds: area)
+        XCTAssertEqual(fromTopLeft.maxX, 300, accuracy: 0.0001)
+        XCTAssertEqual(fromTopLeft.maxY, 200, accuracy: 0.0001)
+        XCTAssertEqual(fromTopLeft.width, 240, accuracy: 0.0001)
+        XCTAssertEqual(fromTopLeft.height, 120, accuracy: 0.0001)
+    }
+
+    func testResizingStopsAtTheSmallestAndTheEdge() {
+        let rect = StageRect(x: 100, y: 100, width: 200, height: 100)
+        let tiny = rect.resizing(corner: .bottomRight, dx: -500, dy: -500, minWidth: 40, bounds: area)
+        XCTAssertEqual(tiny.width, 40, accuracy: 0.0001)
+        XCTAssertEqual(tiny.height, 20, accuracy: 0.0001)
+        // Growing past the right edge stops at the Stage's width, moving left to stay inside.
+        let huge = rect.resizing(corner: .bottomRight, dx: 5000, dy: 2500, minWidth: 40, bounds: area)
+        XCTAssertEqual(huge.width, 1000, accuracy: 0.0001)
+        XCTAssertEqual(huge.x, 0, accuracy: 0.0001)
+        XCTAssertEqual(huge.width / huge.height, 2, accuracy: 0.0001)
+        // Against the right edge, dragging the right corner out still grows it, leftward.
+        let atEdge = StageRect(x: 800, y: 100, width: 200, height: 100)
+        let grown = atEdge.resizing(corner: .bottomRight, dx: 100, dy: 50, minWidth: 40, bounds: area)
+        XCTAssertEqual(grown.width, 300, accuracy: 0.0001)
+        XCTAssertEqual(grown.maxX, 1000, accuracy: 0.0001)
+    }
+
+    func testTurnsSwapTheShape() {
+        var item = StageItem(kind: .camera, key: "c", label: "Cam")
+        XCTAssertEqual(item.turnedAspect(16.0 / 9.0), 16.0 / 9.0, accuracy: 0.0001)
+        item.turns = 1
+        XCTAssertEqual(item.turnedAspect(16.0 / 9.0), 9.0 / 16.0, accuracy: 0.0001)
+        item.turns = 2
+        XCTAssertEqual(item.turnedAspect(2), 2, accuracy: 0.0001)
+        item.turns = -1
+        XCTAssertEqual(item.quarterTurns, 3)
+        XCTAssertFalse(item.isHidden)
+    }
+
+    func testSnapPullsEdgesAndMiddlesToTargets() {
+        let rect = StageRect(x: 8, y: 100, width: 100, height: 50)
+        // Its left edge is 8 from the Stage's edge, within 12: snaps left by 8. Vertically nothing is near.
+        let offset = stageSnapOffset(for: rect, xTargets: [0, 500, 1000], yTargets: [0, 300, 600], threshold: 12)
+        XCTAssertEqual(offset.dx, -8, accuracy: 0.0001)
+        XCTAssertEqual(offset.dy, 0, accuracy: 0.0001)
+        // Its middle (x = 58 + 450) lines up with the Stage's middle.
+        let moved = StageRect(x: 445, y: 100, width: 100, height: 50)
+        XCTAssertEqual(stageSnapOffset(for: moved, xTargets: [500], yTargets: [], threshold: 12).dx, 5, accuracy: 0.0001)
+        // Too far to snap.
+        XCTAssertEqual(stageSnapOffset(for: StageRect(x: 100, y: 100, width: 50, height: 50), xTargets: [0], yTargets: [0], threshold: 12).dx, 0)
+    }
+
+    func testDefaultFramesCascadeAndStayInside() {
+        XCTAssertNotEqual(stageDefaultFrame(index: 0), stageDefaultFrame(index: 1))
+        for index in 0..<20 {
+            let frame = stageDefaultFrame(index: index)
+            XCTAssertLessThanOrEqual(frame.maxX, 1)
+            XCTAssertLessThanOrEqual(frame.maxY, 1)
+        }
+    }
+
+    func testArrangementsSurviveSaving() throws {
+        let phone = StageItem(kind: .phone, key: "1", label: "Slot 1", frame: StageRect(x: 0.1, y: 0.2, width: 0.3, height: 0.4))
+        let window = StageItem(kind: .window, key: "Safari – Docs", label: "Safari – Docs")
+        let camera = StageItem(kind: .camera, key: "0x1234", label: "Brio")
+        let free = SavedStageLayout(name: "Demo", arrangement: StageArrangement(automatic: nil, items: [phone, window, camera]))
+        let automatic = SavedStageLayout(name: "Row", arrangement: StageArrangement(automatic: .grid, items: [window]))
+        let data = try JSONEncoder().encode([free, automatic])
+        let back = try JSONDecoder().decode([SavedStageLayout].self, from: data)
+        XCTAssertEqual(back, [free, automatic])
+        XCTAssertTrue(back[0].arrangement.isFree)
+        XCTAssertFalse(back[1].arrangement.isFree)
+        XCTAssertNil(back[0].arrangement.items[1].frame)
+    }
+
+    func testLockAndBackgroundSurviveSaving() throws {
+        let scene = SavedStageLayout(name: "Demo", arrangement: StageArrangement(background: StageBackground(color: "#00B140", image: "a.png")), locked: true)
+        let back = try JSONDecoder().decode(SavedStageLayout.self, from: JSONEncoder().encode(scene))
+        XCTAssertEqual(back, scene)
+        XCTAssertTrue(back.isLocked)
+        // Scenes saved before locking and backgrounds read as unlocked, with no background.
+        let old = Data(#"{"id":"6F9619FF-8B86-D011-B42D-00C04FC964FF","name":"Old","arrangement":{"automatic":"sideBySide","items":[]}}"#.utf8)
+        let restored = try JSONDecoder().decode(SavedStageLayout.self, from: old)
+        XCTAssertFalse(restored.isLocked)
+        XCTAssertNil(restored.arrangement.background)
+    }
+
+    func testHexColors() {
+        let green = stageColorComponents(hex: "#00B140")
+        XCTAssertEqual(green?.red, 0)
+        XCTAssertEqual(green?.green ?? 0, 177.0 / 255, accuracy: 0.0001)
+        XCTAssertEqual(green?.blue ?? 0, 64.0 / 255, accuracy: 0.0001)
+        XCTAssertNotNil(stageColorComponents(hex: "ffffff"))
+        XCTAssertNil(stageColorComponents(hex: "#FFF"))
+        XCTAssertNil(stageColorComponents(hex: "#GGGGGG"))
+        XCTAssertEqual(stageHexColor(red: 0, green: 177.0 / 255, blue: 64.0 / 255), "#00B140")
+        XCTAssertEqual(stageHexColor(red: 2, green: -1, blue: 1), "#FF00FF")
+    }
+}
+
+final class LogHistoryTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let day: TimeInterval = 24 * 60 * 60
+
+    func testReadsStartFromFirstLine() throws {
+        let started = try XCTUnwrap(LogHistory.startDate(firstLine: "2026-11-30 14:57:54.025 Started: uxplay -n iPhone"))
+        XCTAssertEqual(LogHistory.archivedName(slot: 2, started: started), "slot-2 2026-11-30 14.57.54.log")
+        XCTAssertNil(LogHistory.startDate(firstLine: "uxplay exited"))
+    }
+
+    func testExpiresOldFiles() {
+        let entries = [
+            LogHistory.Entry(name: "new.log", modified: now.addingTimeInterval(-day), bytes: 10),
+            LogHistory.Entry(name: "month.log", modified: now.addingTimeInterval(-29 * day), bytes: 10),
+            LogHistory.Entry(name: "old.log", modified: now.addingTimeInterval(-31 * day), bytes: 10),
+        ]
+        XCTAssertEqual(LogHistory.expired(entries, now: now), ["old.log"])
+    }
+
+    func testExpiresOldestBeyondSizeLimit() {
+        let entries = [
+            LogHistory.Entry(name: "a.log", modified: now.addingTimeInterval(-3 * day), bytes: 400),
+            LogHistory.Entry(name: "b.log", modified: now.addingTimeInterval(-1 * day), bytes: 400),
+            LogHistory.Entry(name: "c.log", modified: now.addingTimeInterval(-2 * day), bytes: 400),
+        ]
+        XCTAssertEqual(LogHistory.expired(entries, now: now, maxBytes: 1000), ["a.log"])
+    }
+
+    func testArchivesIntoHistoryAndSkipsEmptyLogs() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let history = folder.appendingPathComponent("History")
+        let log = folder.appendingPathComponent("slot-1.log")
+
+        try Data("2026-11-30 10:12:50.081 Started: uxplay\n".utf8).write(to: log)
+        LogHistory.archive(log, slot: 1, into: history)
+        try Data("2026-11-30 10:12:50.081 Started again in the same second\n".utf8).write(to: log)
+        LogHistory.archive(log, slot: 1, into: history)
+        try Data().write(to: log)
+        LogHistory.archive(log, slot: 1, into: history)
+
+        XCTAssertFalse(FileManager.default.fileExists(atPath: log.path))
+        let names = try FileManager.default.contentsOfDirectory(atPath: history.path).sorted()
+        XCTAssertEqual(names, ["slot-1 2026-11-30 10.12.50 (2).log", "slot-1 2026-11-30 10.12.50.log"])
     }
 }
