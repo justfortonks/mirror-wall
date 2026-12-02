@@ -99,6 +99,21 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   screen. iOS only sends frames when the screen
   changes, so a still screen shows few frames per second. Losses are packets dropped between
   uxplay and the app; the phone's own connection to the Mac is TCP and doesn't lose any.
+- **Phone names:** Stats for Nerds and Settings › Phones show a phone's marketing name ("iPhone 17e")
+  rather than the model code the phone sends AirPlay ("iPhone18,5"). The app has a built-in table
+  of names, screen sizes and frame styles (`Sources/MirrorCore/PhoneModels.swift`,
+  `windows/MirrorCore/PhoneModels.cs`). For a model the table lacks, the first connection asks
+  AppleDB's page for that one device (`https://api.appledb.dev/device/<code>.json`), checks it is
+  that device's page and a phone-like name, and saves it in `phone-models.json` (Mac: Application
+  Support/Mirror Wall; Windows: %APPDATA%\Mirror Wall), so there's no wait next time and no network
+  is needed. Only the model code leaves the computer, and only for codes that look like Apple's
+  (`iPhone18,5`, `iPad14,3`). A model AppleDB doesn't know yet is asked again after a day; a failed
+  lookup (offline) is asked again at the next connection, and a phone without a name just shows its
+  code. It's off until turned on: the first time a copy with this feature opens (a fresh install
+  or an update), a one-time question asks, with a short note on what it does, and Settings › General ›
+  Phone names changes the answer later. The lookup gives only a name: a newer
+  phone is drawn with the Dynamic Island frame and a full-size window until it's added to the
+  table, which only matters for phones that look different from their predecessors.
 - **Recording:** a tile's ⋯ menu has Start Recording (File › Record All Slots, ⇧⌘R, does every
   slot). Recording starts at once with the picture on screen and writes to `~/Documents/MirrorWall/Recordings`.
   It records the pictures decoded for the tile and compresses them again with the Mac's video

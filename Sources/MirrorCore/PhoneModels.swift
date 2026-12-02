@@ -1,9 +1,16 @@
 import Foundation
 
 /// Friendly names for the model codes iPhones give AirPlay receivers, e.g. "iPhone18,2" →
-/// "iPhone 17 Pro Max". Codes not listed here (newer phones) are shown as they are.
+/// "iPhone 17 Pro Max". The table below comes first; a code that isn't in it (a phone newer than
+/// this copy of Mirror Wall) gets the name `PhoneModelDirectory` looked up online, if it has one,
+/// and otherwise is shown as it is.
 public func phoneModelName(_ code: String) -> String {
-    phoneModels[code]?.name ?? code
+    phoneModels[code]?.name ?? PhoneModelDirectory.shared.name(for: code) ?? code
+}
+
+/// Whether `phoneModelName` has a real name for this code, without looking anything up.
+public func phoneModelIsKnown(_ code: String) -> Bool {
+    phoneModels[code] != nil || PhoneModelDirectory.shared.name(for: code) != nil
 }
 
 /// The phone's screen diagonal in inches, if the model is known: an iPhone, or an Android phone
@@ -49,4 +56,5 @@ private let phoneModels: [String: (name: String, diagonal: Double)] = [
     "iPhone17,5": ("iPhone 16e", 6.1),
     "iPhone18,3": ("iPhone 17", 6.3), "iPhone18,4": ("iPhone Air", 6.5),
     "iPhone18,1": ("iPhone 17 Pro", 6.3), "iPhone18,2": ("iPhone 17 Pro Max", 6.9),
+    "iPhone18,5": ("iPhone 17e", 6.1),
 ]
