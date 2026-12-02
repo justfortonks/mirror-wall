@@ -179,7 +179,7 @@ jobs:
 
           **Download [MirrorWallCast.apk](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWallCast.apk)** on the phone and install it (allow installing from your browser or file manager when asked), or deploy it with your device management (for example an Intune line-of-business app).
 
-          Mirror Wall Cast shares an Android phone's screen to a Mirror Wall slot. Needs Android 10 or later, on the same network as the Mac or PC. Open it, pick a slot and approve Android's screen-sharing prompt. It's signed with the project's public test key, so each new version installs over the last one.
+          Mirror Wall Cast shares an Android phone's screen to a Mirror Wall slot. Needs Android 10 or later, on the same network as the Mac or PC. Open it, pick a slot and approve Android's screen-sharing prompt. Each new version installs over the last one. A version signed with a different key (such as the early public test key) has to be uninstalled once first.
 
           ### Licence
 
