@@ -762,10 +762,9 @@ private struct StageItemContent: View {
                         systemImage: "macwindow",
                         title: item.label,
                         detail: "Looking for this window. When \(remembered.programName ?? remembered.program) has one like it open, it comes back here by itself.",
-                        buttonTitle: "Choose Window…"
-                    ) {
-                        stage.chooseWindow(for: item)
-                    }
+                        buttonTitle: "Choose Window…",
+                        action: { stage.chooseWindow(for: item) }
+                    )
                 } else {
                     StagePlaceholder(
                         systemImage: "macwindow",
@@ -778,9 +777,9 @@ private struct StageItemContent: View {
                     )
                 }
             } else {
-                StagePlaceholder(systemImage: "macwindow", title: item.label, detail: "Choose the window to show here.", buttonTitle: "Choose Window…") {
+                StagePlaceholder(systemImage: "macwindow", title: item.label, detail: "Choose the window to show here.", buttonTitle: "Choose Window…", action: {
                     stage.chooseWindow(for: item)
-                }
+                })
             }
         case .camera:
             if let source = stage.cameraSource(for: item) {
@@ -800,9 +799,9 @@ private struct StageWindowTile: View {
 
     var body: some View {
         if case .stopped(let reason) = source.status {
-            StagePlaceholder(systemImage: "macwindow", title: item.label, detail: reason, buttonTitle: "Choose Another Window…") {
+            StagePlaceholder(systemImage: "macwindow", title: item.label, detail: reason, buttonTitle: "Choose Another Window…", action: {
                 stage.chooseWindow(for: item)
-            }
+            })
         } else {
             ZStack(alignment: .bottom) {
                 StageSurfaceView(relay: source.relay, turns: item.quarterTurns)
@@ -838,11 +837,11 @@ private struct StageCameraTile: View {
         case .starting:
             StagePlaceholder(systemImage: "video", title: source.name, detail: "Starting the camera…")
         case .noPermission:
-            StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "Camera access is off for Mirror Wall. Turn it on in System Settings › Privacy & Security › Camera.", buttonTitle: "Open Camera Settings") {
+            StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "Camera access is off for Mirror Wall. Turn it on in System Settings › Privacy & Security › Camera.", buttonTitle: "Open Camera Settings", action: {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                     NSWorkspace.shared.open(url)
                 }
-            }
+            })
         case .notFound:
             StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "This camera isn't plugged in, or another app has it.")
         }
