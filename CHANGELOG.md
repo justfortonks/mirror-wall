@@ -35,6 +35,7 @@ if it hasn't been released yet.
 - Mac: Ctrl-C or a kill now finishes recordings before quitting, and opening a second copy of
   Mirror Wall brings the first one forward instead of stopping its receivers.
 - Wording: the Windows rename window and the allow-list note now mention Android phones.
+- Mac: the dark backing behind an empty tile's Android QR code no longer runs up the whole tile.
 
 ## December 2, 2026: Optional pairing for Android phones
 
