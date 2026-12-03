@@ -40,14 +40,6 @@ object Pairing {
         return generator.generateKeyPair()
     }
 
-    /** Share only with computers paired with this phone. Off by default. */
-    fun requiresPairing(context: Context): Boolean =
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("require", false)
-
-    fun setRequiresPairing(context: Context, on: Boolean) {
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("require", on).apply()
-    }
-
     /** The computers this phone has paired with, newest first. */
     @Synchronized
     fun computers(context: Context): List<Computer> {
@@ -81,11 +73,6 @@ object Pairing {
         val list = computers(context).filter { it.key != key }.toMutableList()
         list.add(0, Computer(key, name, System.currentTimeMillis()))
         save(context, list)
-    }
-
-    @Synchronized
-    fun forget(context: Context, key: String) {
-        save(context, computers(context).filter { it.key != key })
     }
 
     private fun save(context: Context, list: List<Computer>) {

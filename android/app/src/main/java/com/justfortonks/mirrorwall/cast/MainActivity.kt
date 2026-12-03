@@ -43,7 +43,6 @@ class MainActivity : Activity() {
     private lateinit var nameField: EditText
     private lateinit var addressField: EditText
     private lateinit var backgroundRow: LinearLayout
-    private lateinit var pairedList: LinearLayout
     /** The dialog asking for a computer's pairing code, while one is open. */
     private var pairingDialog: AlertDialog? = null
 
@@ -85,7 +84,6 @@ class MainActivity : Activity() {
         super.onStart()
         CastStatus.listener = { showStatus() }
         showStatus()
-        showPaired()
         showBackground()
         startDiscovery()
     }
@@ -352,7 +350,6 @@ class MainActivity : Activity() {
         } else {
             pairingDialog?.dismiss()
             pairingDialog = null
-            showPaired()
         }
     }
 
@@ -415,33 +412,6 @@ class MainActivity : Activity() {
         dialog.show()
     }
 
-    /** The computers this phone is paired with, each with a Forget button. */
-    private fun showPaired() {
-        if (!::pairedList.isInitialized) return
-        pairedList.removeAllViews()
-        val computers = Pairing.computers(this)
-        if (computers.isEmpty()) {
-            pairedList.addView(TextView(this).apply {
-                text = "None yet."
-                textSize = 12f
-            })
-        }
-        for (computer in computers) {
-            val row = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-            row.addView(TextView(this).apply { text = computer.name.ifBlank { "A computer" } }, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-            row.addView(Button(this).apply {
-                text = "Forget"
-                isAllCaps = false
-                setOnClickListener {
-                    AppLog.write("Forgot ${computer.name}")
-                    Pairing.forget(this@MainActivity, computer.key)
-                    showPaired()
-                }
-            })
-            pairedList.addView(row)
-        }
-    }
-
     private fun showSlots() {
         slotList.removeAllViews()
         emptyHint.visibility = if (slots.isEmpty()) View.VISIBLE else View.GONE
@@ -451,9 +421,15 @@ class MainActivity : Activity() {
                 isAllCaps = false
                 isEnabled = !CastStatus.sharing
                 setOnClickListener { share(slot) }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }, spaced())
         }
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** Full width, with a gap above, so buttons stacked one under another don't touch. */
+    private fun spaced(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
 
     private fun buildViews() {
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -473,7 +449,7 @@ class MainActivity : Activity() {
             text = "Stop sharing"
             setOnClickListener { stopSharing() }
         }
-        column.addView(stopButton)
+        column.addView(stopButton, spaced())
 
         backgroundRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -488,7 +464,7 @@ class MainActivity : Activity() {
                     @Suppress("DEPRECATION")
                     startActivityForResult(Background.requestIntent(this@MainActivity), 3)
                 }
-            })
+            }, spaced())
         }
         column.addView(backgroundRow)
 
@@ -509,11 +485,11 @@ class MainActivity : Activity() {
             text = "Scan QR code"
             isAllCaps = false
             setOnClickListener { scanQrCode() }
-        })
+        }, spaced())
         column.addView(heading("Or type the address it shows"))
         val addressRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         addressField = EditText(this).apply {
-            hint = "Address from Mirror Wall (address:port)"
+            hint = "Address and port"
             setText(Phone.lastAddress(this@MainActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
@@ -524,7 +500,7 @@ class MainActivity : Activity() {
         addressRow.addView(Button(this).apply {
             text = "Share"
             setOnClickListener { shareToTypedAddress() }
-        })
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) })
         column.addView(addressRow)
 
         column.addView(heading("This phone's name on Mirror Wall"))
@@ -541,38 +517,19 @@ class MainActivity : Activity() {
             setOnCheckedChangeListener { _, on -> Phone.setKeepsScreenOn(this@MainActivity, on) }
         })
 
-        column.addView(heading("Paired computers"))
-        column.addView(Switch(this).apply {
-            text = "Only share with paired computers"
-            isChecked = Pairing.requiresPairing(this@MainActivity)
-            setOnCheckedChangeListener { _, on ->
-                AppLog.write("Only share with paired computers: ${if (on) "on" else "off"}")
-                Pairing.setRequiresPairing(this@MainActivity, on)
-            }
-        })
-        column.addView(TextView(this).apply {
-            text = "Off, the default: this phone shares with any Mirror Wall, as before. A computer that requires pairing asks for its code once. Computers this phone is paired with are checked every time, and the picture is encrypted on the way. On: this phone shares only with paired computers, pairing with a new one the first time. Pairing needs an up-to-date Mirror Wall on the computer."
-            textSize = 12f
-        })
-        pairedList = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(0, pad / 2, 0, 0)
-        }
-        column.addView(pairedList)
-
         column.addView(heading("Troubleshooting"))
         val logRow = LinearLayout(this)
         logRow.addView(Button(this).apply {
             text = "Show Log"
             isAllCaps = false
             setOnClickListener { showLog() }
-        })
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
         logRow.addView(Button(this).apply {
             text = "Share Log"
             isAllCaps = false
             setOnClickListener { shareLog() }
         })
-        column.addView(logRow)
+        column.addView(logRow, spaced())
 
         column.addView(TextView(this).apply {
             text = "Version ${packageManager.getPackageInfo(packageName, 0).versionName}"

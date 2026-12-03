@@ -285,9 +285,9 @@ class CastService : Service() {
                 val socket = open()
                 val output = BufferedOutputStream(socket.getOutputStream(), 64 * 1024)
                 val input = DataInputStream(socket.getInputStream())
-                val requiresPairing = Pairing.requiresPairing(this@CastService)
-                // The phone's key and a one-time key, offered for a secure connection. Without a
-                // working keystore the phone connects as before (and can't if it requires pairing).
+                // The phone's key and a one-time key, offered for a secure connection. Whether to
+                // use them is the computer's choice. Without a working keystore the phone connects as
+                // before (and a computer that requires pairing turns it away).
                 val identity = try {
                     Pairing.identity()
                 } catch (error: Exception) {
@@ -305,7 +305,6 @@ class CastService : Service() {
                         .put("key", base64(CastSecurity.publicKeyBytes(identity.public)))
                         .put("ephemeral", base64(CastSecurity.publicKeyBytes(ephemeral.public)))
                         .put("known", JSONArray(Pairing.fingerprints(this@CastService)))
-                    if (requiresPairing) secure.put("require", true)
                     hello.put("secure", secure)
                 }
                 val helloBytes = hello.toString().toByteArray()
@@ -317,12 +316,6 @@ class CastService : Service() {
                 if (answer.type == CastProtocol.SECURE) {
                     if (identity == null) throw HandshakeFailure("This phone couldn't make its pairing key. Share the log with whoever looks after Mirror Wall.")
                     answer = secureHandshake(answer, helloBytes, identity, ephemeral, socket, input, output)
-                } else if (answer.type == CastProtocol.WELCOME && requiresPairing) {
-                    output.write(CastProtocol.message(CastProtocol.BYE))
-                    output.flush()
-                    throw HandshakeFailure(
-                        "$slotName can't pair. Update Mirror Wall on that computer, or turn off \"Only share with paired computers\" in this app.",
-                    )
                 }
                 socket.soTimeout = 0
                 when (answer.type) {

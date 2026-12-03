@@ -15,10 +15,12 @@ if it hasn't been released yet.
   Wall shows a window with a QR code, which the phone scans in Mirror Wall Cast, and a six-digit
   code under it to type instead. After that the phone connects on its own. With it on, the
   allow-list doesn't apply to Android phones; being paired is what lets them in.
-- Mirror Wall Cast: a new "Only share with paired computers" switch (off by default) and the
-  list of paired computers, each with Forget. A paired phone and computer always connect
-  encrypted, whatever the switches say. Pairing needs this version on both the phone and the
+- Pairing is set on the computer only. Mirror Wall Cast asks for the code when a computer
+  requires it, remembers the computers it paired with, and checks them every time. A paired phone
+  and computer always connect encrypted. Pairing needs this version on both the phone and the
   computer; an older one on either side is turned away with a message saying what to update.
+- Mirror Wall Cast: buttons no longer touch on phones like Samsung's, and the address box's hint
+  no longer runs under the Share button.
 
 ## December 2, 2026: Mirror Wall shows the address Android phones type in
 

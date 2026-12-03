@@ -76,9 +76,10 @@ base64 in JSON. Signatures are ECDSA with SHA-256, DER-encoded.
 
 **Hello.** A version 2 phone adds `secure` to its hello: `key` (its long-term public key),
 `ephemeral` (a public key made for this connection), `known` (for each computer it's paired with,
-the first 8 bytes of SHA-256 of that computer's key, base64) and `require: true` when its "Only
-share with paired computers" switch is on. A phone whose keystore can't make a key leaves `secure`
-out.
+the first 8 bytes of SHA-256 of that computer's key, base64), and optionally `require: true` to
+ask for a secure connection. Mirror Wall Cast 0.208 sent `require` from an "Only share with paired
+computers" switch; later versions leave pairing to the computer and never send it, but computers
+still honour it. A phone whose keystore can't make a key leaves `secure` out.
 
 **The computer's choice.** It secures the connection if the hello has `secure` and protocol 2 or
 more, and any of: the computer requires pairing (Settings › Phones › Require pairing for Android
@@ -123,8 +124,8 @@ goes up by one each message, no associated data, the 16-byte tag after the ciphe
 that doesn't open, or isn't sealed, ends the connection. A computer that turns the phone away
 before the proof (busy, or a failed proof) sends busy unsealed.
 
-**Older peers.** A version 1 computer ignores `secure` and welcomes the phone as before; a phone
-that requires pairing then says goodbye and tells the person to update Mirror Wall. A version 1
+**Older peers.** A version 1 computer ignores `secure` and welcomes the phone as before (Mirror
+Wall Cast 0.208, when its switch was on, said goodbye instead and asked for an update). A version 1
 phone never sends `secure`, so a computer pairs with it only if it requires pairing, and then
 turns it away with busy asking for the app to be updated.
 

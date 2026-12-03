@@ -91,7 +91,7 @@ public sealed record CastHelloSecure
     /// <summary>A one-time public key for this connection, base64.</summary>
     [JsonPropertyName("ephemeral")]
     public string Ephemeral { get; init; } = "";
-    /// <summary>The phone only shares with paired computers.</summary>
+    /// <summary>The phone asks for a secure connection (Mirror Wall Cast 0.208 sent this from a switch it has since dropped).</summary>
     [JsonPropertyName("require")]
     public bool? Require { get; init; }
     /// <summary>The computers the phone is paired with: each key's fingerprint, base64.</summary>

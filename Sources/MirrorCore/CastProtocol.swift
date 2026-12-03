@@ -74,7 +74,7 @@ public struct CastHelloSecure: Codable, Equatable {
     public var key: String
     /// A one-time public key for this connection, base64.
     public var ephemeral: String
-    /// The phone only shares with paired computers.
+    /// The phone asks for a secure connection (Mirror Wall Cast 0.208 sent this from a switch it has since dropped).
     public var require: Bool?
     /// The computers the phone is paired with: each key's `CastSecurity.fingerprint`, base64.
     public var known: [String]?
