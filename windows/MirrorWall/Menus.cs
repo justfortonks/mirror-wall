@@ -52,7 +52,13 @@ internal static class Menus
         yield return Item("Open Screenshots Folder", () => Native.ShowFolder(SaveFolders.Screenshots));
         yield return Item("Open Recordings Folder", () => Native.ShowFolder(SaveFolders.Recordings));
         yield return Item("Open Logs Folder", ShowLogsFolder);
+        yield return Item("Collect Logs…", CollectLogs);
     }
+
+    /// <summary>Zips every log to the Desktop and shows it in File Explorer, for sending along.</summary>
+    public static void CollectLogs() => LogCollector.Collect(
+        Application.Current.MainWindow,
+        App.Current.Store?.Slots.Select(slot => $"{slot.Name}: {slot.State}" + (slot.PhoneName is { } phone ? $", {phone}" : "")) ?? []);
 
     /// <summary>Opens %LOCALAPPDATA%\Mirror Wall\Logs, with a month of older logs in History.</summary>
     public static void ShowLogsFolder()
@@ -146,6 +152,7 @@ internal static class Menus
         {
             Item("Show Log", () => LogWindow.Show(owner, slot)),
             Item("Open Logs Folder", ShowLogsFolder),
+            Item("Collect Logs…", CollectLogs),
             Item("Restart Receiver", () => store.Restart(slot)),
         });
         yield return new Separator();

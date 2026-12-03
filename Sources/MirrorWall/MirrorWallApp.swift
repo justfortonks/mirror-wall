@@ -32,6 +32,7 @@ struct MirrorWallApp: App {
                 Button("Screenshot All Slots") { appDelegate.store.screenshotAll() }
                 Button("Show Screenshots in Finder") { Screenshots.showInFinder() }
                 Button("Show Logs in Finder") { SaveFolders.showLogsInFinder() }
+                Button("Collect Logs…") { appDelegate.store.collectLogs() }
                 if WindowFeedStore.isAvailable {
                     Divider()
                     WindowFeedItems(feeds: .shared)

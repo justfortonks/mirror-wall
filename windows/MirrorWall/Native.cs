@@ -171,6 +171,18 @@ internal static partial class Native
 
     // MARK: Folders
 
+    /// <summary>Shows a file in File Explorer, selected.</summary>
+    public static void ShowFile(string path)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo { FileName = "explorer.exe", Arguments = $"/select,\"{path}\"", UseShellExecute = true });
+        }
+        catch (Exception error) when (error is Win32Exception or IOException)
+        {
+        }
+    }
+
     /// <summary>Opens a folder in File Explorer, creating it if needed.</summary>
     public static void ShowFolder(string path)
     {

@@ -26,6 +26,9 @@ public enum CastMessageType: UInt8 {
     case proof = 0x0B
     /// Any other message, sealed (AES-256-GCM) with the phone-to-computer key.
     case sealed = 0x0C
+    /// Version 3: the phone's recent log as UTF-8 text, saved with the computer's own logs
+    /// (`PhoneLog`). An older Mirror Wall skips it.
+    case log = 0x0D
     // Mac to phone.
     case welcome = 0x81
     case busy = 0x82
@@ -43,7 +46,7 @@ public enum CastMessageType: UInt8 {
 
 /// The newest Mirror Wall Cast version this app speaks. See "Compatibility" in
 /// docs/mirror-wall-cast.md before changing anything a phone or an older Mirror Wall relies on.
-public let castProtocolVersion = 2
+public let castProtocolVersion = 3
 
 /// The phone's introduction.
 public struct CastHello: Codable, Equatable {
@@ -159,6 +162,8 @@ public enum CastMessage: Equatable {
     case pairReveal(round: Int, nonce: [UInt8])
     case proof([UInt8])
     case sealed([UInt8])
+    /// The phone's log, as the bytes it sent (UTF-8 text; see `PhoneLog.text(from:)`).
+    case log([UInt8])
     case secure(CastSecure)
     case computerPairCommit(round: Int, commitment: [UInt8])
     case computerPairReveal(round: Int, nonce: [UInt8])
@@ -206,6 +211,9 @@ public enum CastMessage: Equatable {
             payload = bytes
         case .sealed(let bytes):
             type = .sealed
+            payload = bytes
+        case .log(let bytes):
+            type = .log
             payload = bytes
         case .secure(let secure):
             type = .secure
@@ -313,6 +321,7 @@ public final class CastReader {
             case .proof:
                 guard !payload.isEmpty, payload.count <= 128 else { throw Failure.malformed(rawType) }
                 return .proof(payload)
+            case .log: return .log(payload)
             case .sealed, .computerSealed:
                 guard payload.count >= 16 else { throw Failure.malformed(rawType) }
                 return type == .sealed ? .sealed(payload) : .computerSealed(payload)

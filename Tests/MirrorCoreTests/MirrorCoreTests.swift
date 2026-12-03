@@ -609,6 +609,13 @@ final class CastProtocolTests: XCTestCase {
         XCTAssertEqual(try CastReader().push([0x08, 0, 0, 0, 1, 1]), [.orientation(1)])
     }
 
+    func testLogIsTheRawTextOfTheLog() throws {
+        XCTAssertEqual(CastMessage.log(Array("hi".utf8)).encoded(), [0x0D, 0, 0, 0, 2, 0x68, 0x69])
+        XCTAssertEqual(try CastReader().push([0x0D, 0, 0, 0, 2, 0x68, 0x69]), [.log([0x68, 0x69])])
+        // A phone with nothing to say sends an empty one; it's still a whole message.
+        XCTAssertEqual(try CastReader().push([0x0D, 0, 0, 0, 0]), [.log([])])
+    }
+
     /// Phones and Mirror Walls of any version have to understand each other (see "Compatibility" in
     /// docs/mirror-wall-cast.md). These are messages exactly as 0.90 and 0.91 sent them, plus a
     /// newer phone's hello with a field and a version this Mirror Wall doesn't know.
@@ -1121,5 +1128,112 @@ final class LogHistoryTests: XCTestCase {
             ConnectLink.url(hosts: ["192.168.4.23", "10.0.0.5"], port: 7450, name: "Mirror Wall 2 · Studio Mac"),
             "mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450&name=Mirror%20Wall%202%20%C2%B7%20Studio%20Mac"
         )
+    }
+}
+
+final class PhoneLogTests: XCTestCase {
+    private func temporaryFolder() throws -> URL {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
+
+    func testFileNameIsSafeAndTellsPhonesWithTheSameNameApart() {
+        XCTAssertEqual(PhoneLog.fileName(phoneName: "HC50 Front Desk", deviceID: "android-1234-abcd-3F9A"), "phone-HC50 Front Desk-3f9a.log")
+        XCTAssertEqual(PhoneLog.fileName(phoneName: "HC50", deviceID: "android-77aa-0001"), "phone-HC50-0001.log")
+        XCTAssertNotEqual(
+            PhoneLog.fileName(phoneName: "HC50", deviceID: "android-aaaa-1111"),
+            PhoneLog.fileName(phoneName: "HC50", deviceID: "android-bbbb-2222")
+        )
+        // Folders, drive letters and other tricks can't get out of the logs folder.
+        XCTAssertEqual(PhoneLog.fileName(phoneName: "../../etc/passwd", deviceID: "x"), "phone-______etc_passwd-x.log")
+        XCTAssertEqual(PhoneLog.fileName(phoneName: "C:\\Windows\\x", deviceID: ""), "phone-C__Windows_x.log")
+        XCTAssertEqual(PhoneLog.fileName(phoneName: "   ", deviceID: ""), "phone-Android phone.log")
+        XCTAssertTrue(PhoneLog.fileName(phoneName: String(repeating: "a", count: 500), deviceID: "id12").count < 60)
+    }
+
+    func testTextKeepsTheEndAtALineStartAndCleansLineEnds() {
+        XCTAssertEqual(PhoneLog.text(from: Array("one\r\ntwo\n\n".utf8)), "one\ntwo")
+        XCTAssertEqual(PhoneLog.text(from: []), "")
+        let long = Array((1...100_000).map { "line \($0)\n" }.joined().utf8)
+        let kept = PhoneLog.text(from: long)
+        XCTAssertLessThanOrEqual(kept.utf8.count, PhoneLog.maxBytes)
+        XCTAssertTrue(kept.hasPrefix("line "), "starts at the start of a line")
+        XCTAssertTrue(kept.hasSuffix("line 100000"))
+    }
+
+    func testHeaderCannotBeBrokenByAPhonesName() {
+        let file = PhoneLog.fileContents(
+            phoneName: "Evil\nInjected: yes", model: "Zebra\r\nHC50", slot: "Mirror Wall 2 · Mac",
+            received: Date(timeIntervalSince1970: 1_800_000_000), log: "a\nb"
+        )
+        let lines = file.components(separatedBy: "\n")
+        XCTAssertEqual(lines[0], "Mirror Wall Cast log from Evil Injected: yes (Zebra HC50)")
+        XCTAssertTrue(lines[1].hasPrefix("Received 20"), lines[1])
+        XCTAssertTrue(lines[1].hasSuffix("by Mirror Wall 2 · Mac: the last 2 lines the phone kept"), lines[1])
+        XCTAssertEqual(Array(lines[3...]), ["a", "b", ""])
+    }
+
+    func testSaveReplacesThePhonesLastLogAndSkipsEmptyOnes() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let first = try PhoneLog.save(payload: Array("old\n".utf8), phoneName: "HC50", model: "Zebra HC50", deviceID: "android-0001", slot: "S", into: folder)
+        let second = try PhoneLog.save(payload: Array("new 1\nnew 2\n".utf8), phoneName: "HC50", model: "Zebra HC50", deviceID: "android-0001", slot: "S", into: folder)
+        XCTAssertEqual(first?.url, second?.url)
+        XCTAssertEqual(second?.lines, 2)
+        let saved = try String(contentsOf: try XCTUnwrap(second?.url), encoding: .utf8)
+        XCTAssertTrue(saved.contains("new 1\nnew 2\n"))
+        XCTAssertFalse(saved.contains("old"))
+        XCTAssertNil(try PhoneLog.save(payload: [], phoneName: "HC50", model: "", deviceID: "android-0001", slot: "S", into: folder))
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).count, 1)
+    }
+
+    func testPruneKeepsTheMostRecentPhoneLogsAndLeavesOtherFiles() throws {
+        let folder = try temporaryFolder()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        for (index, name) in ["phone-a.log", "phone-b.log", "phone-c.log", "slot-1.log"].enumerated() {
+            let url = folder.appendingPathComponent(name)
+            try Data("x".utf8).write(to: url)
+            try FileManager.default.setAttributes([.modificationDate: Date(timeIntervalSince1970: 1_800_000_000 + Double(index) * 60)], ofItemAtPath: url.path)
+        }
+        PhoneLog.prune(folder, keep: 2)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted(), ["phone-b.log", "phone-c.log", "slot-1.log"])
+    }
+}
+
+final class LogBundleTests: XCTestCase {
+    private let now = Date(timeIntervalSince1970: 1_800_000_000)
+    private let day: TimeInterval = 24 * 60 * 60
+
+    func testBundlesCurrentLogsAndAWeekOfHistory() {
+        let files = [
+            LogBundle.File(path: "slot-1.log", modified: now, bytes: 100),
+            LogBundle.File(path: "Mirror Wall Logs 2026-12-01 09.00.00.zip", modified: now, bytes: 100),
+            LogBundle.File(path: "phone-HC50-0001.log", modified: now, bytes: 100),
+            LogBundle.File(path: "window-feeds.log", modified: now.addingTimeInterval(-40 * day), bytes: 10),
+            LogBundle.File(path: "History/slot-1 recent.log", modified: now.addingTimeInterval(-2 * day), bytes: 100),
+            LogBundle.File(path: "History/slot-1 old.log", modified: now.addingTimeInterval(-8 * day), bytes: 100),
+        ]
+        XCTAssertEqual(
+            LogBundle.choose(files, now: now).map(\.path),
+            ["History/slot-1 recent.log", "phone-HC50-0001.log", "slot-1.log", "window-feeds.log"]
+        )
+    }
+
+    func testHistoryStopsAtTheSizeLimitNewestFirst() {
+        let files = [
+            LogBundle.File(path: "History/a.log", modified: now.addingTimeInterval(-3 * day), bytes: 400),
+            LogBundle.File(path: "History/b.log", modified: now.addingTimeInterval(-1 * day), bytes: 400),
+            LogBundle.File(path: "History/c.log", modified: now.addingTimeInterval(-2 * day), bytes: 400),
+            LogBundle.File(path: "slot-1.log", modified: now, bytes: 5000),
+        ]
+        // The current log doesn't count against the limit; History keeps its newest two.
+        XCTAssertEqual(LogBundle.choose(files, now: now, maxHistoryBytes: 1000).map(\.path), ["History/b.log", "History/c.log", "slot-1.log"])
+    }
+
+    func testNameHasTheTimeToTheSecond() {
+        let name = LogBundle.name(now: now)
+        XCTAssertTrue(name.hasPrefix("Mirror Wall Logs 20"), name)
+        XCTAssertEqual(name.count, "Mirror Wall Logs 2026-12-03 10.15.20".count)
     }
 }

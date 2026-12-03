@@ -14,7 +14,10 @@ object CastProtocol {
      * The newest protocol version this app speaks. Read "Compatibility" in docs/mirror-wall-cast.md
      * before changing anything an older or newer Mirror Wall relies on.
      */
-    const val VERSION = 2
+    const val VERSION = 3
+
+    /** The first version whose Mirror Walls save the log message; older ones would only skip it. */
+    const val LOG_VERSION = 3
 
     // Phone to Mirror Wall.
     const val HELLO = 0x01
@@ -35,6 +38,8 @@ object CastProtocol {
     const val PROOF = 0x0B
     /** Any other message, sealed with the phone-to-computer key. */
     const val SEALED = 0x0C
+    /** Version 3: the phone's recent log as UTF-8 text, which Mirror Wall saves with its own logs. */
+    const val LOG = 0x0D
 
     // Mirror Wall to phone.
     const val WELCOME = 0x81

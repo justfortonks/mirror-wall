@@ -38,6 +38,7 @@ class MainActivity : Activity() {
 
     private lateinit var status: TextView
     private lateinit var stopButton: Button
+    private lateinit var sendLogButton: Button
     private lateinit var slotList: LinearLayout
     private lateinit var emptyHint: TextView
     private lateinit var nameField: EditText
@@ -343,6 +344,7 @@ class MainActivity : Activity() {
     private fun showStatus() {
         status.text = CastStatus.text.ifEmpty { "Pick a Mirror Wall slot to share this screen." }
         stopButton.visibility = if (CastStatus.sharing) View.VISIBLE else View.GONE
+        sendLogButton.isEnabled = CastStatus.sharing
         slotList.isEnabled = !CastStatus.sharing
         for (index in 0 until slotList.childCount) slotList.getChildAt(index).isEnabled = !CastStatus.sharing
         if (CastStatus.pairingWith != null) {
@@ -530,6 +532,20 @@ class MainActivity : Activity() {
             setOnClickListener { shareLog() }
         })
         column.addView(logRow, spaced())
+        sendLogButton = Button(this).apply {
+            text = "Send Log to Computer"
+            isAllCaps = false
+            isEnabled = CastStatus.sharing
+            setOnClickListener {
+                AppLog.write("Send Log to Computer tapped")
+                startService(Intent(this@MainActivity, CastService::class.java).setAction(CastService.ACTION_SEND_LOG))
+            }
+        }
+        column.addView(sendLogButton, spaced())
+        column.addView(TextView(this).apply {
+            text = "While sharing, this puts the log in Mirror Wall's logs folder. It also goes there by itself each time sharing starts and ends."
+            textSize = 12f
+        })
 
         column.addView(TextView(this).apply {
             text = "Version ${packageManager.getPackageInfo(packageName, 0).versionName}"

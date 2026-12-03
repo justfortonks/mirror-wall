@@ -25,7 +25,7 @@ Unknown types are skipped, so either side can add messages later.
 
 | Type | Direction | Payload |
 |---|---|---|
-| `0x01` hello | phone → Mirror Wall | JSON: `protocol` (1, or 2 from the December 2026 app), `name`, `model`, `deviceID`, and from version 2 `secure` (see Pairing and encryption) |
+| `0x01` hello | phone → Mirror Wall | JSON: `protocol` (1, 2 from the early December 2026 app, 3 from the one after), `name`, `model`, `deviceID`, and from version 2 `secure` (see Pairing and encryption) |
 | `0x81` welcome | Mirror Wall → phone | JSON: `protocol` (from 0.93; absent means 1), `slot` (its name), `maxFrameRate` (30 or 60, View › Frame Rate Limit), `sharpPicture` (View › Sharper Picture: send H.265 up to 2160 pixels tall if the phone can) |
 | `0x82` busy | Mirror Wall → phone | JSON: `reason`, shown on the phone; Mirror Wall then hangs up |
 | `0x02` video | phone → Mirror Wall | 8-byte big-endian capture time in microseconds (phone's steady clock), then one H.264 or H.265 access unit in Annex B. Keyframes carry the parameter sets (H.265: VPS, SPS, PPS) in front, which is how Mirror Wall tells the codec. |
@@ -43,6 +43,7 @@ Unknown types are skipped, so either side can add messages later.
 | `0x87` pair reveal | Mirror Wall → phone | Version 2: round number, then the 16-byte nonce behind Mirror Wall's commitment |
 | `0x0B` proof | phone → Mirror Wall | Version 2: the phone's signature (DER) over the second transcript |
 | `0x0C` sealed | phone → Mirror Wall | Version 2: any other message, sealed (see below) |
+| `0x0D` log | phone → Mirror Wall | Version 3: UTF-8 text, the end of the phone's own log (see Logs) |
 | `0x88` sealed | Mirror Wall → phone | Version 2: any other message, sealed |
 
 The phone sends hello and waits for the answer before sending video. A slot that's showing a
@@ -132,6 +133,31 @@ turns it away with busy asking for the app to be updated.
 The Mac (`CastSecurityTests`), Windows (`CastSecurityTests`) and Android (`CastSecurityTest`)
 tests check every step above against the same fixed values.
 
+## Logs
+
+From version 3 the phone sends the end of its own log to the computer, so nobody has to photograph
+the phone's screen or share the log from the phone. It sends a `0x0D` log message right after
+Mirror Wall's welcome (so every reconnect sends one too), and once more just ahead of its goodbye
+when sharing ends, so the log says why. The app's Send Log to Computer button, usable while
+sharing, sends one on demand with as much of the log as Mirror Wall keeps (up to 250 KB). Nothing
+else tells the phone a connection is about to end: if it drops (the slot restarted, Wi-Fi went), the
+phone can't send then, and the log goes with the next connection, since the log lives on in the
+phone. The payload is plain UTF-8 text: at most the last 400 lines and 128 KB of the log (up to
+5000 lines and 250 KB from the button), cut at a line. The phone sends it only if the welcome said `protocol`
+3 or more; an older Mirror Wall would skip it, and a phone that never sends one is no problem for
+a newer Mirror Wall. On a secure connection it is sealed like every other message.
+
+Mirror Wall takes a log only from the phone that has the slot, keeps the last 256 KB of it, and
+saves it in the folder its own logs are in (Mac `~/Library/Logs/MirrorWall`, Windows
+`%LOCALAPPDATA%\Mirror Wall\Logs`) as `phone-<name>-<id>.log`, replacing that phone's last one: the
+name is the phone's, with anything but letters, digits, spaces, `-` and `_` turned into `_`
+(40 characters at most), and the id is the last four letters or digits of its `deviceID`, so
+phones with the same name don't write over each other. A short header says whose log it is and
+when it came. At most 50 phone logs are kept; the least recently updated go first.
+
+Mirror Wall's Collect Logs… (Mac: File menu; Windows: Help menu) zips these, the slots' logs and
+the last week of older ones into one file on the Desktop.
+
 ## QR code
 
 A slot's ⋯ menu › Android Address… (Mac and Windows) shows a QR code for the slot, with the typed
@@ -158,6 +184,8 @@ different times. So:
   example) waits until both have said a version that has it. Version 1 is everything above.
 - Nobody turns the other side away for its version. A phone with a newer version than Mirror
   Wall knows is welcomed as the newest version Mirror Wall knows.
+- Version 3 adds the log message. A phone sends it only to a Mirror Wall that said version 3,
+  and a Mirror Wall that never gets one carries on as before.
 - Version 1 stays supported for good: an app from now on must still work with Mirror Wall 0.90,
   and a Mirror Wall from now on with the Mirror Wall Cast 0.87 app. Version 2 adds pairing and
   encryption, used only when both sides have it (see Pairing and encryption); with pairing
