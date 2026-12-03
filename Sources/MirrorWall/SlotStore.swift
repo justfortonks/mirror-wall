@@ -470,6 +470,13 @@ final class SlotStore: ObservableObject {
         SaveFolders.showInFinder(.recordings)
     }
 
+    /// File ▸ Collect Logs…: every log in one zip on the Desktop, for sending along.
+    func collectLogs() {
+        LogCollector.collect(summary: slots.map { slot in
+            "\(slot.name): \(slot.state)" + (slot.phoneName.map { ", \($0)" } ?? "")
+        })
+    }
+
     var canAddSlot: Bool { slots.count < Self.maxSlots }
 
     func addSlot() {

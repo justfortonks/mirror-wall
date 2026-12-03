@@ -70,6 +70,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add("Open Screenshots Folder", null, (_, _) => Later(() => Native.ShowFolder(SaveFolders.Screenshots)));
         menu.Items.Add("Open Recordings Folder", null, (_, _) => Later(() => Native.ShowFolder(SaveFolders.Recordings)));
         menu.Items.Add("Open Logs Folder", null, (_, _) => Later(Menus.ShowLogsFolder));
+        menu.Items.Add("Collect Logs…", null, (_, _) => Later(Menus.CollectLogs));
         menu.Items.Add("Settings…", null, (_, _) => Later(() =>
         {
             MainWindow.ShowMain();

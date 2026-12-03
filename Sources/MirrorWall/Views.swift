@@ -107,6 +107,7 @@ struct SavedFilesItems: View {
         Button("Open Screenshots Folder") { Screenshots.showInFinder() }
         Button("Open Recordings Folder") { store.showRecordings() }
         Button("Open Logs Folder") { SaveFolders.showLogsInFinder() }
+        Button("Collect Logs…") { store.collectLogs() }
     }
 }
 
@@ -429,6 +430,7 @@ struct SlotTile: View {
         Menu("Troubleshooting") {
             Button("Show Log") { showingLog = true }
             Button("Open Logs Folder") { SaveFolders.showLogsInFinder() }
+            Button("Collect Logs…") { store.collectLogs() }
             Button("Restart Receiver") { store.restart(slot) }
         }
         Divider()
