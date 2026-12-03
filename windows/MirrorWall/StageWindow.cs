@@ -595,6 +595,7 @@ internal sealed class StageWindow : Window
         private StageItem item = null!;
         private string mode = "";
         private Image? picture;
+        private Border? notice;
         private Grid? screen;
         private PhoneBezelFrame? bezelFrame;
         private Slot? slot;
@@ -628,6 +629,7 @@ internal sealed class StageWindow : Window
             if (key == mode) return;
             mode = key;
             picture = null;
+            notice = null;
             screen = null;
             bezelFrame = null;
             slot = null;
@@ -687,9 +689,20 @@ internal sealed class StageWindow : Window
             var source = Controller.WindowSource(item);
             if (source == null)
             {
-                Show($"window-missing:{item.Label}", () => Placeholder(Glyphs.Window, item.Label,
-                    "A window can't be remembered from one launch to the next, so choose it again.", "Choose Window…",
-                    () => Controller.ChooseWindow(item, stage)));
+                if (Controller.RememberedFor(item) is { } remembered)
+                {
+                    string what = remembered.Program == RememberedWindow.ScreenProgram
+                        ? "Looking for this screen. It comes back here by itself when it's connected."
+                        : $"Looking for this window. When {remembered.ProgramName ?? remembered.Program} has one like it open, it comes back here by itself.";
+                    Show($"window-looking:{item.Label}", () => Placeholder(Glyphs.Window, item.Label, what, "Choose Window…",
+                        () => Controller.ChooseWindow(item, stage)));
+                }
+                else
+                {
+                    Show($"window-missing:{item.Label}", () => Placeholder(Glyphs.Window, item.Label,
+                        "Choose the window to show here.", "Choose Window…",
+                        () => Controller.ChooseWindow(item, stage)));
+                }
             }
             else if (source.State == StageSourceState.Stopped)
             {
@@ -746,9 +759,39 @@ internal sealed class StageWindow : Window
             {
                 picture = new Image { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-                return new Grid { Background = Brushes.Black, Children = { picture } };
+                var grid = new Grid { Background = Brushes.Black, Children = { picture } };
+                if (kind == "window")
+                {
+                    // Windows doesn't draw a minimized window, so its picture stops; this says why.
+                    notice = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(205, 0, 0, 0)),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(12, 7, 12, 7),
+                        Margin = new Thickness(12),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Visibility = Visibility.Collapsed,
+                        IsHitTestVisible = false,
+                        Child = new TextBlock
+                        {
+                            Text = "Minimized. Restore it to update.",
+                            Foreground = Brushes.White,
+                            FontSize = 13,
+                            FontWeight = FontWeights.SemiBold,
+                            TextWrapping = TextWrapping.Wrap,
+                            TextAlignment = TextAlignment.Center,
+                        },
+                    };
+                    grid.Children.Add(notice);
+                }
+                return grid;
             });
             if (picture != null && picture.Source != source.Bitmap) picture.Source = source.Bitmap;
+            if (notice != null)
+            {
+                notice.Visibility = source is StageWindowSource { IsMinimized: true } ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         // MARK: Placing

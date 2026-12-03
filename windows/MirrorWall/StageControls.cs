@@ -348,8 +348,25 @@ internal sealed class StageControls
             VerticalAlignment = VerticalAlignment.Center,
         });
         label.Children.Add(new TextBlock { Text = item.Label, FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
+        // A minimized window isn't drawn by Windows, so its picture is stuck.
+        bool minimized = item.Kind == StageSourceKind.Window && Stage.WindowSource(item) is { IsMinimized: true };
+        if (minimized)
+        {
+            label.Children.Add(new TextBlock
+            {
+                FontFamily = (FontFamily)Application.Current.Resources["Icons"],
+                Text = Glyphs.Warning,
+                FontSize = 12,
+                Foreground = Brushes.Orange,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
         var id = item.Id;
-        return Chip(!item.IsHidden, item.IsHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options.", label,
+        string tip = minimized ? "This window is minimized, so its picture is stuck. Restore it to update."
+            : item.IsHidden ? "Hidden. Click to show it on the Stage again."
+            : "On the Stage. Click to hide it; the arrow has its options.";
+        return Chip(!item.IsHidden, tip, label,
             () => Model.SetHidden(id, !item.IsHidden),
             () => menus.Item(item));
     }

@@ -67,6 +67,9 @@ internal sealed class Settings
     public Guid? StageCurrentScene { get; set; }
     /// <summary>What's behind the pictures in scenes that don't have their own background; null for plain black.</summary>
     public StageBackground? StageDefaultBackground { get; set; }
+    /// <summary>What the Stage's windows were (program and title), by the name each goes by in its scenes, so
+    /// they're found again at the next launch.</summary>
+    public Dictionary<string, RememberedWindow>? StageWindows { get; set; }
     /// <summary>The control bar is in a floating window of its own instead of on the Stage.</summary>
     public bool StageControlsPoppedOut { get; set; }
     /// <summary>The Stage window's place: left, top, width, height.</summary>
