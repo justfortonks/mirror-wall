@@ -12,7 +12,9 @@ if it hasn't been released yet.
   phone-<name>-<id>.log (Mac: ~/Library/Logs/MirrorWall; Windows: %LOCALAPPDATA%\Mirror
   Wall\Logs), replacing that phone's last one. There's no need to photograph the phone's screen
   or share the log from the phone any more. It needs this version on both the phone and the
-  computer; the phone's own Share Log still works.
+  computer; the phone's own Share Log still works. If a connection drops without warning (the
+  slot restarted, Wi-Fi went), the log goes with the next connection, which still has it. While
+  sharing, the app's new Send Log to Computer button sends it on demand, with more of it.
 - Mac and Windows: new Collect Logs… (Mac: File menu; Windows: Help menu; also the menu bar or
   tray icon, the wall's folder button and a slot's Troubleshooting menu) puts all the logs, the
   phones' included, and the last week of older ones into one zip on the Desktop and shows it, ready

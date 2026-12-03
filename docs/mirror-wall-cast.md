@@ -138,8 +138,12 @@ tests check every step above against the same fixed values.
 From version 3 the phone sends the end of its own log to the computer, so nobody has to photograph
 the phone's screen or share the log from the phone. It sends a `0x0D` log message right after
 Mirror Wall's welcome (so every reconnect sends one too), and once more just ahead of its goodbye
-when sharing ends, so the log says why. The payload is plain UTF-8 text: at most the last 400
-lines and 128 KB of the log, cut at a line. The phone sends it only if the welcome said `protocol`
+when sharing ends, so the log says why. The app's Send Log to Computer button, usable while
+sharing, sends one on demand with as much of the log as Mirror Wall keeps (up to 250 KB). Nothing
+else tells the phone a connection is about to end: if it drops (the slot restarted, Wi-Fi went), the
+phone can't send then, and the log goes with the next connection, since the log lives on in the
+phone. The payload is plain UTF-8 text: at most the last 400 lines and 128 KB of the log (up to
+5000 lines and 250 KB from the button), cut at a line. The phone sends it only if the welcome said `protocol`
 3 or more; an older Mirror Wall would skip it, and a phone that never sends one is no problem for
 a newer Mirror Wall. On a secure connection it is sealed like every other message.
 

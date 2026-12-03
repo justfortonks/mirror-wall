@@ -26,6 +26,7 @@ import android.os.IBinder
 import android.os.Looper
 import android.os.PowerManager
 import android.os.SystemClock
+import android.widget.Toast
 import android.util.DisplayMetrics
 import android.view.Display
 import org.json.JSONArray
@@ -102,6 +103,8 @@ class CastService : Service() {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
         const val ACTION_STOP = "com.justfortonks.mirrorwall.cast.STOP"
+        /** The app's "Send Log to Computer" button: sends the log now, over the connection sharing is using. */
+        const val ACTION_SEND_LOG = "com.justfortonks.mirrorwall.cast.SEND_LOG"
 
         private const val CHANNEL = "sharing"
         private const val NOTIFICATION_ID = 1
@@ -126,6 +129,9 @@ class CastService : Service() {
         /** The most of the log sent to Mirror Wall: the last lines, where the latest news is. */
         private const val LOG_LINES = 400
         private const val LOG_BYTES = 128 * 1024
+        /** What the Send Log button sends: as much as Mirror Wall keeps (256 KB). */
+        private const val LOG_LINES_BUTTON = 5000
+        private const val LOG_BYTES_BUTTON = 250 * 1024
         private val END = ByteArray(0)
         private const val CANCELLED = -1
     }
@@ -143,6 +149,8 @@ class CastService : Service() {
     private var sharpPicture = false
     /** The newest protocol version the computer said it speaks; 1 until it has welcomed this phone. */
     private var computerProtocol = 1
+    /** The connection Mirror Wall welcomed, once it has; its sender thread is running. */
+    private var welcomedLink: Link? = null
     /** When the connection dropped, while reconnecting. */
     private var lostAt: Long? = null
     private var stopped = false
@@ -164,6 +172,10 @@ class CastService : Service() {
         if (intent == null || intent.action == ACTION_STOP) {
             AppLog.write(if (intent == null) "Service restarted without a capture; stopping" else "Stop tapped")
             finish("Stopped sharing")
+            return START_NOT_STICKY
+        }
+        if (intent.action == ACTION_SEND_LOG) {
+            sendLogNow()
             return START_NOT_STICKY
         }
         if (projection != null) return START_NOT_STICKY // already sharing
@@ -542,6 +554,7 @@ class CastService : Service() {
         frameRate = welcome.optInt("maxFrameRate", 30).coerceIn(15, 60)
         sharpPicture = welcome.optBoolean("sharpPicture", false)
         computerProtocol = welcome.optInt("protocol", 1)
+        welcomedLink = link
         AppLog.write("Welcomed by $slotName (protocol $computerProtocol, up to $frameRate fps, Sharper Picture ${if (sharpPicture) "on" else "off"})")
         startCapture()
         // Mirror Wall keeps a copy of the log with its own, so nobody has to share it by hand.
@@ -552,12 +565,41 @@ class CastService : Service() {
      * The phone's recent log as a message for Mirror Wall, which saves it next to its own logs
      * (protocol 3 and later). Null if this Mirror Wall wouldn't know what to do with it.
      */
-    private fun logMessage(why: String): ByteArray? {
+    private fun logMessage(why: String, maxLines: Int = LOG_LINES, maxBytes: Int = LOG_BYTES): ByteArray? {
         if (computerProtocol < CastProtocol.LOG_VERSION) return null
         AppLog.write("Sending the recent log to Mirror Wall ($why)")
-        val text = AppLog.recent(LOG_LINES, LOG_BYTES)
+        val text = AppLog.recent(maxLines, maxBytes)
         if (text.isEmpty()) return null
         return CastProtocol.message(CastProtocol.LOG, text.toByteArray())
+    }
+
+    /**
+     * The app's Send Log to Computer button: sends as much of the log as Mirror Wall keeps, now,
+     * over the connection sharing is using, and says what happened. While sharing is connecting
+     * or reconnecting the log goes by itself once Mirror Wall welcomes the phone.
+     */
+    private fun sendLogNow() {
+        fun say(text: String) = Toast.makeText(this, text, Toast.LENGTH_LONG).show()
+        if (projection == null) {
+            // Started just for this button, with nothing to send over.
+            say("Not sharing. The log goes to Mirror Wall each time sharing starts and ends.")
+            stopSelf()
+            return
+        }
+        val link = link
+        when {
+            link == null || link !== welcomedLink -> say("Not connected to $slotName right now. The log goes as soon as it is.")
+            computerProtocol < CastProtocol.LOG_VERSION -> say("$slotName is an older Mirror Wall that can't take logs. Update it, or use Share Log.")
+            else -> {
+                val message = logMessage("Send Log to Computer tapped", LOG_LINES_BUTTON, LOG_BYTES_BUTTON)
+                if (message == null) {
+                    say("There is no log to send yet.")
+                } else {
+                    link.outbox.offer(message)
+                    say("Sent the log to $slotName.")
+                }
+            }
+        }
     }
 
     private fun turnedAway(link: Link, reason: String) {
