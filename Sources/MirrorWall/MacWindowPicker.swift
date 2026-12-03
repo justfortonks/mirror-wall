@@ -395,7 +395,7 @@ final class MacWindowPickerController: NSObject, NSWindowDelegate {
         window.isReleasedWhenClosed = false
         window.title = "Choose a Window"
         window.minSize = NSSize(width: 560, height: 380)
-        window.level = .floating
+        // An ordinary window level: a floating one hid macOS's own Screen Recording question under it.
         window.collectionBehavior = [.moveToActiveSpace, .fullScreenAuxiliary]
         window.delegate = self
         window.contentView = NSHostingView(rootView: MacWindowPickerView(
