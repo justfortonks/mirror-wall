@@ -321,6 +321,8 @@ final class Slot: ObservableObject, Identifiable {
     var wantsDirectLink: Bool { config.directLink == true }
 
     func rememberDirectLink(_ on: Bool) {
+        // Redraws the menus and the PIN on the tile, which read this.
+        objectWillChange.send()
         config.directLink = on ? true : nil
     }
 

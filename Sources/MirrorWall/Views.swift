@@ -472,9 +472,11 @@ struct SlotMenuItems: View {
         Menu("Connection") {
             Toggle(slot.wantsDirectLink ? "Direct Connection (PIN \(String(format: "%04d", store.directLinkPIN)))" : "Direct Connection (No Shared Network)", isOn: Binding(
                 get: { slot.wantsDirectLink },
-                set: { on in
-                    // Once the menu has closed, in case it has to explain AirPlay Receiver.
-                    DispatchQueue.main.async { store.setDirectLink(slot, on: on) }
+                set: { _ in
+                    // Once the menu has closed, in case it has to explain AirPlay Receiver. Flips
+                    // the slot's setting as it is then, not as the menu last drew it: a menu
+                    // drawn before the setting changed would otherwise turn it on again.
+                    DispatchQueue.main.async { store.setDirectLink(slot, on: !slot.wantsDirectLink) }
                 }
             ))
             Button("Android Address…") {

@@ -38,7 +38,8 @@ if it hasn't been released yet.
   section is a card, as in Windows 11.
 - A Direct Connection slot shows its PIN on the wall while it waits for an iPhone, so it's in
   front of you when the iPhone asks for it (Mac; only on the wall, never in own windows, the
-  Stage, recordings or OBS).
+  Stage, recordings or OBS). Turning Direct Connection off in a slot's ⋯ menu › Connection
+  now takes the first time.
 - The strip's counts and Screenshot All now follow each phone as it connects (Mac). Long slot
   names in the Free slots column wrap to a second line.
 
