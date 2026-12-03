@@ -40,6 +40,8 @@ if it hasn't been released yet.
   front of you when the iPhone asks for it (Mac; only on the wall, never in own windows, the
   Stage, recordings or OBS). Turning Direct Connection off in a slot's ⋯ menu › Connection
   now takes the first time.
+- The ⋯ menus open and close right away again (Mac): the connecting dot's pulse kept the
+  window redrawing after the phone had connected.
 - The strip's counts and Screenshot All now follow each phone as it connects (Mac). Long slot
   names in the Free slots column wrap to a second line.
 

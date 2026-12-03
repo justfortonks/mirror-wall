@@ -344,12 +344,10 @@ struct StatusDot: View {
     @ObservedObject var slot: Slot
     @CurrentTheme private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var dim = false
 
     var body: some View {
         let color = theme.statusColor(slot)
-        let pulses = slot.state == .connecting && !reduceMotion
-        Group {
+        let dot = Group {
             if slot.state == .waiting {
                 Circle().strokeBorder(color, lineWidth: 1.6)
             } else {
@@ -357,10 +355,26 @@ struct StatusDot: View {
             }
         }
         .frame(width: 8, height: 8)
-        .opacity(pulses && dim ? 0.3 : 1)
-        .animation(pulses ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : .default, value: dim)
-        .onAppear { dim = pulses }
-        .onChange(of: pulses) { _, on in dim = on }
+        // The pulse is its own view, so it ends when the slot stops connecting. A repeating
+        // animation on a dot that stays kept running after the pulse stopped, redrawing the
+        // window nonstop, which left menus slow to open and close.
+        if slot.state == .connecting && !reduceMotion {
+            dot.modifier(Pulse())
+        } else {
+            dot
+        }
+    }
+
+    private struct Pulse: ViewModifier {
+        @State private var dim = false
+
+        func body(content: Content) -> some View {
+            content
+                .opacity(dim ? 0.3 : 1)
+                .onAppear {
+                    withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) { dim = true }
+                }
+        }
     }
 }
 
