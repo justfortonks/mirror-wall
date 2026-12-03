@@ -13,8 +13,8 @@ namespace MirrorWall;
 // slots column. As on the Mac (Sources/MirrorWall/WallParts.swift).
 
 /// <summary>
-/// Along the top of the wall: how many phones are in each state, then the buttons used every
-/// session (record all, screenshot all, the Stage).
+/// Along the top of the wall: the Wall | Stage switch, how many phones are in each state, then
+/// the buttons used every session (record all, screenshot all).
 /// </summary>
 internal sealed class WallStrip : DockPanel
 {
@@ -36,24 +36,57 @@ internal sealed class WallStrip : DockPanel
         screenshotButton.Content = Labeled(Glyphs.Camera, "Screenshot All");
         screenshotButton.ToolTip = "Save a screenshot of every phone that's showing a picture";
         screenshotButton.Click += (_, _) => store.ScreenshotAll();
-        var stageButton = new Button
-        {
-            Content = Labeled(Glyphs.Layout, "Open Stage"),
-            Padding = new Thickness(10, 4, 10, 4),
-            ToolTip = "Open the Stage: phones, windows and cameras in one window, for sharing in Teams, Zoom or OBS (Ctrl+1)",
-        };
-        // The Windows 11 accent button, where the theme has one.
-        if (Application.Current.TryFindResource("AccentButtonStyle") is Style accent) stageButton.Style = accent;
-        stageButton.Click += (_, _) => store.ShowStage();
-
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         buttons.Children.Add(recordButton);
         buttons.Children.Add(screenshotButton);
-        buttons.Children.Add(stageButton);
         SetDock(buttons, Dock.Right);
         Children.Add(buttons);
+        var wallStage = WallStageSwitch(store);
+        SetDock(wallStage, Dock.Left);
+        Children.Add(wallStage);
         Children.Add(chips);
         Update();
+    }
+
+    /// <summary>
+    /// Two segments: Wall (this window, shown as picked) and Stage, which brings the Stage window
+    /// forward, opening it if needed. The Stage stays its own window so OBS, Teams or Zoom can keep
+    /// showing it while you look at the wall. As on the Mac (WallStageSwitch).
+    /// </summary>
+    private static Border WallStageSwitch(SlotStore store)
+    {
+        var picked = new SolidColorBrush(Color.FromArgb(56, 255, 255, 255));
+        var wall = new Button
+        {
+            Content = "Wall",
+            Padding = new Thickness(14, 3, 14, 3),
+            Background = picked,
+            BorderThickness = new Thickness(0),
+            FontWeight = FontWeights.SemiBold,
+            Focusable = false,
+            ToolTip = "The wall (this window)",
+        };
+        var stage = new Button
+        {
+            Content = "Stage",
+            Padding = new Thickness(14, 3, 14, 3),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            ToolTip = "Stage: phones, windows and cameras in one window, for sharing in Teams, Zoom or OBS (Ctrl+1)",
+        };
+        stage.Click += (_, _) => store.ShowStage();
+        var pair = new StackPanel { Orientation = Orientation.Horizontal };
+        pair.Children.Add(wall);
+        pair.Children.Add(stage);
+        return new Border
+        {
+            Child = pair,
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(2),
+            Margin = new Thickness(0, 0, 10, 0),
+            Background = new SolidColorBrush(Color.FromArgb(70, 0, 0, 0)),
+            VerticalAlignment = VerticalAlignment.Center,
+        };
     }
 
     /// <summary>An icon and words, for a button.</summary>

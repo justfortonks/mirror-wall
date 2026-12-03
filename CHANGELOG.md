@@ -9,9 +9,9 @@ if it hasn't been released yet.
 
 - The wall fits its window on the Mac too: phones are sized so every tile, footer included, is
   in view, as on Windows. Before, a wide window made tall tiles and the wall scrolled.
-- A strip along the top counts the phones by state (live, connecting, screen off, disconnected,
-  with a problem, waiting, recording) and has Record All, Screenshot All and Open Stage, so
-  they're one click away. The toolbar buttons now say what they do: Add Slot, Saved Files,
+- A strip along the top starts with a Wall | Stage switch (Stage brings the Stage window
+  forward), counts the phones by state (live, connecting, screen off, disconnected, with a
+  problem, waiting, recording) and has Record All and Screenshot All, so they're one click away. The toolbar buttons now say what they do: Add Slot, Saved Files,
   Settings.
 - Slots with no phone move to a narrow Free slots column beside the wall, with their Android QR
   code and a How to connect link, so the phones that are mirroring get the room. A slot moves
