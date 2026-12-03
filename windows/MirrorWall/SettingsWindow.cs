@@ -112,6 +112,21 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(emptyInWall);
         Note("Off: slots with no phone move to a narrow Free slots column beside the wall, so phones that are mirroring get the room.", "A slot moves onto the wall as soon as a phone connects to it. With no phone mirroring, every slot is on the wall. On: every slot keeps its place in the wall.");
 
+        Header("Stage");
+        content.Children.Add(new TextBlock { Text = "Phones on the Stage", Margin = new Thickness(0, 0, 0, 4) });
+        var stagePhones = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
+        stagePhones.Items.Add("None until I add them");
+        stagePhones.Items.Add("Every phone that connects");
+        stagePhones.Items.Add("The phones I chose last time");
+        stagePhones.SelectedIndex = (int)store.StagePhones;
+        stagePhones.SelectionChanged += (_, _) =>
+        {
+            var chosen = (StagePhones)stagePhones.SelectedIndex;
+            Dispatcher.BeginInvoke(() => store.SetStagePhones(chosen));
+        };
+        content.Children.Add(stagePhones);
+        Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
+
         Header("Standby picture");
         var choices = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
         choices.Items.Add("Waiting message");
@@ -147,21 +162,6 @@ internal sealed class SettingsWindow : Window
         bezels.Click += (_, _) => store.SetBezelsForAllSlots(bezels.IsChecked == true);
         content.Children.Add(bezels);
         Note("On the wall and in own windows. Recordings and screenshots never have one.", "The bezel is styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu › Bezel can still turn its own off or on. The OBS (Spout) feed stays bare unless a slot's ⋯ menu › Bezel › In the OBS Feed is on.");
-
-        Header("Stage");
-        content.Children.Add(new TextBlock { Text = "Phones on the Stage", Margin = new Thickness(0, 0, 0, 4) });
-        var stagePhones = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
-        stagePhones.Items.Add("None until I add them");
-        stagePhones.Items.Add("Every phone that connects");
-        stagePhones.Items.Add("The phones I chose last time");
-        stagePhones.SelectedIndex = (int)store.StagePhones;
-        stagePhones.SelectionChanged += (_, _) =>
-        {
-            var chosen = (StagePhones)stagePhones.SelectedIndex;
-            Dispatcher.BeginInvoke(() => store.SetStagePhones(chosen));
-        };
-        content.Children.Add(stagePhones);
-        Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
         Tab("Phones");
         Header("Who can mirror");

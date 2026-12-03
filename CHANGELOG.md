@@ -30,7 +30,7 @@ if it hasn't been released yet.
   Address…) submenus; the folder items moved to the toolbar's Saved Files. Names are the same
   everywhere: Record All, Screenshot All, Open … Folder, Own Window Size, Bezel.
 - Settings are grouped by what they do, in four tabs: General (how Mirror Wall starts and runs,
-  alerts, updates), Wall & Stage (empty slots, standby picture, bezels, phones on the Stage),
+  alerts, updates), Wall & Stage (empty slots, phones on the Stage, standby picture, bezels),
   Phones (who can mirror, Android QR codes and pairing, Direct Connection, phone names) and
   Saving & OBS (save folders, OBS feeds, any window). "Open to the Stage" and "Reopen slots' own
   windows" are together under General › When Mirror Wall starts. Each section has a one-line

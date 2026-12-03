@@ -103,6 +103,18 @@ struct SettingsView: View {
             }
 
             Section {
+                Picker("Phones on the Stage", selection: $stagePhones) {
+                    ForEach(SlotStore.StagePhones.allCases) { choice in
+                        Text(choice.title).tag(choice.rawValue)
+                    }
+                }
+            } header: {
+                Text("Stage")
+            } footer: {
+                SettingNote("Which phones the Stage shows without a scene.", more: "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.")
+            }
+
+            Section {
                 Picker("Show", selection: Binding(
                     get: { StandbyChoice(store.defaultStandby) },
                     set: { choice in
@@ -135,18 +147,6 @@ struct SettingsView: View {
                 Text("Bezels")
             } footer: {
                 SettingNote("On the wall and in own windows. Recordings and screenshots never have one.", more: "The bezel is styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu › Bezel can still turn its own off or on. The OBS (Syphon) feed stays bare unless a slot's ⋯ menu › Bezel › In the OBS Feed is on.")
-            }
-
-            Section {
-                Picker("Phones on the Stage", selection: $stagePhones) {
-                    ForEach(SlotStore.StagePhones.allCases) { choice in
-                        Text(choice.title).tag(choice.rawValue)
-                    }
-                }
-            } header: {
-                Text("Stage")
-            } footer: {
-                SettingNote("Which phones the Stage shows without a scene.", more: "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.")
             }
         }
         .formStyle(.grouped)
