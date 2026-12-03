@@ -90,7 +90,9 @@ enum MacWindowCatalog {
         let own = Bundle.main.bundleIdentifier
         let found: [MacOpenWindow] = content.windows.compactMap { window in
             guard window.windowLayer == 0, window.frame.width >= 40, window.frame.height >= 40,
-                  let app = window.owningApplication, app.bundleIdentifier != own else { return nil }
+                  let app = window.owningApplication, app.bundleIdentifier != own,
+                  // macOS's own permission questions are windows too, and never ones to show.
+                  !app.bundleIdentifier.hasPrefix("com.apple.universalaccess") else { return nil }
             let title = (window.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             // Windows without a title (helpers, menu bar extras) aren't ones to pick.
             guard !title.isEmpty else { return nil }

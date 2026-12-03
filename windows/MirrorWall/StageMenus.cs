@@ -134,6 +134,11 @@ internal sealed class StageMenus
         switch (item.Kind)
         {
             case StageSourceKind.Window:
+                var source = Stage.WindowSource(item);
+                yield return Menus.Item("Show Mouse Pointer", () =>
+                {
+                    if (source != null) source.ShowsPointer = !source.ShowsPointer;
+                }, isChecked: source?.ShowsPointer ?? true, enabled: source != null);
                 yield return Menus.Item("Choose Another Window…", () => Stage.ChooseWindow(item, owner()), enabled: StageWindowSource.IsSupported);
                 yield return new Separator();
                 break;

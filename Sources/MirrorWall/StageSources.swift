@@ -239,6 +239,12 @@ final class StageWindowSource: ObservableObject {
     /// Whether macOS has the window on screen: not when it's minimized, hidden or on another
     /// desktop, when its picture stops moving. Nil when this macOS doesn't say which window it is.
     @Published private(set) var onScreen: Bool?
+    /// Whether the mouse pointer is drawn in the picture, when it's over the window. On by default,
+    /// and never while macOS isn't drawing the window: macOS still puts the pointer where a
+    /// minimized or hidden window was.
+    @Published var showsPointer = true {
+        didSet { if showsPointer != oldValue { applyPointer() } }
+    }
 
     /// The window's ID, when macOS said which window it is.
     let windowID: CGWindowID?
@@ -334,10 +340,19 @@ final class StageWindowSource: ObservableObject {
         configuration.minimumFrameInterval = CMTime(value: 1, timescale: 60)
         configuration.pixelFormat = kCVPixelFormatType_32BGRA
         configuration.queueDepth = 4
-        configuration.showsCursor = true
+        configuration.showsCursor = wantsPointer
         configuration.ignoreShadowsSingleWindow = true
         configuration.colorSpaceName = CGColorSpace.sRGB
         return configuration
+    }
+
+    private var wantsPointer: Bool { showsPointer && onScreen != false }
+
+    /// Draws or hides the pointer as the setting and the window's state say.
+    private func applyPointer() {
+        guard let stream, let configuration, configuration.showsCursor != wantsPointer else { return }
+        configuration.showsCursor = wantsPointer
+        Task { try? await stream.updateConfiguration(configuration) }
     }
 
     /// Follows the window as it's resized, so the picture keeps the window's own pixels.
@@ -365,7 +380,10 @@ final class StageWindowSource: ObservableObject {
             if size != pixelSize { pixelSize = size }
         }
         let onScreenNow = windowID.flatMap(Self.isOnScreen)
-        if onScreenNow != onScreen { onScreen = onScreenNow }
+        if onScreenNow != onScreen {
+            onScreen = onScreenNow
+            applyPointer()
+        }
         if let windowID, let title = Self.title(of: windowID), title != currentTitle {
             currentTitle = title
             onTitleChange?(title)

@@ -678,6 +678,9 @@ struct StageItemMenuItems: View {
     var body: some View {
         switch item.kind {
         case .window:
+            if let source = stage.windowSource(for: item) {
+                StagePointerToggle(source: source)
+            }
             Button("Choose Another Window…") { stage.chooseWindow(for: item) }
             Divider()
         case .camera:
@@ -706,6 +709,15 @@ struct StageItemMenuItems: View {
         Divider()
         Button("Remove from Stage") { stage.remove(item) }
             .disabled(locked)
+    }
+}
+
+/// A window's "Show Mouse Pointer" tick, which follows the source so the menu shows how it stands.
+private struct StagePointerToggle: View {
+    @ObservedObject var source: StageWindowSource
+
+    var body: some View {
+        Toggle("Show Mouse Pointer", isOn: $source.showsPointer)
     }
 }
 
