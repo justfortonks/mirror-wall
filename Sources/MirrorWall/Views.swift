@@ -336,8 +336,10 @@ struct SlotTile: View {
                             Text("Screenshot saved")
                         }
                         if let since = slot.recordingSince {
-                            Text("● REC \(Self.format(context.date.timeIntervalSince(since)))")
-                                .foregroundStyle(.red)
+                            // A failed recording says so here, not only in the tooltip: it may not be
+                            // saving until the next file starts.
+                            Text("\(slot.recordingError == nil ? "●" : "⚠︎") REC \(Self.format(context.date.timeIntervalSince(since)))\(slot.recordingError == nil ? "" : " · not saving")")
+                                .foregroundStyle(slot.recordingError == nil ? .red : .orange)
                                 .help(slot.recordingError ?? "Recording to \(SaveFolders.recordings.path)")
                         }
                         Text(statusText(now: context.date))

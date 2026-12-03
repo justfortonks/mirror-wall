@@ -224,7 +224,7 @@ internal sealed class Slot : Observable
 
         var arguments = Config.UxPlayArguments(MaxFrameRate, AllowedDevices, SharpPicture, Settings.Current.ReceiverTagValue());
         var newProcess = new ReceiverProcess(uxplay, arguments,
-            onLine: line => { if (generation == currentGeneration) Append(line); },
+            onLine: line => { if (generation == currentGeneration) Append(line, fromReceiver: true); },
             onExit: status => { if (generation == currentGeneration) ProcessExited(status); });
         try
         {
@@ -468,8 +468,15 @@ internal sealed class Slot : Observable
         var newRecorder = new SlotRecorder(SaveFolders.Recordings, PhoneName ?? Config.LastPhoneName ?? Name);
         newRecorder.OnError = message => dispatcher.BeginInvoke(() =>
         {
-            RecordingError = message;
             Append($"Recording: {message}");
+            // A recording already stopped can still report finishing its last file.
+            if (IsCurrent(newRecorder)) RecordingError = message;
+        });
+        newRecorder.OnRecovered = () => dispatcher.BeginInvoke(() =>
+        {
+            if (!IsCurrent(newRecorder)) return;
+            RecordingError = null;
+            Append("Recording: writing again");
         });
         lock (recorderGate)
         {
@@ -484,6 +491,11 @@ internal sealed class Slot : Observable
         RecordingError = null;
         RecordingSince = DateTime.Now;
         Append($"Recording to {SaveFolders.Recordings}");
+    }
+
+    private bool IsCurrent(SlotRecorder candidate)
+    {
+        lock (recorderGate) return ReferenceEquals(recorder, candidate);
     }
 
     /// <param name="wait">true when quitting, so the file is complete before the app exits.</param>
@@ -788,9 +800,12 @@ internal sealed class Slot : Observable
 
     // MARK: UI thread
 
-    private void Append(string line)
+    /// <summary>Logs a line. Only the receiver's own output is read for events: Mirror Wall's lines
+    /// can quote a phone's name, and a name like "x connection request from y with deviceID z" must
+    /// not look like the receiver reporting a phone.</summary>
+    private void Append(string line, bool fromReceiver = false)
     {
-        var uxplayEvent = UxPlayEvent.Parse(line);
+        var uxplayEvent = fromReceiver ? UxPlayEvent.Parse(line) : null;
         // Latency reports come every second; they feed the stats overlay, not the log.
         if (uxplayEvent is not UxPlayEvent.VideoLatency)
         {

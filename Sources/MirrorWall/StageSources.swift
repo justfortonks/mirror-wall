@@ -448,12 +448,9 @@ final class StageCameraSource: ObservableObject {
             return
         }
         name = device.localizedName
+        let input: AVCaptureDeviceInput
         do {
-            let input = try AVCaptureDeviceInput(device: device)
-            session.beginConfiguration()
-            for existing in session.inputs { session.removeInput(existing) }
-            if session.canAddInput(input) { session.addInput(input) }
-            session.commitConfiguration()
+            input = try AVCaptureDeviceInput(device: device)
         } catch {
             status = .notFound
             return
@@ -462,7 +459,16 @@ final class StageCameraSource: ObservableObject {
         pixelSize = CGSize(width: CGFloat(dimensions.width), height: CGFloat(dimensions.height))
         status = .live
         let session = session
-        queue.async { if !session.isRunning { session.startRunning() } }
+        // Configured on the camera's queue, where it's started and stopped: AVFoundation raises an
+        // exception, which ends the app, if one thread starts a session while another configures it
+        // (a camera plugged back in just as the Stage opens).
+        queue.async {
+            session.beginConfiguration()
+            for existing in session.inputs { session.removeInput(existing) }
+            if session.canAddInput(input) { session.addInput(input) }
+            session.commitConfiguration()
+            if !session.isRunning { session.startRunning() }
+        }
     }
 }
 

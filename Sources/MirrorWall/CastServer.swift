@@ -64,7 +64,16 @@ final class CastServer {
         }
     }
 
+    /// A slot shows one phone; a few more may be saying hello or being turned away at once, but
+    /// past this many, more connections are dropped unanswered (something on the network flooding
+    /// the port, not phones).
+    static let connectionLimit = 8
+
     private func accept(_ nwConnection: NWConnection) {
+        guard connections.count < Self.connectionLimit else {
+            nwConnection.cancel()
+            return
+        }
         let connection = CastConnection(nwConnection, queue: queue)
         connections.append(connection)
         connection.onEnded = { [weak self, weak connection] in
@@ -101,6 +110,9 @@ final class CastConnection {
 
     /// A phone pairs within this long of saying hello, or the connection ends.
     static let pairingTimeLimit: TimeInterval = 150
+    /// A phone says hello within this long of connecting (the app does at once), or the connection
+    /// ends, so a connection that never speaks doesn't hold a place for good.
+    static let helloTimeLimit: TimeInterval = 10
 
     /// The secure handshake under way (queue only).
     private var handshake: Handshake?
@@ -142,6 +154,10 @@ final class CastConnection {
         }
         connection.start(queue: queue)
         receive()
+        queue.asyncAfter(deadline: .now() + Self.helloTimeLimit) { [weak self] in
+            guard let self, !self.ended, !self.saidHello else { return }
+            self.close()
+        }
     }
 
     /// Decides, from the phone's hello, whether the connection is secured, and runs the handshake

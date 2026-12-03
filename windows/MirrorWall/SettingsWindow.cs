@@ -191,7 +191,7 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(onlyTicked);
         if (store.KnownPhones.Count == 0) Note("Phones appear here once they've mirrored to this PC.", 0.7);
         foreach (var phone in store.KnownPhones) content.Children.Add(PhoneRow(phone));
-        Note("Off: any iPhone on your network can mirror to a slot. Changing this restarts the slots, so phones mirroring now will need to reconnect. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.");
+        Note("Off: any iPhone or Android phone on your network can mirror to a slot. When Android pairing is required, being paired is what lets Android phones in, not a tick here. Changing this restarts the slots, so phones mirroring now will need to reconnect. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.");
 
         Header("Android pairing");
         var requirePairing = new CheckBox { Content = "Require pairing for Android phones", IsChecked = store.RequireCastPairing };

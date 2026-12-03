@@ -81,7 +81,7 @@ internal sealed class LogWindow : Window
     }
 }
 
-/// <summary>Renames a slot: the name the iPhone shows in Screen Mirroring.</summary>
+/// <summary>Renames a slot: the name iPhones show in Screen Mirroring and Android phones in Mirror Wall Cast.</summary>
 internal static class RenameDialog
 {
     public static void Show(Window owner, Slot slot, SlotStore store)
@@ -98,7 +98,7 @@ internal static class RenameDialog
         var box = new TextBox { Text = slot.Name, MaxLength = 60, Width = 340, Margin = new Thickness(0, 10, 0, 0) };
         var message = new TextBlock
         {
-            Text = $"This is the name the iPhone shows in Screen Mirroring, up to {SlotConfig.MaxNameLength} characters. The slot restarts, so a phone mirroring to it will need to reconnect.",
+            Text = $"This is the name iPhones show in Screen Mirroring and Android phones in Mirror Wall Cast, up to {SlotConfig.MaxNameLength} characters. The slot restarts, so a phone mirroring to it will need to reconnect.",
             TextWrapping = TextWrapping.Wrap,
             Width = 340,
         };

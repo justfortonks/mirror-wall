@@ -44,12 +44,24 @@ internal sealed class SlotRecorder
     public volatile string BaseName;
     /// <summary>Called (on any thread) with a message when writing fails.</summary>
     public Action<string>? OnError { get; set; }
+    /// <summary>Called (on the recorder's thread) when a picture is written again after a failure.</summary>
+    public Action? OnRecovered { get; set; }
+    /// <summary>Whether something failed since the last picture written. Recorder's thread only.</summary>
+    private bool failing;
+    /// <summary>When <see cref="EndFile"/> asked for the current file to end (a <see cref="Clock.Now"/>
+    /// time), until the recorder's thread has ended it. Under <see cref="endGate"/>.</summary>
+    private double? endAt;
+    private readonly object endGate = new();
 
     public SlotRecorder(string folder, string baseName)
     {
         this.folder = folder;
         BaseName = baseName;
-        thread = new Thread(() => { foreach (var job in work.GetConsumingEnumerable()) job(); })
+        thread = new Thread(() =>
+        {
+            foreach (var job in work.GetConsumingEnumerable()) job();
+            EndIfAsked(double.MaxValue);
+        })
         {
             Name = "Mirror Wall recorder",
             IsBackground = true,
@@ -66,11 +78,29 @@ internal sealed class SlotRecorder
         if (!work.TryAdd(() => Write(held, rtp, arrival))) held.Release();
     }
 
-    /// <summary>Finishes the current file but keeps recording: the next picture starts a new one.</summary>
+    /// <summary>Finishes the current file but keeps recording: the next picture starts a new one.
+    /// Never waits: it's called on the UI thread, and the queue may be full behind a slow encoder.
+    /// The recorder's thread ends the file before the first picture that arrived after this call,
+    /// or as soon as it's idle.</summary>
     public void EndFile()
     {
-        double now = Clock.Now;
-        work.Add(() => Finish(now));
+        lock (endGate) endAt ??= Clock.Now;
+        // Wakes the thread if it's idle. If the queue is full it's busy, and the next picture ends the file.
+        work.TryAdd(() => EndIfAsked(double.MaxValue));
+    }
+
+    /// <summary>Recorder's thread: ends the current file if <see cref="EndFile"/> asked for it at or
+    /// before <paramref name="arrival"/>.</summary>
+    private void EndIfAsked(double arrival)
+    {
+        double at;
+        lock (endGate)
+        {
+            if (endAt is not double asked || arrival < asked) return;
+            at = asked;
+            endAt = null;
+        }
+        Finish(at);
     }
 
     /// <summary>Finishes the current file and stops for good, waiting until the file is complete.</summary>
@@ -85,6 +115,7 @@ internal sealed class SlotRecorder
     {
         try
         {
+            EndIfAsked(arrival);
             if (writer == null)
             {
                 if (arrival < retryAfter) return;
@@ -99,10 +130,15 @@ internal sealed class SlotRecorder
             writer.Write(picture, clock.Time(rtp, arrival));
             last?.Release();
             last = picture.Retain();
+            if (failing)
+            {
+                failing = false;
+                OnRecovered?.Invoke();
+            }
         }
         catch (InvalidOperationException error)
         {
-            OnError?.Invoke($"recording failed: {error.Message}");
+            Report($"recording failed: {error.Message}");
             Abandon();
             retryAfter = arrival + RetryDelay;
         }
@@ -128,7 +164,7 @@ internal sealed class SlotRecorder
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or DllNotFoundException or NotSupportedException)
         {
-            OnError?.Invoke($"couldn't record to {Path.GetFileName(path)}: {error.Message}");
+            Report($"couldn't record to {Path.GetFileName(path)}: {error.Message}");
             writer = null;
         }
     }
@@ -144,9 +180,16 @@ internal sealed class SlotRecorder
         }
         catch (InvalidOperationException error)
         {
-            OnError?.Invoke($"recording failed: {error.Message}");
+            Report($"recording failed: {error.Message}");
         }
         Abandon();
+    }
+
+    /// <summary>Reports a failure, which the slot shows until a picture is written again.</summary>
+    private void Report(string message)
+    {
+        failing = true;
+        OnError?.Invoke(message);
     }
 
     private void Abandon()

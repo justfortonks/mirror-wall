@@ -241,10 +241,20 @@ internal sealed class SlotStore : Observable
         window.Activate();
     }
 
+    /// <summary>Phones turned away are remembered too (so they can be allowed), and an Android phone
+    /// names its own ID, so the list is capped: past this, the oldest phones not allowed are dropped.</summary>
+    public const int KnownPhonesLimit = 100;
+
     private void Remember(KnownPhone phone)
     {
         settings.KnownPhones.RemoveAll(known => known.DeviceId == phone.DeviceId);
         settings.KnownPhones.Insert(0, phone);
+        while (settings.KnownPhones.Count > KnownPhonesLimit)
+        {
+            int oldest = settings.KnownPhones.FindLastIndex(known => !settings.AllowedDevices.Contains(known.DeviceId));
+            if (oldest < 0) break;
+            settings.KnownPhones.RemoveAt(oldest);
+        }
         settings.Save();
         Changed(nameof(KnownPhones));
     }

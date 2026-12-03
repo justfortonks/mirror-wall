@@ -219,7 +219,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Who can mirror")
                 } footer: {
-                    Text("Off: any iPhone on your network can mirror to a slot. Changing this restarts the slots, so phones mirroring now will need to reconnect. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
+                    Text("Off: any iPhone or Android phone on your network can mirror to a slot. When Android pairing is required, being paired is what lets Android phones in, not a tick here. Changing this restarts the slots, so phones mirroring now will need to reconnect. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

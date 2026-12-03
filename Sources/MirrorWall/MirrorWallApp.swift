@@ -200,6 +200,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var noNap: NSObjectProtocol?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        // A second copy (say, one opened from the disk image while the installed one runs) would
+        // fight the first over the slots' ports and names, so it shows the first and leaves.
+        if let other = Self.otherRunningCopy() {
+            other.activate()
+            exit(0)
+        }
         // Needed when launched with `swift run` rather than from an app bundle.
         NSApp.setActivationPolicy(.regular)
         showAppIcon()
@@ -236,14 +242,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.applicationIconImage = icon
     }
 
+    /// Another Mirror Wall already running from any copy of the app, if there is one.
+    private static func otherRunningCopy() -> NSRunningApplication? {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return nil }
+        let me = ProcessInfo.processInfo.processIdentifier
+        return NSRunningApplication.runningApplications(withBundleIdentifier: bundleID)
+            .first { $0.processIdentifier != me && !$0.isTerminated }
+    }
+
     /// Ctrl-C or kill would otherwise end the app without stopping its uxplay processes,
-    /// leaving them holding the slots' ports and names.
+    /// leaving them holding the slots' ports and names, or finishing its recordings.
     private func stopReceiversOnSignals() {
         for signalNumber in [SIGINT, SIGTERM, SIGHUP] {
             signal(signalNumber, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: signalNumber, queue: .main)
             source.setEventHandler { [weak self] in
-                self?.store.stopAll()
+                self?.shutDown()
                 exit(0)
             }
             source.resume()
@@ -252,6 +266,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        shutDown()
+    }
+
+    /// Finishes recordings (waiting, so each file is complete) and stops the receivers and feeds.
+    private func shutDown() {
         store.prepareForTermination()
         store.stopAllRecordings(wait: true)
         store.stopAll()
