@@ -23,15 +23,15 @@ struct MirrorWallApp: App {
                     .keyboardShortcut("n", modifiers: [.command, .shift])
                 Button("Choose uxplay…") { appDelegate.store.chooseUxPlay() }
                 Divider()
-                Button("Record All Slots") { appDelegate.store.startAllRecordings() }
+                Button("Record All") { appDelegate.store.startAllRecordings() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Stop All Recordings") { appDelegate.store.stopAllRecordings() }
                     .keyboardShortcut(".", modifiers: [.command, .shift])
-                Button("Show Recordings in Finder") { appDelegate.store.showRecordings() }
+                Button("Open Recordings Folder") { appDelegate.store.showRecordings() }
                 Divider()
-                Button("Screenshot All Slots") { appDelegate.store.screenshotAll() }
-                Button("Show Screenshots in Finder") { Screenshots.showInFinder() }
-                Button("Show Logs in Finder") { SaveFolders.showLogsInFinder() }
+                Button("Screenshot All") { appDelegate.store.screenshotAll() }
+                Button("Open Screenshots Folder") { Screenshots.showInFinder() }
+                Button("Open Logs Folder") { SaveFolders.showLogsInFinder() }
                 Button("Collect Logs…") { appDelegate.store.collectLogs() }
                 if WindowFeedStore.isAvailable {
                     Divider()
@@ -53,6 +53,7 @@ struct MirrorWallApp: App {
             SettingsView()
                 .environmentObject(appDelegate.store)
         }
+        .windowResizability(.contentMinSize)
 
         MenuBarExtra(isInserted: $showsMenuBarIcon) {
             MenuBarMenu(store: appDelegate.store)
@@ -93,7 +94,7 @@ struct MenuBarMenu: View {
         if store.isAnyRecording {
             Button("Stop All Recordings") { store.stopAllRecordings() }
         } else {
-            Button("Record All Slots") { store.startAllRecordings() }
+            Button("Record All") { store.startAllRecordings() }
         }
         WindowFeedItems(feeds: .shared)
         SavedFilesItems(store: store)
@@ -117,13 +118,14 @@ struct MenuBarSlotItem: View {
         Button("\(dot) \(slot.name): \(status)") { store.openOwnWindow(slot) }
     }
 
+    /// The same colours as the wall's status dots (Theme.statusColor).
     private var dot: String {
-        if slot.isPictureStuck { return "🟠" }
+        if slot.isPictureStuck { return "🔴" }
         switch slot.state {
         case .live: return "🟢"
-        case .waiting, .connecting, .paused: return "🟡"
+        case .connecting, .paused: return "🟡"
         case .disconnected: return "🟠"
-        case .stopped: return "⚪️"
+        case .waiting, .stopped: return "⚪️"
         case .failed: return "🔴"
         }
     }
@@ -143,13 +145,13 @@ struct MenuBarSlotItem: View {
     }
 }
 
-/// View › Pop-out Window Size: the size of slots' own windows, and the Custom lock.
+/// View › Own Window Size: the size of slots' own windows, and the Custom lock.
 struct PopOutSizeCommands: Commands {
     @ObservedObject var store: SlotStore
 
     var body: some Commands {
         CommandGroup(after: .toolbar) {
-            Menu("Pop-out Window Size") {
+            Menu("Own Window Size") {
                 PopOutSizeItems(store: store)
             }
         }

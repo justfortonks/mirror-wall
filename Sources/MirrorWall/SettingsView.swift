@@ -2,7 +2,9 @@ import MirrorCore
 import SwiftUI
 
 /// Mirror Wall › Settings, in tabs: General (staying awake, the menu bar icon, save folders,
-/// alerts), Wall (standby picture, bezels), OBS, and Phones (who can mirror).
+/// alerts, updates), Wall (standby picture, bezels, Android QR codes, free slots), Stage,
+/// Phones (who can mirror) and OBS. Each section's note is one line, with the rest behind
+/// "More about this…".
 struct SettingsView: View {
     @EnvironmentObject private var store: SlotStore
     /// The Direct Connection PIN as typed, before it's four digits.
@@ -15,6 +17,7 @@ struct SettingsView: View {
     @AppStorage(Updater.channelKey) private var updateChannel = UpdateChannel.stable.rawValue
     @AppStorage(SlotStore.opensToStageKey) private var opensToStage = false
     @AppStorage(SlotStore.androidQRKey) private var showsAndroidQR = true
+    @AppStorage(SlotStore.emptySlotsInWallKey) private var emptySlotsInWall = false
     @AppStorage(SlotStore.stagePhonesKey) private var stagePhones = SlotStore.StagePhones.none.rawValue
     @AppStorage(PhoneModelDirectory.enabledKey) private var looksUpPhoneModels = false
     /// Counts the names PhoneModelDirectory has looked up, so the phone list below redraws with them.
@@ -32,9 +35,7 @@ struct SettingsView: View {
                 } header: {
                     Text("While mirroring")
                 } footer: {
-                    Text("Awake also covers recording, and ends once no phone is mirroring. Closing the lid or choosing Sleep still works. With the menu bar icon, closing the wall's window leaves Mirror Wall running, so phones keep mirroring to their own windows and OBS; quit from the icon's menu or with ⌘Q.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("Awake ends once no phone is mirroring or recording.", more: "Closing the lid or choosing Sleep still works. With the menu bar icon, closing the wall's window leaves Mirror Wall running, so phones keep mirroring to their own windows and OBS; quit from the icon's menu.")
                 }
 
                 Section {
@@ -49,9 +50,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Alerts")
                 } footer: {
-                    Text("It keeps bouncing until you click Mirror Wall. macOS doesn't bounce it while Mirror Wall is the app in front.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("It keeps bouncing until you click Mirror Wall.", more: "macOS doesn't bounce it while Mirror Wall is the app in front.")
                 }
 
                 Section {
@@ -63,9 +62,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Phone names")
                 } footer: {
-                    Text("Mirror Wall knows the names of the iPhones out when it was built. For a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, such as iPhone18,5, and remembers the answer. Off, the default: a newer phone shows its model code until Mirror Wall is updated. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("Off: a newer iPhone shows its model code, such as iPhone18,5, until Mirror Wall is updated.", more: "Mirror Wall knows the names of the iPhones out when it was built. On: for a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, and remembers the answer. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.")
                 }
 
                 Section {
@@ -76,9 +73,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Updates")
                 } footer: {
-                    Text("With Beta, Check for Update lists every test build on offer and the newest release, to install whichever you choose. To go back, choose Stable, then Check for Update › Go Back, or pick the release from the Beta list. Mirror Wall only checks when you choose Mirror Wall › Check for Update.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("Mirror Wall only checks when you choose Mirror Wall › Check for Update.", more: "With Beta, Check for Update lists every test build on offer and the newest release, to install whichever you choose. To go back, choose Stable, then Check for Update › Go Back, or pick the release from the Beta list.")
                 }
             }
             .formStyle(.grouped)
@@ -106,22 +101,18 @@ struct SettingsView: View {
                 } header: {
                     Text("Standby picture")
                 } footer: {
-                    Text("What every slot, and its own window, shows while no phone is mirroring. A slot can have its own from its ⋯ menu. Images are scaled to fit, with black bars if the shape differs.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("What empty slots and their own windows show. A slot's ⋯ menu can choose its own.", more: "Images are scaled to fit, with black bars if the shape differs.")
                 }
 
                 Section {
-                    Toggle("Show a phone frame around every slot", isOn: Binding(
+                    Toggle("Show a bezel around every phone", isOn: Binding(
                         get: { store.bezelsForAllSlots },
                         set: { store.setBezelsForAllSlots($0) }
                     ))
                 } header: {
-                    Text("Phone bezels")
+                    Text("Bezels")
                 } footer: {
-                    Text("Draws the phone around its picture, on the wall and in the slot's own window, styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu can still turn its own frame off or on. Recordings and screenshots stay unframed; the OBS (Syphon) feed does too unless a slot's ⋯ menu › Phone Bezel › In the OBS Feed is on.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("On the wall and in own windows. Recordings and screenshots never have one.", more: "The bezel is styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu › Bezel can still turn its own off or on. The OBS (Syphon) feed stays bare unless a slot's ⋯ menu › Bezel › In the OBS Feed is on.")
                 }
 
                 Section {
@@ -129,11 +120,22 @@ struct SettingsView: View {
                 } header: {
                     Text("Android")
                 } footer: {
-                    Text("Over an empty slot on the wall, with its address under it, to scan with Mirror Wall Cast on an Android phone. It only says where the slot is and adds no security. It never appears in a slot's own window, on the Stage or in the OBS feed. A slot's ⋯ menu › Android Address… shows it in a window.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("Only on the wall; never in own windows, on the Stage or in OBS.", more: "The code and the address under it are for scanning with Mirror Wall Cast on an Android phone. They only say where the slot is and add no security. A slot's ⋯ menu › Connection › Android Address… shows them in a window.")
                 }
 
+                Section {
+                    Toggle("Keep empty slots in the wall", isOn: $emptySlotsInWall)
+                } header: {
+                    Text("Free slots")
+                } footer: {
+                    SettingNote("Off: slots with no phone move to a narrow Free slots column beside the wall, so phones that are mirroring get the room.", more: "A slot moves onto the wall as soon as a phone connects to it. With no phone mirroring, every slot is on the wall. On: every slot keeps its place in the wall.")
+                }
+
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("Wall", systemImage: "rectangle.grid.2x2") }
+
+            Form {
                 Section {
                     Toggle("Open to the Stage when Mirror Wall starts", isOn: $opensToStage)
                     Picker("Phones on the Stage", selection: $stagePhones) {
@@ -144,49 +146,12 @@ struct SettingsView: View {
                 } header: {
                     Text("Stage")
                 } footer: {
-                    Text("Opening to the Stage keeps the wall closed at launch, and clicking the Dock icon brings back the Stage; the wall is still in Window › Show Wall. Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("Opening to the Stage keeps the wall closed at launch; Window › Show Wall brings it back.", more: "Clicking the Dock icon then brings back the Stage. Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects.")
                 }
-
             }
             .formStyle(.grouped)
-            .tabItem { Label("Wall", systemImage: "rectangle.grid.2x2") }
+            .tabItem { Label("Stage", systemImage: "rectangle.inset.filled.on.rectangle") }
 
-            Form {
-                Section {
-                    Toggle("Send every slot to OBS (Syphon)", isOn: Binding(
-                        get: { store.obsFeedForAllSlots },
-                        set: { store.setOBSFeedForAllSlots($0) }
-                    ))
-                    Toggle("Reopen slots' own windows when Mirror Wall starts", isOn: Binding(
-                        get: { store.reopensOwnWindows },
-                        set: { store.setReopensOwnWindows($0) }
-                    ))
-                } header: {
-                    Text("OBS and own windows")
-                } footer: {
-                    Text("Sending to OBS applies to every slot, including ones you add later; a slot's ⋯ menu can still turn its own feed off or on. Own windows that were open when Mirror Wall quit stay closed unless the second switch is on.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-
-                if WindowFeedStore.isAvailable {
-                    Section {
-                        Button("Send a Window to OBS (Syphon)…") { WindowFeedStore.shared.pickWindow() }
-                        Button("Windows Sent to OBS") { WindowFeedStore.shared.showList() }
-                    } header: {
-                        Text("Any window")
-                    } footer: {
-                        Text("Sends any Mac window, such as Screen Sharing, to OBS as a Syphon feed. Keep the window open (it can be behind other windows): macOS stops drawing a minimized window. Sending stops when Mirror Wall quits.")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
-                    }
-                }
-
-            }
-            .formStyle(.grouped)
-            .tabItem { Label("OBS", systemImage: "video") }
 
             Form {
                 Section {
@@ -219,9 +184,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Who can mirror")
                 } footer: {
-                    Text("Off: any iPhone or Android phone on your network can mirror to a slot. When Android pairing is required, being paired is what lets Android phones in, not a tick here. Changing this restarts the slots, so phones mirroring now will need to reconnect. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("Off: any phone on your network can mirror. Changing this restarts the slots.", more: "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
                 }
 
                 Section {
@@ -249,9 +212,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Android pairing")
                 } footer: {
-                    Text("Off, the default: any Android phone on your network can share to a slot, as before. On: an Android phone has to be paired once before it can share to this Mac. When it first connects, Mirror Wall shows a QR code to scan in Mirror Wall Cast, with a code to type if scanning isn't possible. After that it connects on its own, and Mirror Wall checks it's the phone that was paired. A paired phone's picture is encrypted on the way, whether this is on or off. When on, the allow-list above doesn't apply to Android phones: being paired is what lets them in. iPhones aren't affected. Applies to phones that connect from now on.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("On: each Android phone scans a QR code once, then connects on its own.", more: "Off, the default: any Android phone on your network can share to a slot. On: when a phone first connects, Mirror Wall shows a QR code to scan in Mirror Wall Cast, with a code to type if scanning isn't possible; after that Mirror Wall checks it's the phone that was paired. A paired phone's picture is encrypted on the way, whether this is on or off. When on, the allow-list above doesn't apply to Android phones. iPhones aren't affected. Applies to phones that connect from now on.")
                 }
 
                 Section {
@@ -276,16 +237,45 @@ struct SettingsView: View {
                 } header: {
                     Text("Direct connection")
                 } footer: {
-                    Text("For Wi-Fi that stops devices seeing each other, such as guest networks. Turn it on in a slot's ⋯ menu: iPhones then reach that slot over the direct link AirDrop uses, so the phone and this Mac keep their own internet connection. Needs Wi-Fi and Bluetooth on, and AirPlay Receiver turned on in System Settings. Each iPhone asks for this PIN, four digits other than 0000, the first time it mirrors to such a slot. Changing the PIN restarts those slots.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                    SettingNote("For guest Wi-Fi. Turn it on for a slot in its ⋯ menu › Connection.", more: "For Wi-Fi that stops devices seeing each other. iPhones then reach that slot over the direct link AirDrop uses, so the phone and this Mac keep their own internet connection. Needs Wi-Fi and Bluetooth on, and AirPlay Receiver turned on in System Settings. Each iPhone asks for this PIN, four digits other than 0000, the first time it mirrors to such a slot. Changing the PIN restarts those slots.")
                 }
 
             }
             .formStyle(.grouped)
             .tabItem { Label("Phones", systemImage: "iphone") }
+
+            Form {
+                Section {
+                    Toggle("Send every slot to OBS (Syphon)", isOn: Binding(
+                        get: { store.obsFeedForAllSlots },
+                        set: { store.setOBSFeedForAllSlots($0) }
+                    ))
+                    Toggle("Reopen slots' own windows when Mirror Wall starts", isOn: Binding(
+                        get: { store.reopensOwnWindows },
+                        set: { store.setReopensOwnWindows($0) }
+                    ))
+                } header: {
+                    Text("OBS and own windows")
+                } footer: {
+                    SettingNote("A slot's ⋯ menu can still turn its own feed off or on.", more: "Sending to OBS applies to every slot, including ones you add later. Own windows that were open when Mirror Wall quit stay closed unless the second switch is on.")
+                }
+
+                if WindowFeedStore.isAvailable {
+                    Section {
+                        Button("Send a Window to OBS (Syphon)…") { WindowFeedStore.shared.pickWindow() }
+                        Button("Windows Sent to OBS") { WindowFeedStore.shared.showList() }
+                    } header: {
+                        Text("Any window")
+                    } footer: {
+                        SettingNote("Keep the window open: macOS stops drawing a minimized one.", more: "Sends any Mac window, such as Screen Sharing, to OBS as a Syphon feed. The window can be behind other windows. Sending stops when Mirror Wall quits.")
+                    }
+                }
+
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("OBS", systemImage: "video") }
         }
-        .frame(width: 500, height: 480)
+        .frame(minWidth: 520, idealWidth: 560, minHeight: 480, idealHeight: 620)
         .onReceive(NotificationCenter.default.publisher(for: .phoneModelNamesChanged)) { _ in
             phoneNamesRevision += 1
         }
@@ -328,5 +318,35 @@ struct SettingsView: View {
             }
             Button("Choose…") { DispatchQueue.main.async { SaveFolders.choose(kind) } }
         }
+    }
+}
+
+/// A Settings section's note: one line, with the rest behind "More about this…".
+struct SettingNote: View {
+    let summary: String
+    let more: String?
+    @State private var expanded = false
+
+    init(_ summary: String, more: String? = nil) {
+        self.summary = summary
+        self.more = more
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(summary)
+            if let more {
+                if expanded {
+                    Text(more)
+                }
+                Button(expanded ? "Less" : "More about this…") {
+                    withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() }
+                }
+                .buttonStyle(.link)
+            }
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+        .fixedSize(horizontal: false, vertical: true)
     }
 }

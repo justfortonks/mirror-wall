@@ -96,12 +96,15 @@ final class SlotStore: ObservableObject {
     /// Shows Mirror Wall's icon in the menu bar, and keeps the app running (and mirroring) when
     /// the wall's window is closed. On by default.
     static let menuBarIconKey = "showMenuBarIcon"
-    /// Settings › Wall › Stage: open to the Stage at launch, with the wall tucked away.
+    /// Settings › Stage: open to the Stage at launch, with the wall tucked away.
     static let opensToStageKey = "opensToStage"
-    /// Settings › Wall › Stage › Phones on the Stage (StagePhones).
+    /// Settings › Stage › Phones on the Stage (StagePhones).
     static let stagePhonesKey = "stagePhones"
     /// Settings › Wall › Android: show a QR code for Android phones on empty slots (on by default).
     static let androidQRKey = "showAndroidQR"
+    /// Settings › Wall › Free slots: keep slots with no phone in the wall's grid instead of the
+    /// Free slots column beside it. Off by default.
+    static let emptySlotsInWallKey = "emptySlotsInWall"
 
     /// Which phones the Stage shows, chosen in Settings › Wall › Stage.
     enum StagePhones: String, CaseIterable, Identifiable {

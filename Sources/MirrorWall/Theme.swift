@@ -31,17 +31,20 @@ enum Theme: String, CaseIterable, Identifiable {
     /// Recording dots and buttons, and trouble.
     var red: Color { .red }
 
-    /// A slot's status dot: its state's colour, or orange while its picture is stuck.
+    /// A slot's status dot: its state's colour, or red while its picture is stuck. The one place
+    /// these colours are set, for the wall, the Stage and the status strip.
     func statusColor(_ slot: Slot) -> Color {
-        slot.isPictureStuck ? .orange : statusColor(slot.state)
+        slot.isPictureStuck ? .red : statusColor(slot.state)
     }
 
+    /// Green live; yellow on the way (connecting) or about to drop (screen off); orange gone;
+    /// red a problem; gray idle (waiting for a phone, or stopped).
     func statusColor(_ state: Slot.State) -> Color {
         switch state {
         case .live: return .green
-        case .waiting, .connecting, .paused: return .yellow
+        case .connecting, .paused: return .yellow
         case .disconnected: return .orange
-        case .stopped: return .gray
+        case .waiting, .stopped: return .gray
         case .failed: return .red
         }
     }

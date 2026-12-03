@@ -104,7 +104,12 @@ final class Slot: ObservableObject, Identifiable {
     private var castServer: CastServer?
     /// The Android phone that has the slot, if any. While one does, the slot's uxplay is stopped
     /// so iPhones don't list it.
-    private var castPhone: CastConnection?
+    private var castPhone: CastConnection? {
+        didSet {
+            let android = castPhone != nil
+            if android != viaAndroid { viaAndroid = android }
+        }
+    }
     /// What the connected Android phone said about itself, for naming the log it sends.
     private var castPhoneHello: CastHello?
     /// An Android phone pairing, or proving it's paired, before it can have the slot.
@@ -308,6 +313,9 @@ final class Slot: ObservableObject, Identifiable {
     /// Whether the phone mirroring now came in over the direct iPhone-to-Mac link rather than the
     /// network.
     @Published private(set) var viaDirectLink = false
+
+    /// Whether an Android phone (Mirror Wall Cast) has the slot, rather than an iPhone.
+    @Published private(set) var viaAndroid = false
 
     /// Whether the slot is set to take iPhones over the direct link.
     var wantsDirectLink: Bool { config.directLink == true }
