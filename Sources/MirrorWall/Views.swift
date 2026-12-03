@@ -143,6 +143,7 @@ struct SlotTile: View {
 
     @State private var showingLog = false
     @AppStorage(StatsSetting.key) private var showStats = false
+    @AppStorage(SlotStore.androidQRKey) private var showsAndroidQR = true
     @State private var renaming = false
     @State private var newName = ""
 
@@ -177,6 +178,10 @@ struct SlotTile: View {
             VideoLayerView(renderer: slot.renderer, isShowing: showsPicture)
             if !showsPicture {
                 if !hasStandbyImage { placeholder }
+                // Only here, on the wall: never in the slot's own window, on the Stage or in the OBS feed.
+                if showsAndroidQR, slot.state == .waiting || slot.state == .disconnected {
+                    AndroidQRCode(slot: slot)
+                }
             } else if slot.state == .paused {
                 pausedBanner
             }
@@ -410,6 +415,10 @@ struct SlotTile: View {
                 DispatchQueue.main.async { store.setDirectLink(slot, on: on) }
             }
         ))
+        Button("Android Address…") {
+            // Once the menu has closed: an alert opened from inside it is unreliable.
+            DispatchQueue.main.async { store.showAndroidAddress(for: slot) }
+        }
         Divider()
         Button("Rename…") {
             newName = slot.name
@@ -577,5 +586,65 @@ enum StandbyChoice: Hashable {
         case .blank?: self = .blank
         case .image?: self = .image
         }
+    }
+}
+
+/// A QR code for Android phones over an empty slot's tile on the wall, with the address under it:
+/// scanning it in Mirror Wall Cast shares to this slot. It only says where the slot is; it adds no
+/// security. Drawn by the wall's tile alone, so it never reaches a slot's own window, the Stage or
+/// the OBS feed.
+struct AndroidQRCode: View {
+    @ObservedObject var slot: Slot
+    @State private var image: NSImage?
+    @State private var address = ""
+    @State private var drawnFor = ""
+
+    var body: some View {
+        GeometryReader { proxy in
+            // Left out when the tile is too small to scan from.
+            let side = min(proxy.size.width * 0.55, proxy.size.height * 0.32, 170)
+            if let image, side >= 70 {
+                VStack(spacing: 4) {
+                    Spacer(minLength: 0)
+                    Image(nsImage: image)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: side, height: side)
+                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                    Text("Android: scan with Mirror Wall Cast")
+                        .font(.system(size: 10))
+                    Text(address)
+                        .font(.system(size: 10, design: .monospaced))
+                }
+                .foregroundStyle(.white)
+                .padding(.vertical, 5)
+                .padding(.horizontal, 8)
+                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .frame(maxWidth: .infinity)
+                .padding(.bottom, 10)
+            }
+        }
+        // The address can change (Wi-Fi roaming, VPN), so look again now and then.
+        .task(id: slot.name) {
+            while !Task.isCancelled {
+                refresh()
+                try? await Task.sleep(for: .seconds(15))
+            }
+        }
+    }
+
+    private func refresh() {
+        let port = slot.config.castPort
+        let hosts = ComputerAddress.ipv4()
+        guard let first = hosts.first else {
+            image = nil
+            drawnFor = ""
+            return
+        }
+        let link = ConnectLink.url(hosts: hosts, port: port, name: slot.name)
+        guard link != drawnFor else { return }
+        drawnFor = link
+        address = "\(first):\(port)" + (hosts.count > 1 ? " (+\(hosts.count - 1) more)" : "")
+        image = QRCodeImage.make(for: link)
     }
 }

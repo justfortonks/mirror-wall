@@ -1115,4 +1115,11 @@ final class LogHistoryTests: XCTestCase {
         let names = try FileManager.default.contentsOfDirectory(atPath: history.path).sorted()
         XCTAssertEqual(names, ["slot-1 2026-11-30 10.12.50 (2).log", "slot-1 2026-11-30 10.12.50.log"])
     }
+
+    func testConnectLinkListsEveryAddressThePortAndTheEscapedName() {
+        XCTAssertEqual(
+            ConnectLink.url(hosts: ["192.168.4.23", "10.0.0.5"], port: 7450, name: "Mirror Wall 2 · Studio Mac"),
+            "mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450&name=Mirror%20Wall%202%20%C2%B7%20Studio%20Mac"
+        )
+    }
 }

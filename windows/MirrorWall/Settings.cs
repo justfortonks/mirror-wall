@@ -74,6 +74,8 @@ internal sealed class Settings
     public bool BetaUpdates { get; set; }
     /// <summary>Open the Stage instead of the wall when Mirror Wall starts. Off by default.</summary>
     public bool OpenToStage { get; set; }
+    /// <summary>Show a QR code for Android phones on empty slots (Settings › Wall › Android).</summary>
+    public bool ShowAndroidQr { get; set; } = true;
     /// <summary>Which phones the Stage shows (Settings › Wall › Stage). None at launch by default.</summary>
     public StagePhones StagePhones { get; set; } = StagePhones.None;
     /// <summary>Whether the Stage shows its "Live demo" caption bar. Off until changed.</summary>
