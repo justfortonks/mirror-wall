@@ -660,7 +660,7 @@ private struct StageSourceChip: View {
     }
 
     private var helpText: String {
-        if hidden { return "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is frozen. Bring it back to move it again." }
+        if hidden { return "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is stuck. Restore it to update." }
         return item.isHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options."
     }
 
@@ -756,8 +756,29 @@ private struct StageItemContent: View {
         case .window:
             if let source = stage.windowSource(for: item) {
                 StageWindowTile(source: source, stage: stage, item: item)
+            } else if let remembered = stage.remembered(for: item) {
+                if MacWindowCatalog.hasAccess {
+                    StagePlaceholder(
+                        systemImage: "macwindow",
+                        title: item.label,
+                        detail: "Looking for this window. When \(remembered.programName ?? remembered.program) has one like it open, it comes back here by itself.",
+                        buttonTitle: "Choose Window…"
+                    ) {
+                        stage.chooseWindow(for: item)
+                    }
+                } else {
+                    StagePlaceholder(
+                        systemImage: "macwindow",
+                        title: item.label,
+                        detail: "To bring this window back after a restart, Mirror Wall needs Screen Recording access. macOS may ask again after Mirror Wall updates.",
+                        buttonTitle: "Allow Access…",
+                        action: { stage.requestWindowAccess() },
+                        secondaryTitle: "Choose Window…",
+                        secondaryAction: { stage.chooseWindow(for: item) }
+                    )
+                }
             } else {
-                StagePlaceholder(systemImage: "macwindow", title: item.label, detail: "A window can't be remembered from one launch to the next, so choose it again.", buttonTitle: "Choose Window…") {
+                StagePlaceholder(systemImage: "macwindow", title: item.label, detail: "Choose the window to show here.", buttonTitle: "Choose Window…") {
                     stage.chooseWindow(for: item)
                 }
             }
@@ -783,9 +804,23 @@ private struct StageWindowTile: View {
                 stage.chooseWindow(for: item)
             }
         } else {
-            StageSurfaceView(relay: source.relay, turns: item.quarterTurns)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            ZStack(alignment: .bottom) {
+                StageSurfaceView(relay: source.relay, turns: item.quarterTurns)
+                    .background(Color.black)
+                // macOS doesn't draw a minimized (or hidden) window, so its picture stops; this says why.
+                if source.onScreen == false {
+                    Text("Minimized or hidden. Restore it to update.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
     }
 }
@@ -822,13 +857,17 @@ private struct StagePlaceholder: View {
     let detail: String
     var buttonTitle: String?
     var action: (() -> Void)?
+    var secondaryTitle: String?
+    var secondaryAction: (() -> Void)?
 
-    init(systemImage: String, title: String, detail: String, buttonTitle: String? = nil, action: (() -> Void)? = nil) {
+    init(systemImage: String, title: String, detail: String, buttonTitle: String? = nil, action: (() -> Void)? = nil, secondaryTitle: String? = nil, secondaryAction: (() -> Void)? = nil) {
         self.systemImage = systemImage
         self.title = title
         self.detail = detail
         self.buttonTitle = buttonTitle
         self.action = action
+        self.secondaryTitle = secondaryTitle
+        self.secondaryAction = secondaryAction
     }
 
     var body: some View {
@@ -844,6 +883,9 @@ private struct StagePlaceholder: View {
                 .multilineTextAlignment(.center)
             if let buttonTitle, let action {
                 Button(buttonTitle, action: action)
+            }
+            if let secondaryTitle, let secondaryAction {
+                Button(secondaryTitle, action: secondaryAction)
             }
         }
         .foregroundStyle(.white)

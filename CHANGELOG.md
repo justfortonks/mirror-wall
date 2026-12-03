@@ -5,6 +5,24 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 3, 2026: Choose windows from Mirror Wall's own list, and the Stage remembers them (Mac and Windows)
+
+- Add › Window… on the Stage, and Send a Window to OBS, now open Mirror Wall's own list of open
+  windows instead of the system picker: a card for each window with its picture, its title and its
+  app or program, a search box, and a Refresh button. (On Windows it also lists your screens.)
+- The Stage remembers each window by its app and title, and finds it again after a restart, and
+  again if you close the window and open it later. A browser window whose tab changed is still found
+  when it's that browser's only window. If a window can't be found, its place says it's looking and
+  offers Choose Window… (a window the Stage was already showing before this update has to be chosen
+  once more).
+- A minimized window's picture can't move, so it now says "Restore it to update" on the picture
+  (macOS: "Minimized or hidden. Restore it to update."), with a warning on its chip in the control
+  bar, and Windows Sent to OBS says so too.
+- On the Mac, listing windows needs Screen Recording access. The list asks for it, and macOS's own
+  window picker is still there as a button, but a window chosen in it can only be found again once
+  access is given. Mirror Wall is signed ad hoc, so macOS may ask again after an update.
+- Windows Sent to OBS still end when Mirror Wall quits.
+
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
 
 - The Stage on Windows now does what the Mac's does. Besides phones it can show a window and a

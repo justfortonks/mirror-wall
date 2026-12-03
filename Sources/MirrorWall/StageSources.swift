@@ -216,7 +216,9 @@ private final class StageFrameSink: NSObject, SCStreamOutput, SCStreamDelegate {
 // MARK: - A Mac window on the Stage
 
 /// One Mac window being captured for the Stage. It runs while the Stage is open and is stopped
-/// while it's closed (the window stays chosen, so opening the Stage brings it back).
+/// while it's closed (the window stays chosen, so opening the Stage brings it back). What it was
+/// is remembered by the Stage controller (app and title), so the window can be found again at the
+/// next launch.
 @MainActor
 final class StageWindowSource: ObservableObject {
     enum Status: Equatable {
@@ -238,14 +240,23 @@ final class StageWindowSource: ObservableObject {
     /// desktop, when its picture stops moving. Nil when this macOS doesn't say which window it is.
     @Published private(set) var onScreen: Bool?
 
+    /// The window's ID, when macOS said which window it is.
+    let windowID: CGWindowID?
+    /// The window's title changed, as macOS reports it (which needs Screen Recording access): a
+    /// browser's changes with its tab, a document's with its name.
+    var onTitleChange: ((String) -> Void)?
+    /// The window is gone (closed, or its app quit), and the capture ended with it.
+    var onWindowGone: (() -> Void)?
+
     private let filter: SCContentFilter
-    private let windowID: CGWindowID?
     private let sink: StageFrameSink
     private var stream: SCStream?
     private var configuration: SCStreamConfiguration?
     private var timer: Timer?
+    private var currentTitle: String?
 
-    init(filter: SCContentFilter, key: String, appName: String?, windowID: CGWindowID?) {
+    init(filter: SCContentFilter, key: String, appName: String?, windowID: CGWindowID?, title: String? = nil) {
+        self.currentTitle = title
         self.filter = filter
         self.key = key
         self.appName = appName
@@ -302,6 +313,8 @@ final class StageWindowSource: ObservableObject {
         WindowFeedLog.shared.write("stage: \"\(key)\": \(reason)")
         stop()
         status = .stopped(reason)
+        // Stopped from the menu bar, or failing to start, leaves the window there; closing it doesn't.
+        if let windowID, !Self.exists(windowID) { onWindowGone?() }
     }
 
     // MARK: Configuration
@@ -353,7 +366,25 @@ final class StageWindowSource: ObservableObject {
         }
         let onScreenNow = windowID.flatMap(Self.isOnScreen)
         if onScreenNow != onScreen { onScreen = onScreenNow }
+        if let windowID, let title = Self.title(of: windowID), title != currentTitle {
+            currentTitle = title
+            onTitleChange?(title)
+        }
         followWindowSize()
+    }
+
+    /// Whether macOS still has the window. Needs no permission.
+    private static func exists(_ windowID: CGWindowID) -> Bool {
+        guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]] else { return true }
+        return !list.isEmpty
+    }
+
+    /// The window's title, which macOS gives only with Screen Recording access.
+    private static func title(of windowID: CGWindowID) -> String? {
+        guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]],
+              let name = list.first?[kCGWindowName as String] as? String else { return nil }
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
     }
 
     /// Whether macOS has the window on screen. Needs no permission: only the window's own

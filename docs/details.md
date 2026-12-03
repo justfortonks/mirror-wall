@@ -35,10 +35,11 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   Xcode's Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`); without it the menu
   item doesn't appear.
 - **Send a window to OBS (Mac):** File › Send a Window to OBS (Syphon)… (also in the menu bar
-  icon's menu and the wall's right-click menu) opens macOS's own window picker; the window you
+  icon's menu and the wall's right-click menu) opens Mirror Wall's own window list (see below), or
+  macOS's own window picker; the window you
   choose goes to OBS as a Syphon feed named `[Mirror Wall] <app> – <window title>`, the same way a
-  slot's feed does, with no phone frame. The picker is the permission, so nothing needs
-  turning on in System Settings. Windows Sent to OBS (File menu, or Settings › OBS) lists each
+  slot's feed does, with no phone frame. macOS's picker is the permission, so nothing needs
+  turning on in System Settings for it; Mirror Wall's list needs Screen Recording access (below). Windows Sent to OBS (File menu, or Settings › OBS) lists each
   feed with a preview, its status (Live and frames a second, "the window isn't changing", or no
   picture for some seconds), the window's size and whether macOS has it on screen, a Name in OBS
   field (renaming loses an OBS source set to the old name), Show mouse pointer, and Stop
@@ -48,6 +49,19 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   minimized window's feed stops getting pictures (the status and "not on screen" say so): keep
   it open, behind other windows or on another screen. What each feed's pictures did is logged
   in `~/Library/Logs/MirrorWall/window-feeds.log`.
+- **Window list and remembered Stage windows (Mac):** Add › Mac Window… on the Stage, and Send a
+  Window to OBS, open Mirror Wall's own list of open windows (`MacWindowPicker.swift`), each with a
+  picture, its app and its title, and a search box. The Stage remembers each window by its app (bundle
+  ID) and title, and looks for it again each time it opens and every couple of seconds after (and
+  again if the window is closed and reopened). The match (`WindowMatcher` in `MirrorCore`, tested) is
+  the same title, then the same title but for a count or unsaved mark, then one title inside the
+  other, then shared words; an app's only open window is taken even if its title changed, unless two
+  remembered windows want it. Listing windows, their titles and pictures needs Screen Recording access:
+  the list shows a button for it when it's missing, and macOS's own picker (button at the bottom)
+  still works without it, though a window chosen there can only be found again once access is given.
+  The app is signed ad hoc, so macOS may ask for access again after an update. A window macOS isn't
+  drawing (minimized, hidden or on another desktop) shows "Minimized or hidden. Restore it to update."
+  on its picture and a warning on its chip. The Windows app is the same: `WindowPickerWindow.cs`.
 - **Slot names:** new slots are named "Mirror Wall 1 · MacBook Air": the Mac's name without its
   owner, shortened to 14 characters at a word, so two Macs' slots can be told apart on the phone
   while staying distinct from the Mac's own AirPlay receiver (which uses the Mac's full name).
