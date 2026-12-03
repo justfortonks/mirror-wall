@@ -479,8 +479,7 @@ final class StageController: ObservableObject {
 
     /// Asks macOS for Screen Recording access, which finding a window again needs.
     func requestWindowAccess() {
-        MacWindowCatalog.requestAccess()
-        if !MacWindowCatalog.hasAccess { MacWindowCatalog.openSettings() }
+        MacWindowCatalog.allowAccess()
     }
 
     private func becameActive() {

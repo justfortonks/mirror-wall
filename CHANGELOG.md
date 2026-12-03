@@ -20,7 +20,8 @@ if it hasn't been released yet.
   bar, and Windows Sent to OBS says so too.
 - On the Mac, listing windows needs Screen Recording access. The list asks for it, and macOS's own
   window picker is still there as a button, but a window chosen in it can only be found again once
-  access is given. Mirror Wall is signed ad hoc, so macOS may ask again after an update.
+  access is given. Mirror Wall is signed ad hoc, so macOS may ask again after an update. Allow
+  Access also opens System Settings, since macOS asks its own question only once.
 - Windows Sent to OBS still end when Mirror Wall quits.
 
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)

@@ -64,9 +64,17 @@ enum MacWindowCatalog {
     /// Whether Mirror Wall may see other apps' windows. Checking never asks.
     static var hasAccess: Bool { CGPreflightScreenCaptureAccess() }
 
-    /// Asks macOS for access: the first time it shows macOS's question; after that it does nothing.
-    @discardableResult
-    static func requestAccess() -> Bool { CGRequestScreenCaptureAccess() }
+    /// The Allow Access button. macOS shows its own question only the first time (and not at all for
+    /// some builds), so a plain request can do nothing. This also asks for the windows themselves,
+    /// which makes macOS list Mirror Wall under Screen Recording, and opens that list a moment later
+    /// unless access has been given by then.
+    static func allowAccess() {
+        if CGRequestScreenCaptureAccess() { return }
+        Task { _ = try? await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: false) }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+            if !MacWindowCatalog.hasAccess { MacWindowCatalog.openSettings() }
+        }
+    }
 
     static func openSettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
@@ -277,7 +285,7 @@ struct MacWindowPickerView: View {
                 .multilineTextAlignment(.center)
                 .frame(maxWidth: 440)
             HStack {
-                Button("Allow Access…") { MacWindowCatalog.requestAccess() }
+                Button("Allow Access…") { MacWindowCatalog.allowAccess() }
                 Button("Open System Settings") { MacWindowCatalog.openSettings() }
                 Button("Check Again") { model.reload() }
             }
