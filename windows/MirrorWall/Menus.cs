@@ -55,6 +55,16 @@ internal static class Menus
         yield return Item("Collect Logs…", CollectLogs);
     }
 
+    /// <summary>The two menu items for sending any window to OBS, for File, the notification area icon's menu and
+    /// the wall's right-click menu. Nothing without Spout.</summary>
+    public static IEnumerable<object> WindowFeedItems(SlotStore store, Window owner)
+    {
+        if (!SpoutFeed.IsAvailable) yield break;
+        yield return Item("Send a Window to OBS (Spout)…", () => store.WindowFeeds.Pick(owner));
+        int count = store.WindowFeeds.Feeds.Count;
+        yield return Item(count == 0 ? "Windows Sent to OBS" : $"Windows Sent to OBS ({count})", () => store.WindowFeeds.ShowList(owner));
+    }
+
     /// <summary>Zips every log to the Desktop and shows it in File Explorer, for sending along.</summary>
     public static void CollectLogs() => LogCollector.Collect(
         Application.Current.MainWindow,
@@ -91,16 +101,6 @@ internal static class Menus
         yield return Item("Lock Custom Size", () => store.SetPopOutSizeLocked(!store.PopOutSizeLocked),
             enabled: store.PopOutSize == PopOutSize.Custom, isChecked: store.PopOutSizeLocked);
     }
-
-    /// <summary>Ticked layout choices, for the View menu and the stage's own menu.</summary>
-    public static IEnumerable<object> StageLayoutItems(SlotStore store) =>
-        Enum.GetValues<StageLayout>().Select(layout =>
-            (object)Item(Stage.Title(layout), () => store.SetStageLayout(layout), isChecked: store.StageLayout == layout));
-
-    /// <summary>A tick for each slot, to choose which phones appear on the stage.</summary>
-    public static IEnumerable<object> StageSlotItems(SlotStore store) =>
-        store.Slots.Select(slot => (object)Item(slot.PhoneName is { } phone ? $"{slot.Name} ({phone})" : slot.Name,
-            () => store.SetShowsOnStage(slot, !slot.ShowsOnStage), isChecked: slot.ShowsOnStage)).ToList();
 
     /// <summary>A slot's ⋯ menu (also its right-click menu), in groups: viewing, capturing, what
     /// the picture looks like and where it goes, the slot itself. App-wide items (the recordings

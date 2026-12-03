@@ -5,6 +5,37 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
+
+- The Stage on Windows now does what the Mac's does. Besides phones it can show a window and a
+  camera, arranged side by side, in a column, as a grid, and so on, or freely: Layout › Free (or
+  Edit) lets you drag each picture where you want it and drag its corner to resize it; edges and
+  middles snap to each other and to the Stage. On the Stage, move the mouse to bring up the control
+  bar and use Add: Window… (pick it in Windows' own window picker), Camera (any camera the PC
+  has), or Phone Slot. Each picture's chip arrow (or right-click it while editing) moves it,
+  turns it a quarter turn, swaps the window or camera, or removes it. Click a chip to show or hide
+  that picture.
+- Scenes: several setups ready to switch between, with a button each in the control bar. A new
+  scene starts ready to arrange and keeps every change until you click the lock; a locked scene
+  keeps its arrangement. The Stage reopens as you left it. A window can't be remembered from one
+  launch to the next (Windows only hands one over for the moment), so after a restart its place
+  shows a "Choose Window…" button. Also in View › Stage Scenes and the Stage's right-click menu.
+- Backgrounds (a color or a picture, for every scene or just the one showing), the control bar
+  in its own window (kept out of screen shares and recordings on Windows 10 2004 and newer),
+  double-click the top of the Stage to fill the screen, and the Stage's size and place are
+  remembered. View › Add to Stage puts a window, a camera or a phone on the Stage from the wall.
+- Cameras and window captures only run while the Stage is open, so a camera's light goes off when
+  you close it. Windows' own switch for camera access (Settings › Privacy & security › Camera)
+  applies. A minimized window doesn't update, so keep it open (behind other windows is fine).
+- File › Send a Window to OBS (Spout)… (also in the notification area icon's menu, by
+  right-clicking the wall, and in Settings › OBS) sends any window, such as Remote Desktop or a
+  browser, to OBS as a Spout feed. Pick the window in Windows' own window picker, then in OBS add
+  a Spout2 Capture source and choose "[Mirror Wall] <window name>". Windows Sent to OBS lists
+  each feed with a preview, a live status, a rename field, a mouse pointer switch and a Stop
+  button, and what happened is logged in window-feeds.log (Collect Logs… includes it).
+- Not on Windows, because they're about the Mac's own parts: Direct Connection, and
+  "picture stuck" detection. Windows recordings stay H.264 rather than HEVC.
+
 ## December 3, 2026: Android phones send their log to the computer
 
 - Mirror Wall Cast now sends its recent log to Mirror Wall each time it connects, and again just

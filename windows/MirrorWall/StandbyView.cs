@@ -55,4 +55,11 @@ internal static class Glyphs
     public const string Close = "";
     public const string Layout = "\uF0E2"; // GridView
     public const string Folder = "\uE8B7";
+    public const string Edit = "\uE70F";
+    public const string Done = "\uE73E";
+    public const string Lock = "\uE72E";
+    public const string Unlock = "\uE785";
+    public const string Video = "\uE714";
+    public const string Window = "\uE8A7";
+    public const string ChevronDown = "\uE70D";
 }

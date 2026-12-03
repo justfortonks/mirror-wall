@@ -63,6 +63,16 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Show Stage", null, (_, _) => Later(store.ShowStage));
         menu.Items.Add("Show Wall", null, (_, _) => Later(MainWindow.ShowMain));
+        if (SpoutFeed.IsAvailable)
+        {
+            menu.Items.Add("Send a Window to OBS (Spout)…", null, (_, _) => Later(() =>
+            {
+                MainWindow.ShowMain();
+                if (Application.Current.MainWindow is Window wall) store.WindowFeeds.Pick(wall);
+            }));
+            int sent = store.WindowFeeds.Feeds.Count;
+            menu.Items.Add(sent == 0 ? "Windows Sent to OBS" : $"Windows Sent to OBS ({sent})", null, (_, _) => Later(() => store.WindowFeeds.ShowList(null)));
+        }
         if (store.IsAnyRecording)
             menu.Items.Add("Stop All Recordings", null, (_, _) => Later(store.StopAllRecordings));
         else

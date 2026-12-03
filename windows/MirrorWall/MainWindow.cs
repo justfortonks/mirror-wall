@@ -17,6 +17,7 @@ namespace MirrorWall;
 internal sealed class MainWindow : Window
 {
     private readonly SlotStore store;
+    private readonly StageMenus stageMenus;
     private readonly Dictionary<int, SlotTile> tiles = new();
     private readonly AdaptiveGrid grid = new() { Margin = new Thickness(16) };
     private readonly ScrollViewer scroller = new() { VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
@@ -36,6 +37,7 @@ internal sealed class MainWindow : Window
     public MainWindow(SlotStore store)
     {
         this.store = store;
+        stageMenus = new StageMenus(store, () => this);
         Title = "Mirror Wall";
         Icon = new System.Windows.Media.Imaging.BitmapImage(new Uri("pack://application:,,,/AppIcon.ico"));
         MinWidth = 480;
@@ -107,8 +109,7 @@ internal sealed class MainWindow : Window
         {
             Menus.Item("Add Slot", store.AddSlot, enabled: store.CanAddSlot),
             Menus.Item("Show Stage", store.ShowStage),
-            new Separator(),
-        }.Concat(Menus.SavedFilesItems()));
+        }.Concat(Menus.WindowFeedItems(store, this)).Append(new Separator()).Concat(Menus.SavedFilesItems()));
         var root = new DockPanel();
         DockPanel.SetDock(bar, Dock.Top);
         root.Children.Add(bar);
@@ -139,22 +140,7 @@ internal sealed class MainWindow : Window
     private Menu MenuBar()
     {
         var menu = new Menu { VerticalAlignment = VerticalAlignment.Center, Background = Brushes.Transparent };
-        menu.Items.Add(Menus.Dynamic("_File", () => new object[]
-        {
-            Menus.Item("Add Slot", store.AddSlot, enabled: store.CanAddSlot),
-            Menus.Item("Choose uxplay…", store.ChooseUxPlay),
-            new Separator(),
-            Menus.Item("Record All Slots", store.StartAllRecordings, enabled: store.Slots.Any(slot => slot.ShowsPicture && slot.RecordingSince == null)),
-            Menus.Item("Stop All Recordings", store.StopAllRecordings, enabled: store.IsAnyRecording),
-            Menus.Item("Show Recordings Folder", () => Native.ShowFolder(SaveFolders.Recordings)),
-            new Separator(),
-            Menus.Item("Screenshot All Slots", store.ScreenshotAll, enabled: store.Slots.Any(slot => slot.ShowsPicture)),
-            Menus.Item("Show Screenshots Folder", () => Native.ShowFolder(SaveFolders.Screenshots)),
-            new Separator(),
-            Menus.Item("Settings…", () => SettingsWindow.Show(this, store)),
-            new Separator(),
-            Menus.Item("Exit", App.Current.Quit),
-        }));
+        menu.Items.Add(Menus.Dynamic("_File", FileItems));
         menu.Items.Add(Menus.Dynamic("_View", () => new object[]
         {
             Menus.Item("Stats for Nerds", () => store.ShowStats = !store.ShowStats, isChecked: store.ShowStats),
@@ -167,8 +153,10 @@ internal sealed class MainWindow : Window
             Menus.Submenu("Pop-out Window Size", Menus.PopOutSizeItems(store)),
             new Separator(),
             Menus.Item("Show Stage", store.ShowStage, shortcut: "Ctrl+1"),
-            Menus.Submenu("Stage Layout", Menus.StageLayoutItems(store)),
-            Menus.Submenu("Phones on Stage", Menus.StageSlotItems(store)),
+            Menus.Submenu("Stage Layout", stageMenus.Layout()),
+            Menus.Submenu("Stage Scenes", stageMenus.Scenes()),
+            Menus.Submenu("Add to Stage", stageMenus.Add()),
+            Menus.Submenu("Phones on Stage", stageMenus.PhonesOnStage()),
         }));
         menu.Items.Add(Menus.Dynamic("_Window", () => WindowItems()));
         menu.Items.Add(Menus.Dynamic("_Help", () => new object[]
@@ -180,6 +168,28 @@ internal sealed class MainWindow : Window
             Menus.Item("About Mirror Wall", () => AboutWindow.Show(this)),
         }));
         return menu;
+    }
+
+    private IEnumerable<object> FileItems()
+    {
+        yield return Menus.Item("Add Slot", store.AddSlot, enabled: store.CanAddSlot);
+        yield return Menus.Item("Choose uxplay…", store.ChooseUxPlay);
+        yield return new Separator();
+        yield return Menus.Item("Record All Slots", store.StartAllRecordings, enabled: store.Slots.Any(slot => slot.ShowsPicture && slot.RecordingSince == null));
+        yield return Menus.Item("Stop All Recordings", store.StopAllRecordings, enabled: store.IsAnyRecording);
+        yield return Menus.Item("Show Recordings Folder", () => Native.ShowFolder(SaveFolders.Recordings));
+        yield return new Separator();
+        yield return Menus.Item("Screenshot All Slots", store.ScreenshotAll, enabled: store.Slots.Any(slot => slot.ShowsPicture));
+        yield return Menus.Item("Show Screenshots Folder", () => Native.ShowFolder(SaveFolders.Screenshots));
+        if (SpoutFeed.IsAvailable)
+        {
+            yield return new Separator();
+            foreach (var item in Menus.WindowFeedItems(store, this)) yield return item;
+        }
+        yield return new Separator();
+        yield return Menus.Item("Settings…", () => SettingsWindow.Show(this, store));
+        yield return new Separator();
+        yield return Menus.Item("Exit", App.Current.Quit);
     }
 
     /// <summary>Each slot's own window: ticked when open, click to open or bring it forward.</summary>

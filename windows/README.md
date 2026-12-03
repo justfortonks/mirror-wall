@@ -1,7 +1,8 @@
 # Mirror Wall for Windows
 
 The Windows version of Mirror Wall: the same tile wall of mirrored iPhones and Android phones,
-each slot's own window for OBS, and an OBS feed per slot (Spout instead of the Mac's Syphon).
+each slot's own window for OBS, an OBS feed per slot (Spout instead of the Mac's Syphon), and a
+Stage that arranges phones, windows and cameras into scenes.
 It's a separate app from the Mac one, written in C# with WPF, and it uses the same receiver
 (UxPlay with Mirror Wall's patches) built for Windows.
 
@@ -60,10 +61,28 @@ Each slot can feed OBS two ways:
   tick **Send every slot to OBS (Spout)** in File › Settings; a slot's ⋯ menu can still turn its
   own feed off or on.
 
+- **Any window.** File › Send a Window to OBS (Spout)… sends any window, such as Remote Desktop or a
+  browser, to OBS as a Spout feed named `[Mirror Wall] <window name>`. Pick it in Windows' own
+  window picker (the pick is the permission) and add a **Spout2 Capture** source in OBS. Windows
+  Sent to OBS lists each feed with its status; what happened is in `window-feeds.log`. Keep the
+  window open, not minimized: Windows sends no pictures for a minimized one.
+
 Slots' own windows that were open when Mirror Wall quit stay closed next time, unless **Reopen
 slots' own windows when Mirror Wall starts** is ticked in File › Settings.
 
 Right-click an empty part of the wall to add a slot.
+
+## The Stage
+
+**Show Stage** (View menu, the Stage button, or the notification area icon) opens one window,
+titled `MacMirror-Stage`, with every phone that's on it, and any windows and cameras added with
+**Add**, arranged by one of the layouts or freely. Move the mouse over it for the control bar:
+scenes (setups to switch between, lockable), a chip per picture, Add, Layout, Edit, bezels, record
+and more. Windows come from Windows' own capture picker and cameras from Windows' camera list;
+both only run while the Stage is open. The Stage's rules (layouts, scenes, free placement) are in
+`MirrorCore` (`StageModel`), so they're tested without a screen; `StageController`,
+`StageSources`, `StageWindow` and `StageControls` are the Windows parts, and `WindowFeeds` is
+Send a Window to OBS.
 
 ## How it's built
 
