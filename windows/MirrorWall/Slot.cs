@@ -140,6 +140,8 @@ internal sealed class Slot : Observable
     private CastConnection? castPhone;
     /// <summary>An Android phone pairing, or proving it's paired, before it can have the slot.</summary>
     private CastConnection? castPhoneChecking;
+    /// <summary>What the connected Android phone said about itself, for naming the log it sends.</summary>
+    private CastHello? castPhoneHello;
     /// <summary>When the phone last paused its stream. A locked phone can still send a frame or two
     /// (its lock screen), so frames only count as a resume once they keep coming after this.</summary>
     private DateTime? pausedAt;
@@ -684,7 +686,34 @@ internal sealed class Slot : Observable
             case CastMessage.Orientation orientation:
                 PhoneTurns = orientation.Turns;
                 break;
+            case CastMessage.Log log:
+                SavePhoneLog(log.Data);
+                break;
         }
+    }
+
+    /// <summary>The phone sent its recent log (when it connected, or as it stopped sharing). It's saved
+    /// next to this slot's log as phone-&lt;name&gt;-&lt;id&gt;.log, replacing that phone's last one, so it can be
+    /// read, or collected with the rest by Collect Logs…, without touching the phone.</summary>
+    private void SavePhoneLog(byte[] payload)
+    {
+        if (castPhoneHello is not { } hello) return;
+        string slotName = Name;
+        Task.Run(() =>
+        {
+            string message;
+            try
+            {
+                var saved = PhoneLog.Save(payload, hello.Name, hello.Model, hello.DeviceId, slotName, AppPaths.Logs);
+                if (saved == null) return;
+                message = $"Saved {hello.Name}'s log ({saved.Lines} lines) to {Path.GetFileName(saved.Path)}";
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                message = $"Couldn't save {hello.Name}'s log: {error.Message}";
+            }
+            dispatcher.BeginInvoke(() => Append(message));
+        });
     }
 
     private void CastPhoneSaidHello(CastHello hello, CastConnection phone)
@@ -753,6 +782,7 @@ internal sealed class Slot : Observable
             OnPhonePaired?.Invoke(new PairedPhone(key, hello.Name, hello.Model, hello.DeviceId, DateTime.Now));
         }
         castPhone = phone;
+        castPhoneHello = hello;
         PhoneTurns = null;
         Append($"Android phone connecting: {hello.Name} ({hello.Model}) from {phone.RemoteDescription}{(result.Secure ? ", paired and encrypted" : "")}");
         // Take the slot off iPhones' Screen Mirroring list while the Android phone has it. The

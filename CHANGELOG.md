@@ -5,6 +5,19 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 3, 2026: Android phones send their log to the computer
+
+- Mirror Wall Cast now sends its recent log to Mirror Wall each time it connects, and again just
+  before sharing ends, so the log says why. Mirror Wall saves it next to the slots' logs as
+  phone-<name>-<id>.log (Mac: ~/Library/Logs/MirrorWall; Windows: %LOCALAPPDATA%\Mirror
+  Wall\Logs), replacing that phone's last one. There's no need to photograph the phone's screen
+  or share the log from the phone any more. It needs this version on both the phone and the
+  computer; the phone's own Share Log still works.
+- Mac and Windows: new Collect Logs… (Mac: File menu; Windows: Help menu; also the menu bar or
+  tray icon, the wall's folder button and a slot's Troubleshooting menu) puts all the logs, the
+  phones' included, and the last week of older ones into one zip on the Desktop and shows it, ready
+  to attach to a message.
+
 ## December 2, 2026: Optional pairing for Android phones
 
 - Android phones can now be paired with a Mac or PC, so each checks the other is the one it

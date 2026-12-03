@@ -19,6 +19,7 @@ public class CastProtocolTests
             new CastMessage.Busy(new CastBusy("In use")),
             new CastMessage.Welcome(new CastWelcome("Mirror Wall 2", 60, sharpPicture: true)),
             new CastMessage.Ping(0x0102_0304_0506_0708), new CastMessage.Pong(42), new CastMessage.Orientation(2),
+            new CastMessage.Log(Encoding.UTF8.GetBytes("2026-12-03 10:15:00.000  Welcomed by Mirror Wall 2\n")),
             new CastMessage.Bye(),
         };
         var reader = new CastReader();
@@ -54,6 +55,15 @@ public class CastProtocolTests
     {
         Assert.Equal(new byte[] { 0x08, 0, 0, 0, 1, 3 }, new CastMessage.Orientation(3).Encoded());
         Assert.Equal(new CastMessage[] { new CastMessage.Orientation(1) }, new CastReader().Push(new byte[] { 0x08, 0, 0, 0, 1, 1 }));
+    }
+
+    [Fact]
+    public void LogIsTheRawTextOfTheLog()
+    {
+        Assert.Equal(new byte[] { 0x0D, 0, 0, 0, 2, 0x68, 0x69 }, new CastMessage.Log("hi"u8.ToArray()).Encoded());
+        Assert.Equal(new CastMessage[] { new CastMessage.Log("hi"u8.ToArray()) }, new CastReader().Push(new byte[] { 0x0D, 0, 0, 0, 2, 0x68, 0x69 }));
+        // A phone with nothing to say sends an empty one; it's still a whole message.
+        Assert.Equal(new CastMessage[] { new CastMessage.Log([]) }, new CastReader().Push(new byte[] { 0x0D, 0, 0, 0, 0 }));
     }
 
     /// <summary>

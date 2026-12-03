@@ -29,6 +29,15 @@ class CastProtocolTest {
     }
 
     @Test
+    fun framesTheLogMessage() {
+        // A computer that doesn't know this type skips it (see "Compatibility" in docs/mirror-wall-cast.md),
+        // and one that does saves the text; only protocol 3 and later is sent it.
+        assertArrayEquals(byteArrayOf(0x0D, 0, 0, 0, 2, 0x68, 0x69), CastProtocol.message(CastProtocol.LOG, "hi".toByteArray()))
+        assertEquals(3, CastProtocol.LOG_VERSION)
+        assertEquals(true, CastProtocol.VERSION >= CastProtocol.LOG_VERSION)
+    }
+
+    @Test
     fun readsAnOlderMirrorWallsWelcome() {
         val payload = """{"slot":"Mirror Wall 1","maxFrameRate":30,"sharpPicture":false}""".toByteArray()
         val answer = CastProtocol.readAnswer(stream(CastProtocol.message(CastProtocol.WELCOME, payload)))

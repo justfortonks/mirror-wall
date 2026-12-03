@@ -175,6 +175,7 @@ internal sealed class MainWindow : Window
         {
             Menus.Item("Check for Update…", () => Updater.Check(this)),
             Menus.Item("Open Logs Folder", Menus.ShowLogsFolder),
+            Menus.Item("Collect Logs…", Menus.CollectLogs),
             new Separator(),
             Menus.Item("About Mirror Wall", () => AboutWindow.Show(this)),
         }));

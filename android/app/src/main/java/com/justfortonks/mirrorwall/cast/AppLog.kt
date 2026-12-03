@@ -57,6 +57,21 @@ object AppLog {
         return out
     }
 
+    /**
+     * The end of the log (the older file first if the current one is short), sent to the computer
+     * so nobody has to photograph or share it by hand. See [LogTail].
+     */
+    @Synchronized
+    fun recent(maxLines: Int, maxBytes: Int): String {
+        val folder = folder ?: return ""
+        val text = try {
+            listOf("log.1.txt", "log.txt").map { File(folder, it) }.filter { it.exists() }.joinToString("") { it.readText() }
+        } catch (_: Exception) {
+            return ""
+        }
+        return LogTail.last(text, maxLines, maxBytes)
+    }
+
     /** The last lines, newest last, to show in the app. */
     @Synchronized
     fun tail(lines: Int): String {
@@ -78,5 +93,26 @@ object AppLog {
             FileWriter(file, true).use { it.write(text) }
         } catch (_: Exception) {
         }
+    }
+}
+
+/** Picks the end of a log to send: where the latest news is. */
+object LogTail {
+    /** No real log line is anywhere near this long; anything longer is cut so one line can't fill the message. */
+    private const val MAX_LINE = 4096
+
+    /** The last `maxLines` lines of `text`, trimmed from the front to fit `maxBytes` of UTF-8, whole lines only. */
+    fun last(text: String, maxLines: Int, maxBytes: Int): String {
+        val lines = text.lines().dropLastWhile { it.isEmpty() }.takeLast(maxLines)
+        val kept = ArrayDeque<String>()
+        var size = 0
+        for (raw in lines.asReversed()) {
+            val line = if (raw.length > MAX_LINE) raw.take(MAX_LINE) else raw
+            val bytes = line.toByteArray().size + 1
+            if (size + bytes > maxBytes) break
+            size += bytes
+            kept.addFirst(line)
+        }
+        return kept.joinToString("\n")
     }
 }

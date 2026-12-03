@@ -105,6 +105,8 @@ final class Slot: ObservableObject, Identifiable {
     /// The Android phone that has the slot, if any. While one does, the slot's uxplay is stopped
     /// so iPhones don't list it.
     private var castPhone: CastConnection?
+    /// What the connected Android phone said about itself, for naming the log it sends.
+    private var castPhoneHello: CastHello?
     /// An Android phone pairing, or proving it's paired, before it can have the slot.
     private var castPhoneChecking: CastConnection?
     /// When the phone last paused its stream. A locked phone can still send a frame or two (its lock
@@ -593,7 +595,31 @@ final class Slot: ObservableObject, Identifiable {
             if now > sentAt { stats.roundTrip = Double(now - sentAt) / 1e9 }
         case .bye: append("\(phoneName ?? "The Android phone") stopped sharing")
         case .orientation(let turns): if phoneTurns != turns { phoneTurns = turns }
+        case .log(let payload): savePhoneLog(payload)
         default: break
+        }
+    }
+
+    /// The phone sent its recent log (when it connected, or as it stopped sharing). It's saved next
+    /// to this slot's log as phone-<name>-<id>.log, replacing that phone's last one, so it can be
+    /// read, or collected with the rest by File ▸ Collect Logs…, without touching the phone.
+    private func savePhoneLog(_ payload: [UInt8]) {
+        guard let hello = castPhoneHello else { return }
+        let folder = Self.logsFolder
+        let slotName = name
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let result = Result {
+                try PhoneLog.save(payload: payload, phoneName: hello.name, model: hello.model, deviceID: hello.deviceID, slot: slotName, into: folder)
+            }
+            DispatchQueue.main.async {
+                switch result {
+                case .success(let saved?):
+                    self?.append("Saved \(hello.name)'s log (\(saved.lines) lines) to \(saved.url.lastPathComponent)")
+                case .success(nil): break
+                case .failure(let error):
+                    self?.append("Couldn't save \(hello.name)'s log: \(error.localizedDescription)")
+                }
+            }
         }
     }
 
@@ -656,6 +682,7 @@ final class Slot: ObservableObject, Identifiable {
             }
         }
         castPhone = phone
+        castPhoneHello = hello
         phoneTurns = nil
         append("Android phone connecting: \(hello.name) (\(hello.model)) from \(phone.remoteDescription)\(secure ? ", paired and encrypted" : "")")
         // Take the slot off iPhones' Screen Mirroring list while the Android phone has it. The

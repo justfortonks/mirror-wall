@@ -34,6 +34,9 @@ public enum CastMessageType : byte
     Proof = 0x0B,
     /// <summary>Any other message, sealed (AES-256-GCM) with the phone-to-computer key.</summary>
     Sealed = 0x0C,
+    /// <summary>Version 3: the phone's recent log as UTF-8 text, saved with the computer's own logs
+    /// (<see cref="PhoneLog"/>). An older Mirror Wall skips it.</summary>
+    Log = 0x0D,
     // PC to phone.
     Welcome = 0x81,
     Busy = 0x82,
@@ -189,6 +192,14 @@ public abstract record CastMessage
     public sealed record Pong(ulong Value) : CastMessage;
     /// <summary>Quarter turns left from upright: 1 is sideways with the phone's top on the left.</summary>
     public sealed record Orientation(int Turns) : CastMessage;
+
+    /// <summary>The phone's log, as the bytes it sent (UTF-8 text; see <see cref="PhoneLog.Text"/>).</summary>
+    public sealed record Log(byte[] Data) : CastMessage
+    {
+        public bool Equals(Log? other) => other != null && Data.AsSpan().SequenceEqual(other.Data);
+
+        public override int GetHashCode() => HashCode.Combine(Data.Length);
+    }
     public sealed record Welcome(CastWelcome Info) : CastMessage;
     public sealed record Busy(CastBusy Info) : CastMessage;
     public sealed record Ping(ulong Value) : CastMessage;
@@ -278,6 +289,10 @@ public abstract record CastMessage
             case Orientation orientation:
                 type = CastMessageType.Orientation;
                 payload = [(byte)(orientation.Turns & 3)];
+                break;
+            case Log log:
+                type = CastMessageType.Log;
+                payload = log.Data;
                 break;
             case Welcome welcome:
                 type = CastMessageType.Welcome;
@@ -428,6 +443,7 @@ public sealed class CastReader
                 case CastMessageType.Orientation:
                     if (payload.Length < 1) throw Malformed(rawType);
                     return new CastMessage.Orientation(payload[0] & 3);
+                case CastMessageType.Log: return new CastMessage.Log(payload.ToArray());
                 case CastMessageType.Secure: return new CastMessage.Secure(Json<CastSecure>(payload));
                 case CastMessageType.PairCommit:
                 case CastMessageType.ComputerPairCommit:
@@ -469,7 +485,7 @@ public static class CastProtocol
 {
     /// <summary>The newest Mirror Wall Cast version this app speaks. See "Compatibility" in
     /// docs/mirror-wall-cast.md before changing anything a phone or an older Mirror Wall relies on.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>Fields with no value are left out, as the Mac app's JSON encoder does, and text
     /// isn't escaped beyond what JSON needs (slot names have "·" in them).</summary>
