@@ -48,8 +48,12 @@ final class SlotsWatch: ObservableObject {
 /// session (record all, screenshot all, the Stage).
 struct WallStatusStrip: View {
     let store: SlotStore
-    let slots: [Slot]
-    let recording: Bool
+    /// Redraws the strip when any slot changes state. The slots are objects, so a list of them
+    /// alone looks unchanged to SwiftUI and the counts would go stale.
+    @ObservedObject var watch: SlotsWatch
+
+    private var slots: [Slot] { store.slots }
+    private var recording: Bool { store.isAnyRecording }
 
     var body: some View {
         HStack(spacing: 8) {
@@ -215,8 +219,9 @@ struct FreeSlotCard: View {
                 StatusDot(slot: slot)
                 Text(slot.name)
                     .font(.system(size: 12.5, weight: .semibold))
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .help(slot.name)
                 Spacer(minLength: 0)
                 SlotMoreMenu { menuItems }
             }

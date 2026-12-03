@@ -12,7 +12,7 @@ namespace MirrorWall;
 /// <summary>
 /// The wall: the menu bar and toolbar, a status strip, then a tile per phone that's mirroring,
 /// sized so they all fit the window, and beside them a narrow Free slots column for slots with no
-/// phone. With no phone mirroring, or with Settings › Wall › "Keep empty slots in the wall",
+/// phone. With no phone mirroring, or with Settings › Wall &amp; Stage › "Keep empty slots in the wall",
 /// every slot is a tile. Double-click a tile (or use its ⋯ menu) to show only that slot. Closing
 /// this window quits Mirror Wall, or only hides it while the notification area icon is shown.
 /// </summary>

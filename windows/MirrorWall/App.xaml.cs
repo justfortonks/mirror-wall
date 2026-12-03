@@ -34,7 +34,7 @@ public partial class App : Application
         Tray = new TrayIcon(Store);
         var window = new MainWindow(Store);
         MainWindow = window;
-        // Settings › Wall › Stage › "Open to the Stage": the wall stays tucked away (it's still in
+        // Settings › General › "Open to the Stage": the wall stays tucked away (it's still in
         // the Stage's menus and the notification area icon's), and the Stage opens instead.
         if (!Store.OpensToStage) window.Show();
         Store.StartAll();
@@ -47,7 +47,7 @@ public partial class App : Application
 
     /// <summary>The one-time question, the first time a copy with phone-name lookups opens (a fresh
     /// install, or an update from a copy without them): whether to look up the names of iPhones newer
-    /// than this copy knows. Lookups stay off until the answer is yes; Settings › General › Phone names
+    /// than this copy knows. Lookups stay off until the answer is yes; Settings › Phones › Phone names
     /// changes it later.</summary>
     private void AskAboutPhoneNames()
     {
@@ -56,7 +56,7 @@ public partial class App : Application
             "Mirror Wall shows each phone's model name, such as \"iPhone 17e\". It knows the iPhones that were out when this version was made.\n\n" +
             "Turned on, when a newer iPhone or iPad connects, Mirror Wall asks a public device list (AppleDB, api.appledb.dev) for its name, " +
             "sending only the model code (such as iPhone18,5), and remembers the answer.\n\n" +
-            "Left off, a newer phone shows its model code instead. You can change this any time in Settings › General › Phone names.\n\n" +
+            "Left off, a newer phone shows its model code instead. You can change this any time in Settings › Phones › Phone names.\n\n" +
             "Turn it on? Yes turns it on, No leaves it off.";
         const string title = "Look up the names of newer iPhones online?";
         var answer = MainWindow is { IsVisible: true } owner

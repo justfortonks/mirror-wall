@@ -6,10 +6,10 @@ using MirrorWall.Core;
 
 namespace MirrorWall;
 
-/// <summary>File › Settings, in tabs: General (staying awake, the tray icon, save folders, alerts,
-/// updates), Wall (standby picture, bezels, Android QR codes, free slots), Stage, Phones (who can
-/// mirror) and OBS. Each section is a card, as in Windows 11's Settings, with a one-line note
-/// and the rest behind "More about this…", as on the Mac.</summary>
+/// <summary>File › Settings, in tabs by what the settings do, as on the Mac: General (how Mirror
+/// Wall starts and runs, alerts, updates), Wall &amp; Stage (what the screens show), Phones (who
+/// can connect and how) and Saving &amp; OBS (where pictures go). Each section is a card, as in
+/// Windows 11's Settings, with a one-line note and the rest behind "More about this…".</summary>
 internal sealed class SettingsWindow : Window
 {
     private static SettingsWindow? open;
@@ -68,7 +68,16 @@ internal sealed class SettingsWindow : Window
         tabs.Items.Clear();
 
         Tab("General");
-        Header("While mirroring");
+        Header("When Mirror Wall starts");
+        var openToStage = new CheckBox { Content = "Open to the Stage instead of the wall", IsChecked = store.OpensToStage };
+        openToStage.Click += (_, _) => store.SetOpensToStage(openToStage.IsChecked == true);
+        content.Children.Add(openToStage);
+        var reopen = new CheckBox { Content = "Reopen slots' own windows", IsChecked = store.ReopensOwnWindows, Margin = new Thickness(0, 8, 0, 0) };
+        reopen.Click += (_, _) => store.SetReopensOwnWindows(reopen.IsChecked == true);
+        content.Children.Add(reopen);
+        Note("The Stage's menus bring the wall back after opening to the Stage.", "Opening to the Stage keeps the wall closed at launch, and clicking the notification area icon then brings back the Stage. Own windows that were open when Mirror Wall closed stay closed unless the second box is ticked.");
+
+        Header("While it's running");
         var awake = new CheckBox { Content = "Keep the PC and its screen awake while a phone is mirroring", IsChecked = store.KeepsAwake };
         awake.Click += (_, _) => store.SetKeepsAwake(awake.IsChecked == true);
         content.Children.Add(awake);
@@ -77,21 +86,11 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(tray);
         Note("Awake ends once no phone is mirroring or recording.", "Choosing Sleep or closing a laptop's lid still works. With the icon, closing the wall's window leaves Mirror Wall running, so phones keep mirroring to their own windows and OBS; exit from the icon's menu or File › Exit.");
 
-        Header("Save to");
-        content.Children.Add(FolderRow("Recordings", Settings.Current.RecordingsFolder, SaveFolders.DefaultRecordings, path => Settings.Current.RecordingsFolder = path));
-        content.Children.Add(FolderRow("Screenshots", Settings.Current.ScreenshotsFolder, SaveFolders.DefaultScreenshots, path => Settings.Current.ScreenshotsFolder = path));
-
         Header("Alerts");
         var flash = new CheckBox { Content = "Flash the taskbar button when a phone disconnects", IsChecked = store.FlashOnDisconnect };
         flash.Click += (_, _) => store.FlashOnDisconnect = flash.IsChecked == true;
         content.Children.Add(flash);
         Note("It keeps flashing until you click Mirror Wall.", "Windows doesn't flash it while Mirror Wall is the app in front.");
-
-        Header("Phone names");
-        var lookUp = new CheckBox { Content = "Look up the names of newer iPhone models online", IsChecked = store.LooksUpPhoneModels };
-        lookUp.Click += (_, _) => store.SetLooksUpPhoneModels(lookUp.IsChecked == true);
-        content.Children.Add(lookUp);
-        Note("Off: a newer iPhone shows its model code, such as iPhone18,5, until Mirror Wall is updated.", "Mirror Wall knows the names of the iPhones out when it was built. On: for a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, and remembers the answer. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.");
 
         Header("Updates");
         var channel = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
@@ -106,7 +105,13 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(channel);
         Note("Mirror Wall only checks when you choose Help › Check for Update.", "With Beta it lists every test build on offer and the newest release, to install whichever you choose. To go back, pick the release from that list, or choose Stable, then Check for Update and go back to the release.");
 
-        Tab("Wall");
+        Tab("Wall & Stage");
+        Header("Wall");
+        var emptyInWall = new CheckBox { Content = "Keep empty slots in the wall", IsChecked = store.EmptySlotsInWall };
+        emptyInWall.Click += (_, _) => store.SetEmptySlotsInWall(emptyInWall.IsChecked == true);
+        content.Children.Add(emptyInWall);
+        Note("Off: slots with no phone move to a narrow Free slots column beside the wall, so phones that are mirroring get the room.", "A slot moves onto the wall as soon as a phone connects to it. With no phone mirroring, every slot is on the wall. On: every slot keeps its place in the wall.");
+
         Header("Standby picture");
         var choices = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
         choices.Items.Add("Waiting message");
@@ -143,24 +148,8 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(bezels);
         Note("On the wall and in own windows. Recordings and screenshots never have one.", "The bezel is styled after the phone's model (home button, notch or Dynamic Island). A slot's ⋯ menu › Bezel can still turn its own off or on. The OBS (Spout) feed stays bare unless a slot's ⋯ menu › Bezel › In the OBS Feed is on.");
 
-        Header("Android");
-        var androidQr = new CheckBox { Content = "Show a QR code for Android phones on empty slots", IsChecked = store.ShowsAndroidQr };
-        androidQr.Click += (_, _) => store.SetShowsAndroidQr(androidQr.IsChecked == true);
-        content.Children.Add(androidQr);
-        Note("Only on the wall; never in own windows, on the Stage or in OBS.", "The code and the address under it are for scanning with Mirror Wall Cast on an Android phone. They only say where the slot is and add no security. A slot's ⋯ menu › Connection › Android Address… shows them in a window.");
-
-        Header("Free slots");
-        var emptyInWall = new CheckBox { Content = "Keep empty slots in the wall", IsChecked = store.EmptySlotsInWall };
-        emptyInWall.Click += (_, _) => store.SetEmptySlotsInWall(emptyInWall.IsChecked == true);
-        content.Children.Add(emptyInWall);
-        Note("Off: slots with no phone move to a narrow Free slots column beside the wall, so phones that are mirroring get the room.", "A slot moves onto the wall as soon as a phone connects to it. With no phone mirroring, every slot is on the wall. On: every slot keeps its place in the wall.");
-
-        Tab("Stage");
         Header("Stage");
-        var openToStage = new CheckBox { Content = "Open to the Stage when Mirror Wall starts", IsChecked = store.OpensToStage };
-        openToStage.Click += (_, _) => store.SetOpensToStage(openToStage.IsChecked == true);
-        content.Children.Add(openToStage);
-        content.Children.Add(new TextBlock { Text = "Phones on the Stage", Margin = new Thickness(0, 12, 0, 4) });
+        content.Children.Add(new TextBlock { Text = "Phones on the Stage", Margin = new Thickness(0, 0, 0, 4) });
         var stagePhones = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
         stagePhones.Items.Add("None until I add them");
         stagePhones.Items.Add("Every phone that connects");
@@ -172,7 +161,7 @@ internal sealed class SettingsWindow : Window
             Dispatcher.BeginInvoke(() => store.SetStagePhones(chosen));
         };
         content.Children.Add(stagePhones);
-        Note("Opening to the Stage keeps the wall closed at launch; the Stage's menus bring it back.", "Clicking the notification area icon then brings back the Stage. Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects.");
+        Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
         Tab("Phones");
         Header("Who can mirror");
@@ -183,16 +172,32 @@ internal sealed class SettingsWindow : Window
         foreach (var phone in store.KnownPhones) content.Children.Add(PhoneRow(phone));
         Note("Off: any phone on your network can mirror. Changing this restarts the slots.", "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.");
 
-        Header("Android pairing");
-        var requirePairing = new CheckBox { Content = "Require pairing for Android phones", IsChecked = store.RequireCastPairing };
+        Header("Android phones");
+        var androidQr = new CheckBox { Content = "Show a QR code on empty slots", IsChecked = store.ShowsAndroidQr };
+        androidQr.Click += (_, _) => store.SetShowsAndroidQr(androidQr.IsChecked == true);
+        content.Children.Add(androidQr);
+        var requirePairing = new CheckBox { Content = "Require pairing", IsChecked = store.RequireCastPairing, Margin = new Thickness(0, 8, 0, 0) };
         requirePairing.Click += (_, _) => store.SetRequireCastPairing(requirePairing.IsChecked == true);
         content.Children.Add(requirePairing);
-        if (store.PairedPhones.Count == 0) Hint("No Android phones are paired with this PC yet.");
-        foreach (var phone in store.PairedPhones) content.Children.Add(PairedPhoneRow(phone));
-        Note("On: each Android phone scans a QR code once, then connects on its own.", "Off, the default: any Android phone on your network can share to a slot. On: when a phone first connects, Mirror Wall shows a QR code to scan in Mirror Wall Cast, with a code to type if scanning isn't possible; after that Mirror Wall checks it's the phone that was paired. A paired phone's picture is encrypted on the way, whether this is on or off. When on, the allow-list above doesn't apply to Android phones. iPhones aren't affected. Applies to phones that connect from now on.");
+        if (store.RequireCastPairing || store.PairedPhones.Count > 0)
+        {
+            if (store.PairedPhones.Count == 0) Hint("No Android phones are paired with this PC yet.");
+            foreach (var phone in store.PairedPhones) content.Children.Add(PairedPhoneRow(phone));
+        }
+        Note("Scan a slot's QR code in Mirror Wall Cast to share to it. With pairing on, each phone also pairs once, then connects on its own.", "The QR code is only on the wall, never in own windows, on the Stage or in OBS; it says where the slot is and adds no security. A slot's ⋯ menu › Connection › Android Address… shows it in a window. Pairing is off by default: any Android phone on your network can share to a slot. On: when a phone first connects, Mirror Wall shows a QR code to scan in Mirror Wall Cast, with a code to type if scanning isn't possible; after that Mirror Wall checks it's the phone that was paired. A paired phone's picture is encrypted on the way, whether pairing is required or not. When on, the allow-list above doesn't apply to Android phones. iPhones aren't affected. Applies to phones that connect from now on.");
 
-        Tab("OBS");
-        Header("OBS and own windows");
+        Header("Phone names");
+        var lookUp = new CheckBox { Content = "Look up the names of newer iPhone models online", IsChecked = store.LooksUpPhoneModels };
+        lookUp.Click += (_, _) => store.SetLooksUpPhoneModels(lookUp.IsChecked == true);
+        content.Children.Add(lookUp);
+        Note("Off: a newer iPhone shows its model code, such as iPhone18,5, until Mirror Wall is updated.", "Mirror Wall knows the names of the iPhones out when it was built. On: for a newer one it asks AppleDB (api.appledb.dev) for the name, sending only the phone's model code, and remembers the answer. Mirror Wall asks once, when it's first installed or updated, whether to turn this on.");
+
+        Tab("Saving & OBS");
+        Header("Save to");
+        content.Children.Add(FolderRow("Recordings", Settings.Current.RecordingsFolder, SaveFolders.DefaultRecordings, path => Settings.Current.RecordingsFolder = path));
+        content.Children.Add(FolderRow("Screenshots", Settings.Current.ScreenshotsFolder, SaveFolders.DefaultScreenshots, path => Settings.Current.ScreenshotsFolder = path));
+
+        Header("OBS feeds");
         var everySlot = new CheckBox
         {
             Content = "Send every slot to OBS (Spout)",
@@ -207,10 +212,7 @@ internal sealed class SettingsWindow : Window
             if (on) ObsSpoutPlugin.CheckWhenFeedTurnedOn(this);
         };
         content.Children.Add(everySlot);
-        var reopen = new CheckBox { Content = "Reopen slots' own windows when Mirror Wall starts", IsChecked = store.ReopensOwnWindows, Margin = new Thickness(0, 8, 0, 0) };
-        reopen.Click += (_, _) => store.SetReopensOwnWindows(reopen.IsChecked == true);
-        content.Children.Add(reopen);
-        Note("A slot's ⋯ menu can still turn its own feed off or on.", "Sending to OBS applies to every slot, including ones you add later. Own windows that were open when Mirror Wall quit stay closed unless the second switch is on.");
+        Note("A slot's ⋯ menu can still turn its own feed off or on.", "This applies to every slot, including ones you add later.");
 
         if (SpoutFeed.IsAvailable)
         {

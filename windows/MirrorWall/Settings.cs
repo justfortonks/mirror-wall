@@ -78,7 +78,7 @@ internal sealed class Settings
     public bool AllowListEnabled { get; set; }
     public List<string> AllowedDevices { get; set; } = new();
     /// <summary>Android phones have to be paired once before they can share (Settings › Phones ›
-    /// Android pairing). Off by default.</summary>
+    /// Android phones). Off by default.</summary>
     public bool RequireCastPairing { get; set; }
     /// <summary>Android phones paired with this PC, newest first.</summary>
     public List<PairedPhone> PairedPhones { get; set; } = new();
@@ -94,12 +94,12 @@ internal sealed class Settings
     public bool BetaUpdates { get; set; }
     /// <summary>Open the Stage instead of the wall when Mirror Wall starts. Off by default.</summary>
     public bool OpenToStage { get; set; }
-    /// <summary>Show a QR code for Android phones on empty slots (Settings › Wall › Android).</summary>
+    /// <summary>Show a QR code for Android phones on empty slots (Settings › Phones › Android phones).</summary>
     public bool ShowAndroidQr { get; set; } = true;
-    /// <summary>Settings › Wall › Free slots: keep slots with no phone in the wall's grid instead of
+    /// <summary>Settings › Wall &amp; Stage › Wall: keep slots with no phone in the wall's grid instead of
     /// the Free slots column beside it.</summary>
     public bool EmptySlotsInWall { get; set; }
-    /// <summary>Which phones the Stage shows (Settings › Wall › Stage). None at launch by default.</summary>
+    /// <summary>Which phones the Stage shows (Settings › Wall &amp; Stage › Stage). None at launch by default.</summary>
     public StagePhones StagePhones { get; set; } = StagePhones.None;
     /// <summary>Whether the Stage shows its "Live demo" caption bar. Off until changed.</summary>
     public bool StageCaptionStandard { get; set; }

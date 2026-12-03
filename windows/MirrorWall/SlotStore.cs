@@ -167,7 +167,7 @@ internal sealed class SlotStore : Observable
         }
     }
 
-    /// <summary>With Settings › Wall › Stage › Phones on the Stage set to every phone, a phone that
+    /// <summary>With Settings › Wall &amp; Stage › Stage › Phones on the Stage set to every phone, a phone that
     /// connects goes on the Stage. It can still be taken off from the Stage's control bar; that holds until the phone
     /// disconnects and connects again.</summary>
     private void PutOnStageIfNew(Slot slot)

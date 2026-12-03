@@ -23,10 +23,10 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   again. If two phones have the same name, the slot number is added (`MacMirror-iPhone-2`); giving
   each phone its own name in Settings › General › About avoids that. The window's buttons appear
   when the pointer is over it. Open windows stay closed when the app next starts, unless
-  Settings › Reopen slots' own windows is on; then they come back where they were. OBS captures the window even behind other windows. It can't capture a minimized
+  Settings › General › Reopen slots' own windows is on; then they come back where they were. OBS captures the window even behind other windows. It can't capture a minimized
   window, so these windows have no minimize button; leave them behind other windows instead.
 - **Send to OBS (Syphon):** a tile's ⋯ menu can also send that slot's picture straight to OBS,
-  remembered per slot. Settings › Send every slot to OBS turns it on for every slot, including
+  remembered per slot. Settings › Saving & OBS › Send every slot to OBS turns it on for every slot, including
   ones added later; a slot's menu can still turn its own off. In OBS add a **Syphon Client** source and pick `[Mirror Wall] MacMirror-<phone
   name>` (the same name as the slot's own window). It gets every frame directly at the stream's
   full size, with no window needing to be open, even with Mirror Wall minimized. While the phone
@@ -110,7 +110,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   (`iPhone18,5`, `iPad14,3`). A model AppleDB doesn't know yet is asked again after a day; a failed
   lookup (offline) is asked again at the next connection, and a phone without a name just shows its
   code. It's off until turned on: the first time a copy with this feature opens (a fresh install
-  or an update), a one-time question asks, with a short note on what it does, and Settings › General ›
+  or an update), a one-time question asks, with a short note on what it does, and Settings › Phones ›
   Phone names changes the answer later. The lookup gives only a name: a newer
   phone is drawn with the Dynamic Island frame and a full-size window until it's added to the
   table, which only matters for phones that look different from their predecessors.

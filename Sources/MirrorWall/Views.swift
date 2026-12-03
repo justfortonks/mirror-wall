@@ -5,7 +5,7 @@ import SwiftUI
 
 /// The wall: a status strip, then a tile per phone that's mirroring, sized so they all fit the
 /// window, and beside them a narrow Free slots column for slots with no phone. With no phone
-/// mirroring, or with Settings › Wall › "Keep empty slots in the wall", every slot is a tile.
+/// mirroring, or with Settings › Wall & Stage › "Keep empty slots in the wall", every slot is a tile.
 struct ContentView: View {
     @EnvironmentObject private var store: SlotStore
     /// Redraws the wall when any slot changes, so a slot moves between the wall and the Free
@@ -20,7 +20,7 @@ struct ContentView: View {
                 SetupView()
             } else {
                 VStack(spacing: 0) {
-                    WallStatusStrip(store: store, slots: store.slots, recording: store.isAnyRecording)
+                    WallStatusStrip(store: store, watch: watch)
                     Divider()
                     wall
                 }

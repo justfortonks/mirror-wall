@@ -32,7 +32,7 @@ public final class PhoneModelDirectory: @unchecked Sendable {
     /// Fetches a page: its body and its HTTP status. Tests give it something that doesn't use the network.
     public typealias Fetch = @Sendable (URL) async throws -> (data: Data, status: Int)
 
-    /// The UserDefaults switch for Settings › General › Phone names. Off until the person says yes,
+    /// The UserDefaults switch for Settings › Phones › Phone names. Off until the person says yes,
     /// in the one-time question (`needsToAsk`) or in Settings.
     public static let enabledKey = "lookUpPhoneModels"
 

@@ -16,7 +16,7 @@ if it hasn't been released yet.
 - Slots with no phone move to a narrow Free slots column beside the wall, with their Android QR
   code and a How to connect link, so the phones that are mirroring get the room. A slot moves
   onto the wall as a phone connects. With no phone mirroring, every slot stays on the wall.
-  Settings › Wall › "Keep empty slots in the wall" keeps every slot in place instead.
+  Settings › Wall & Stage › "Keep empty slots in the wall" keeps every slot in place instead.
 - The wall is always dark, like the Stage. A recording phone gets a red outline and a REC timer
   on its picture (on the wall only; never in recordings, own windows, the Stage or OBS).
 - Status dots mean one thing each: green live, yellow connecting (pulsing) or screen off, orange
@@ -29,8 +29,15 @@ if it hasn't been released yet.
 - The ⋯ menu is shorter: Bezel, Standby Picture and Connection (Direct Connection, Android
   Address…) submenus; the folder items moved to the toolbar's Saved Files. Names are the same
   everywhere: Record All, Screenshot All, Open … Folder, Own Window Size, Bezel.
-- Settings: each section has a one-line note, with the rest behind "More about this…"; the Stage
-  has its own tab; the window can be resized. On Windows each section is a card, as in Windows 11.
+- Settings are grouped by what they do, in four tabs: General (how Mirror Wall starts and runs,
+  alerts, updates), Wall & Stage (empty slots, standby picture, bezels, phones on the Stage),
+  Phones (who can mirror, Android QR codes and pairing, Direct Connection, phone names) and
+  Saving & OBS (save folders, OBS feeds, any window). "Open to the Stage" and "Reopen slots' own
+  windows" are together under General › When Mirror Wall starts. Each section has a one-line
+  note, with the rest behind "More about this…"; the window can be resized. On Windows each
+  section is a card, as in Windows 11.
+- The strip's counts and Screenshot All now follow each phone as it connects (Mac). Long slot
+  names in the Free slots column wrap to a second line.
 
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
 

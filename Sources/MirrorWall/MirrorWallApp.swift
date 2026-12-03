@@ -225,7 +225,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             PhoneNamesPrompt.askIfNeeded()
         }
-        // Settings › Wall › Stage › "Open to the Stage": SwiftUI opens the wall on its own at
+        // Settings › General › "Open to the Stage": SwiftUI opens the wall on its own at
         // launch, so tuck it away once it's up; it's still in Window › Show Wall. The Stage opens
         // first: closing the only window would quit Mirror Wall when the menu bar icon is off.
         if Self.opensToStage {

@@ -96,17 +96,17 @@ final class SlotStore: ObservableObject {
     /// Shows Mirror Wall's icon in the menu bar, and keeps the app running (and mirroring) when
     /// the wall's window is closed. On by default.
     static let menuBarIconKey = "showMenuBarIcon"
-    /// Settings › Stage: open to the Stage at launch, with the wall tucked away.
+    /// Settings › General: open to the Stage at launch, with the wall tucked away.
     static let opensToStageKey = "opensToStage"
-    /// Settings › Stage › Phones on the Stage (StagePhones).
+    /// Settings › Wall & Stage › Stage › Phones on the Stage (StagePhones).
     static let stagePhonesKey = "stagePhones"
-    /// Settings › Wall › Android: show a QR code for Android phones on empty slots (on by default).
+    /// Settings › Phones › Android phones: show a QR code for Android phones on empty slots (on by default).
     static let androidQRKey = "showAndroidQR"
-    /// Settings › Wall › Free slots: keep slots with no phone in the wall's grid instead of the
+    /// Settings › Wall & Stage › Wall: keep slots with no phone in the wall's grid instead of the
     /// Free slots column beside it. Off by default.
     static let emptySlotsInWallKey = "emptySlotsInWall"
 
-    /// Which phones the Stage shows, chosen in Settings › Wall › Stage.
+    /// Which phones the Stage shows, chosen in Settings › Wall & Stage › Stage.
     enum StagePhones: String, CaseIterable, Identifiable {
         /// None at launch; put phones on it as you go (the default).
         case none
@@ -252,7 +252,7 @@ final class SlotStore: ObservableObject {
         watchForStage(slot)
     }
 
-    /// With Settings › Wall › Stage › Phones on the Stage set to every phone, a phone that
+    /// With Settings › Wall & Stage › Stage › Phones on the Stage set to every phone, a phone that
     /// connects goes on the Stage. It can still be taken off from the Stage's control bar; that
     /// holds until the phone disconnects and connects again.
     private func watchForStage(_ slot: Slot) {
