@@ -133,6 +133,10 @@ final class SlotConfigTests: XCTestCase {
         let direct = SlotConfig(id: 2, name: "x").uxplayArguments(maxFrameRate: 30, directLinkPIN: 42)
         XCTAssertTrue(direct.contains("-p2p"))
         XCTAssertEqual(direct[direct.firstIndex(of: "-pin")! + 1], "0042")
+        let logged = SlotConfig.loggable(direct)
+        XCTAssertEqual(logged[logged.firstIndex(of: "-pin")! + 1], "****")
+        XCTAssertFalse(logged.contains("0042"))
+        XCTAssertEqual(SlotConfig.loggable(args), args)
     }
 
     func testAllowList() {

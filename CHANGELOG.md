@@ -20,6 +20,23 @@ if it hasn't been released yet.
   phones' included, and the last week of older ones into one zip on the Desktop and shows it, ready
   to attach to a message.
 
+## December 3, 2026: Fixes from the second outside review
+
+- A slot can no longer get stuck on "Connecting" because a phone's name, quoted in Mirror Wall's
+  own log, looked like the receiver reporting a phone. (Mac and Windows)
+- When a recording runs into a problem, its tile now says "⚠ REC … · not saving" in orange until
+  it's writing again, instead of only in a tooltip. (Mac and Windows)
+- Mac: turning a Stage camera on can no longer crash Mirror Wall.
+- The Direct Connection PIN no longer shows in the slot's log. (Mac)
+- Android connections: a connection that doesn't say hello within ten seconds is closed, a slot
+  takes at most eight connections at once, the list of known phones keeps the 100 most recent
+  (phones on the allow-list always stay), and Mirror Wall Cast ignores oversized pings.
+- Windows: ending a recording file no longer freezes the window while the encoder catches up.
+- Mac: Ctrl-C or a kill now finishes recordings before quitting, and opening a second copy of
+  Mirror Wall brings the first one forward instead of stopping its receivers.
+- Wording: the Windows rename window and the allow-list note now mention Android phones.
+- Mac: the dark backing behind an empty tile's Android QR code no longer runs up the whole tile.
+
 ## December 2, 2026: Optional pairing for Android phones
 
 - Android phones can now be paired with a Mac or PC, so each checks the other is the one it

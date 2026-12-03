@@ -179,6 +179,16 @@ public struct SlotConfig: Codable, Hashable, Identifiable {
         }
         return arguments
     }
+
+    /// `arguments` as they go in the slot's log: the Direct Connection PIN hidden, since the log
+    /// is shown on screen, saved to disk and collected for troubleshooting.
+    public static func loggable(_ arguments: [String]) -> [String] {
+        var shown = arguments
+        for index in shown.indices.dropLast() where shown[index] == "-pin" {
+            shown[index + 1] = "****"
+        }
+        return shown
+    }
 }
 
 /// What a slot shows while no phone is mirroring.

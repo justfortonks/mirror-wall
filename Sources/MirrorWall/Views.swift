@@ -337,8 +337,10 @@ struct SlotTile: View {
                             Text("Screenshot saved")
                         }
                         if let since = slot.recordingSince {
-                            Text("● REC \(Self.format(context.date.timeIntervalSince(since)))")
-                                .foregroundStyle(.red)
+                            // A failed recording says so here, not only in the tooltip: it may not be
+                            // saving until the next file starts.
+                            Text("\(slot.recordingError == nil ? "●" : "⚠︎") REC \(Self.format(context.date.timeIntervalSince(since)))\(slot.recordingError == nil ? "" : " · not saving")")
+                                .foregroundStyle(slot.recordingError == nil ? .red : .orange)
                                 .help(slot.recordingError ?? "Recording to \(SaveFolders.recordings.path)")
                         }
                         Text(statusText(now: context.date))
@@ -606,22 +608,25 @@ struct AndroidQRCode: View {
             // Left out when the tile is too small to scan from.
             let side = min(proxy.size.width * 0.55, proxy.size.height * 0.32, 170)
             if let image, side >= 70 {
-                VStack(spacing: 4) {
+                VStack(spacing: 0) {
+                    // Outside the dark backing, so it pushes the code down without darkening the tile above it.
                     Spacer(minLength: 0)
-                    Image(nsImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .frame(width: side, height: side)
-                        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                    Text("Android: scan with Mirror Wall Cast")
-                        .font(.system(size: 10))
-                    Text(address)
-                        .font(.system(size: 10, design: .monospaced))
+                    VStack(spacing: 4) {
+                        Image(nsImage: image)
+                            .interpolation(.none)
+                            .resizable()
+                            .frame(width: side, height: side)
+                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                        Text("Android: scan with Mirror Wall Cast")
+                            .font(.system(size: 10))
+                        Text(address)
+                            .font(.system(size: 10, design: .monospaced))
+                    }
+                    .foregroundStyle(.white)
+                    .padding(.vertical, 5)
+                    .padding(.horizontal, 8)
+                    .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
-                .foregroundStyle(.white)
-                .padding(.vertical, 5)
-                .padding(.horizontal, 8)
-                .background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .frame(maxWidth: .infinity)
                 .padding(.bottom, 10)
             }

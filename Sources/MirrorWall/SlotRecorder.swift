@@ -59,6 +59,12 @@ final class SlotRecorder {
     private(set) var currentURL: URL?
     /// Called (on any thread) with a message when writing fails.
     var onError: ((String) -> Void)?
+    /// Called (on the thread that appends pictures) when a picture is written again after a failure.
+    var onRecovered: (() -> Void)?
+    /// Whether something failed since the last picture that was written. Set from `finishWriting`'s
+    /// handler as well as the appending thread, so behind a lock.
+    private var failing = false
+    private let failingLock = NSLock()
 
     init(folder: URL, baseName: String) {
         self.folder = folder
@@ -86,7 +92,7 @@ final class SlotRecorder {
             let since = refusingSince ?? arrival
             refusingSince = since
             if arrival - since > Self.stallLimit {
-                onError?("the encoder stopped taking pictures; starting a new file")
+                report("the encoder stopped taking pictures; starting a new file")
                 endFile(at: arrival)
                 retryAfter = arrival + Self.retryDelay
             }
@@ -94,13 +100,25 @@ final class SlotRecorder {
         }
         refusingSince = nil
         guard let squared = fitted(image) else {
-            onError?("couldn't fit a \(width)×\(height) picture into the recording")
+            report("couldn't fit a \(width)×\(height) picture into the recording")
             return
         }
         let time = CMTime(seconds: clock.time(rtp: rtpTimestamp, arrival: arrival), preferredTimescale: Self.timescale)
         if !adaptor.append(squared, withPresentationTime: time) {
             abandonFile(writer, at: arrival)
+            return
         }
+        let recovered = failingLock.withLock {
+            defer { failing = false }
+            return failing
+        }
+        if recovered { onRecovered?() }
+    }
+
+    /// Reports a failure, which the slot shows until a picture is written again.
+    private func report(_ message: String) {
+        failingLock.withLock { failing = true }
+        onError?(message)
     }
 
     /// Gives up on a file whose writer has failed: it can't be finished, but its fragments so far
@@ -179,7 +197,7 @@ final class SlotRecorder {
             input.mediaTimeScale = Self.timescale
             input.expectsMediaDataInRealTime = true
             guard writer.canAdd(input) else {
-                onError?("couldn't record a \(side)×\(side) video")
+                report("couldn't record a \(side)×\(side) video")
                 return
             }
             writer.add(input)
@@ -212,7 +230,7 @@ final class SlotRecorder {
             // Started: the next file (e.g. after the phone rotates) may start at once.
             retryAfter = 0
         } catch {
-            onError?("couldn't create \(url.lastPathComponent): \(error.localizedDescription)")
+            report("couldn't create \(url.lastPathComponent): \(error.localizedDescription)")
         }
     }
 
@@ -240,7 +258,7 @@ final class SlotRecorder {
     }
 
     private func fail(_ writer: AVAssetWriter) {
-        onError?("recording failed: \(writer.error?.localizedDescription ?? "unknown error")")
+        report("recording failed: \(writer.error?.localizedDescription ?? "unknown error")")
     }
 
     /// "iPhone 2026-10-11 21.05.33": the phone's name and when the recording started.

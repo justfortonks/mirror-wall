@@ -276,9 +276,17 @@ final class SlotStore: ObservableObject {
         allowListEnabled ? allowedDeviceIDs.sorted() : nil
     }
 
+    /// Phones turned away are remembered too (so they can be allowed), and an Android phone names
+    /// its own ID, so the list is capped: past this, the oldest phones not allowed are dropped.
+    static let knownPhonesLimit = 100
+
     private func remember(_ phone: KnownPhone) {
         knownPhones.removeAll { $0.deviceID == phone.deviceID }
         knownPhones.insert(phone, at: 0)
+        while knownPhones.count > Self.knownPhonesLimit,
+              let oldest = knownPhones.lastIndex(where: { !allowedDeviceIDs.contains($0.deviceID) }) {
+            knownPhones.remove(at: oldest)
+        }
         if let data = try? JSONEncoder().encode(knownPhones) { defaults.set(data, forKey: knownPhonesKey) }
     }
 
@@ -417,14 +425,16 @@ final class SlotStore: ObservableObject {
     }
 
     /// Stops uxplay processes left behind by an earlier run that crashed or was killed.
-    /// They are recognised by the device IDs only Mirror Wall slots use: this Mac's, or the
-    /// untagged ones versions before 0.150 used.
+    /// They are recognised by the device IDs only Mirror Wall slots use (this Mac's, or the
+    /// untagged ones versions before 0.150 used) and by having been orphaned: macOS hands a
+    /// process whose parent ended to launchd (process 1), so a running Mirror Wall's own receivers
+    /// are never touched.
     nonisolated static func stopLeftoverReceivers() {
         // This Mac's IDs without the slot number, e.g. "02:5A:1F:C3:09".
         let tag = SlotConfig(id: 1, name: "").deviceID(computer: ReceiverTag.current).dropLast(3)
         let pkill = Process()
         pkill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
-        pkill.arguments = ["-f", "uxplay .*-m (02:00:00:00:00|\(tag)):[0-9A-F]{2}"]
+        pkill.arguments = ["-P", "1", "-f", "uxplay .*-m (02:00:00:00:00|\(tag)):[0-9A-F]{2}"]
         guard (try? pkill.run()) != nil else { return }
         pkill.waitUntilExit()
         if pkill.terminationStatus == 0 {

@@ -62,7 +62,7 @@ final class Slot: ObservableObject, Identifiable {
     @Published private(set) var phoneName: String?
     /// When recording started; nil when not recording.
     @Published private(set) var recordingSince: Date?
-    /// The last recording error, shown in the tile until recording restarts.
+    /// The last recording error, shown in the tile until a picture is recorded again.
     @Published private(set) var recordingError: String?
     /// When the last screenshot was saved, for a moment's confirmation in the tile.
     @Published private(set) var screenshotSavedAt: Date?
@@ -201,7 +201,7 @@ final class Slot: ObservableObject, Identifiable {
             arguments: config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN),
             onLine: { [weak self] line in
                 guard let self, self.generation == currentGeneration else { return }
-                self.append(line)
+                self.append(line, fromReceiver: true)
             },
             onExit: { [weak self] status in
                 guard let self, self.generation == currentGeneration else { return }
@@ -222,7 +222,7 @@ final class Slot: ObservableObject, Identifiable {
         startWatchdog()
         viaDirectLink = false
         stats.link = nil
-        append("Started: uxplay \(config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN).joined(separator: " "))")
+        append("Started: uxplay \(SlotConfig.loggable(config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN)).joined(separator: " "))")
         state = .waiting
     }
 
@@ -404,10 +404,21 @@ final class Slot: ObservableObject, Identifiable {
     func startRecording() {
         guard recordingSince == nil else { return }
         let recorder = SlotRecorder(folder: SlotRecorder.defaultFolder, baseName: phoneName ?? config.lastPhoneName ?? name)
-        recorder.onError = { [weak self] message in
+        recorder.onError = { [weak self, weak recorder] message in
             DispatchQueue.main.async {
-                self?.recordingError = message
-                self?.append("Recording: \(message)")
+                guard let self else { return }
+                self.append("Recording: \(message)")
+                // A recording already stopped can still report finishing its last file.
+                if let recorder, self.recorderLock.withLock({ self.recorder === recorder }) {
+                    self.recordingError = message
+                }
+            }
+        }
+        recorder.onRecovered = { [weak self, weak recorder] in
+            DispatchQueue.main.async {
+                guard let self, let recorder, self.recorderLock.withLock({ self.recorder === recorder }) else { return }
+                self.recordingError = nil
+                self.append("Recording: writing again")
             }
         }
         recorderLock.withLock {
@@ -720,8 +731,16 @@ final class Slot: ObservableObject, Identifiable {
 
     // MARK: - Main queue
 
-    private func append(_ line: String) {
-        let event = UxPlayEvent(line: line)
+    /// Logs a line. Only the receiver's own output is read for events: Mirror Wall's lines can
+    /// quote a phone's name, and a name like "x connection request from y with deviceID z" must
+    /// not look like the receiver reporting a phone.
+    private func append(_ line: String, fromReceiver: Bool = false) {
+        let event = fromReceiver ? UxPlayEvent(line: line) : nil
+        var line = line
+        // In case the receiver mentions the Direct Connection PIN, which the log shouldn't show.
+        if fromReceiver, let directLinkPIN, line.range(of: "pin", options: .caseInsensitive) != nil {
+            line = line.replacingOccurrences(of: String(format: "%04d", min(max(directLinkPIN, 1), 9999)), with: "****")
+        }
         // Latency reports come every second; they feed the stats overlay, not the log.
         if case .videoLatency? = event {} else {
             let stamp = Self.timeFormatter.string(from: Date())

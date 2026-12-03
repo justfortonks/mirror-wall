@@ -46,8 +46,10 @@ Unknown types are skipped, so either side can add messages later.
 | `0x0D` log | phone → Mirror Wall | Version 3: UTF-8 text, the end of the phone's own log (see Logs) |
 | `0x88` sealed | Mirror Wall → phone | Version 2: any other message, sealed |
 
-The phone sends hello and waits for the answer before sending video. A slot that's showing a
-phone (of either kind) answers busy. While an Android phone has a slot, the slot's uxplay is
+The phone sends hello and waits for the answer before sending video. Since the December 3, 2026 Mirror Wall,
+a connection that hasn't said hello within ten seconds is closed, and a slot holds at most eight
+connections at once (more are closed unanswered). The phone answers only 8-byte pings. A slot
+that's showing a phone (of either kind) answers busy. While an Android phone has a slot, the slot's uxplay is
 stopped, so iPhones don't list it; when the phone leaves, the slot shows Disconnected and starts
 a fresh uxplay, as after an iPhone. A slot showing a phone also withdraws its `_mirrorwall._tcp`
 listing, so the app only lists free slots; the connected phone keeps its connection.

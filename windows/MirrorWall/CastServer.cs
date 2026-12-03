@@ -25,6 +25,7 @@ internal sealed class CastServer
     // Guarded by `gate`.
     private TcpListener? listener;
     private readonly List<CastConnection> connections = new();
+    public const int ConnectionLimit = 8;
     private bool stopped;
 
     public CastServer(int port, Action<CastConnection> onConnection)
@@ -84,6 +85,14 @@ internal sealed class CastServer
                     socket.Dispose();
                     return;
                 }
+                // A slot shows one phone; a few more may be saying hello or being turned away at once,
+                // but past this many, more connections are dropped unanswered (something on the network
+                // flooding the port, not phones).
+                if (connections.Count >= ConnectionLimit)
+                {
+                    socket.Dispose();
+                    continue;
+                }
                 connections.Add(connection);
             }
             connection.OnEnded = () => { lock (gate) connections.Remove(connection); };
@@ -105,6 +114,9 @@ internal sealed class CastConnection
 {
     /// <summary>A phone pairs within this long of saying hello, or the connection ends.</summary>
     public static readonly TimeSpan PairingTimeLimit = TimeSpan.FromSeconds(150);
+    /// <summary>A phone says hello within this long of connecting (the app does at once), or the
+    /// connection ends, so a connection that never speaks doesn't hold a place for good.</summary>
+    public static readonly TimeSpan HelloTimeLimit = TimeSpan.FromSeconds(10);
 
     private readonly Socket socket;
     private readonly CastReader reader = new();
@@ -119,8 +131,9 @@ internal sealed class CastConnection
     private CastChannel? sealer;
     // Only on the reading thread once set.
     private CastChannel? opener;
-    /// <summary>The reading thread: the phone said hello. Only once: the handshake covers that hello.</summary>
-    private bool saidHello;
+    /// <summary>The reading thread: the phone said hello. Only once: the handshake covers that hello.
+    /// Read by the hello time limit's timer too.</summary>
+    private volatile bool saidHello;
 
     private sealed class Handshake
     {
@@ -164,6 +177,7 @@ internal sealed class CastConnection
             if (ended) return;
         }
         new Thread(ReceiveLoop) { Name = $"Mirror Wall cast phone {RemoteDescription}", IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
+        _ = Task.Delay(HelloTimeLimit).ContinueWith(_ => { if (!saidHello) Close(); }, TaskScheduler.Default);
     }
 
     /// <summary>Decides, from the phone's hello, whether the connection is secured, and runs the

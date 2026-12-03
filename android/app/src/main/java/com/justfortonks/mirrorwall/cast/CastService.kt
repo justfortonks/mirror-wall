@@ -367,7 +367,8 @@ class CastService : Service() {
                         if (message.type != CastProtocol.COMPUTER_SEALED) throw IOException("Mirror Wall sent something unsealed")
                         message = CastProtocol.decode(opener.open(message.payload))
                     }
-                    if (message.type == CastProtocol.PING) {
+                    // A ping carries Mirror Wall's 8-byte clock; anything bigger isn't echoed back.
+                    if (message.type == CastProtocol.PING && message.payload.size == 8) {
                         outbox.offer(CastProtocol.message(CastProtocol.PONG, message.payload))
                         // This Mirror Wall pings (0.90 didn't), so silence from now on means it's gone.
                         if (socket.soTimeout == 0) socket.soTimeout = SILENCE_MEANS_LOST_MS

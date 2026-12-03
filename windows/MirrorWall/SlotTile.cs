@@ -344,7 +344,11 @@ internal sealed class SlotTile : UserControl
         if (slot.RecordingSince is DateTime since)
         {
             recordingText.Visibility = Visibility.Visible;
-            recordingText.Text = $"● REC {Format(now - since)}";
+            // A failed recording says so here, not only in the tooltip: it may not be saving until
+            // the next file starts.
+            bool failing = slot.RecordingError != null;
+            recordingText.Text = failing ? $"⚠ REC {Format(now - since)} · not saving" : $"● REC {Format(now - since)}";
+            recordingText.Foreground = failing ? Brushes.Orange : Brushes.Red;
             recordingText.ToolTip = slot.RecordingError ?? $"Recording to {SaveFolders.Recordings}";
         }
         else

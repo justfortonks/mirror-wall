@@ -86,7 +86,19 @@ else
 fi
 
 # The OBS feed's Syphon framework, if the app was built with it (scripts/build-syphon.sh).
-SYPHON=$(find Vendor/Syphon.xcframework -maxdepth 2 -name Syphon.framework -type d 2>/dev/null | head -1)
+# Without Vendor/Syphon.xcframework the app is built without the OBS feed; with it, the app links
+# the framework, so one that's missing from it would stop the app opening: say so and stop here.
+# (A bare `find` of a missing folder fails, which `set -e` with pipefail turned into a silent stop.)
+SYPHON=""
+if [ -d Vendor/Syphon.xcframework ]; then
+    SYPHON=$(find Vendor/Syphon.xcframework -maxdepth 2 -name Syphon.framework -type d | head -1 || true)
+    if [ -z "$SYPHON" ]; then
+        echo "error: Vendor/Syphon.xcframework has no Syphon.framework in it; run scripts/build-syphon.sh again." >&2
+        exit 1
+    fi
+else
+    echo "note: no Vendor/Syphon.xcframework, so this app has no OBS feed (run scripts/build-syphon.sh for one)." >&2
+fi
 if [ -n "$SYPHON" ]; then
     mkdir -p "$APP/Contents/Frameworks"
     cp -R "$SYPHON" "$APP/Contents/Frameworks/"
