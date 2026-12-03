@@ -231,6 +231,8 @@ struct FreeSlotCard: View {
                     .foregroundStyle(.secondary)
                     .lineLimit(2)
             }
+            DirectLinkPIN(slot: slot)
+                .frame(maxWidth: .infinity)
             if showsAndroidQR, slot.state == .waiting || slot.state == .disconnected {
                 SlotQRCode(slot: slot, side: 96)
                     .frame(maxWidth: .infinity)
@@ -294,6 +296,7 @@ struct WaitingMessage: View {
             Text("Pick “\(slot.name)” in Screen Mirroring or Mirror Wall Cast")
                 .font(.caption)
                 .multilineTextAlignment(.center)
+            DirectLinkPIN(slot: slot)
             Button("How to connect") { showingHelp = true }
                 .buttonStyle(.link)
                 .font(.caption)
@@ -303,6 +306,32 @@ struct WaitingMessage: View {
         .padding(.horizontal, 12)
         .padding(.top, 36)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+}
+
+/// On a Direct Connection slot with no picture yet: the PIN the iPhone asks for, so it's on
+/// screen when the phone asks. Only on the wall, never in own windows, the Stage or OBS.
+struct DirectLinkPIN: View {
+    @EnvironmentObject private var store: SlotStore
+    @ObservedObject var slot: Slot
+
+    var body: some View {
+        if slot.wantsDirectLink, !store.directLinkWaitingForAirPlayReceiver, !slot.showsPicture {
+            HStack(spacing: 6) {
+                Image(systemName: "key.fill")
+                    .foregroundStyle(.secondary)
+                Text("PIN")
+                    .foregroundStyle(.secondary)
+                Text(String(format: "%04d", store.directLinkPIN))
+                    .font(.system(size: 17, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(.white)
+            }
+            .font(.callout)
+            .padding(.horizontal, 10)
+            .padding(.vertical, 4)
+            .background(Capsule().fill(.white.opacity(0.12)))
+            .help("Direct Connection: type this PIN on the iPhone when it asks. Change it in Settings › Phones › Direct connection.")
+        }
     }
 }
 

@@ -36,6 +36,9 @@ if it hasn't been released yet.
   windows" are together under General › When Mirror Wall starts. Each section has a one-line
   note, with the rest behind "More about this…"; the window can be resized. On Windows each
   section is a card, as in Windows 11.
+- A Direct Connection slot shows its PIN on the wall while it waits for an iPhone, so it's in
+  front of you when the iPhone asks for it (Mac; only on the wall, never in own windows, the
+  Stage, recordings or OBS).
 - The strip's counts and Screenshot All now follow each phone as it connects (Mac). Long slot
   names in the Free slots column wrap to a second line.
 

@@ -307,6 +307,7 @@ struct SlotTile: View {
                 Text(placeholderText)
                     .font(.callout)
                     .multilineTextAlignment(.center)
+                DirectLinkPIN(slot: slot)
             }
             .foregroundStyle(.white.opacity(0.75))
             .padding()
