@@ -184,6 +184,20 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(reopen);
         Note("Sending to OBS applies to every slot, including ones you add later; a slot's ⋯ menu can still turn its own feed off or on. Own windows that were open when Mirror Wall quit stay closed unless the second switch is on.");
 
+        if (SpoutFeed.IsAvailable)
+        {
+            Header("Any window");
+            var windowButtons = new StackPanel { Orientation = Orientation.Horizontal };
+            var sendWindow = new Button { Content = "Send a Window to OBS (Spout)…", Padding = new Thickness(12, 4, 12, 4), Margin = new Thickness(0, 0, 8, 0) };
+            sendWindow.Click += (_, _) => store.WindowFeeds.Pick(this);
+            var sentWindows = new Button { Content = "Windows Sent to OBS", Padding = new Thickness(12, 4, 12, 4) };
+            sentWindows.Click += (_, _) => store.WindowFeeds.ShowList(this);
+            windowButtons.Children.Add(sendWindow);
+            windowButtons.Children.Add(sentWindows);
+            content.Children.Add(windowButtons);
+            Note("Any window, such as Remote Desktop, a browser or a game, can go to OBS as a Spout feed named “[Mirror Wall]” and the window's name, picked in Windows' own window picker. Keep the window open, not minimized, to keep its picture moving. These feeds end when Mirror Wall quits.");
+        }
+
         Tab("Phones");
         Header("Who can mirror");
         var onlyTicked = new CheckBox { Content = "Only allow the phones ticked below", IsChecked = store.AllowListEnabled };

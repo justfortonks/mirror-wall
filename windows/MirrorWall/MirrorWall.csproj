@@ -2,7 +2,9 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net10.0-windows10.0.22000.0</TargetFramework>
+    <!-- Windows 10 2004 and newer, as before: calls into newer Windows are guarded (see StageSources.cs). -->
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
     <UseWPF>true</UseWPF>
     <!-- Only for the notification area icon (TrayIcon.cs). -->
     <UseWindowsForms>true</UseWindowsForms>

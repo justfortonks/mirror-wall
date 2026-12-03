@@ -1,6 +1,9 @@
+using System.Text.Json.Serialization;
+
 namespace MirrorWall.Core;
 
-/// <summary>How the Stage window arranges the phones that are mirroring.</summary>
+/// <summary>How the Stage window arranges what's on it.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<StageLayout>))]
 public enum StageLayout
 {
     /// <summary>In a row, lined up on their middles.</summary>
@@ -11,10 +14,60 @@ public enum StageLayout
     Grid,
 }
 
-/// <summary>Where one phone goes on the stage, y pointing down.</summary>
-public readonly record struct StageRect(double X, double Y, double Width, double Height);
+/// <summary>Where one picture goes on the stage, y pointing down.</summary>
+public readonly record struct StageRect(double X, double Y, double Width, double Height)
+{
+    public double MaxX => X + Width;
+    public double MaxY => Y + Height;
+    public double MidX => X + Width / 2;
+    public double MidY => Y + Height / 2;
 
-public static class Stage
+    /// <summary>Every coordinate and size multiplied: X and Width by <paramref name="sx"/>, Y and
+    /// Height by <paramref name="sy"/>. Turns a rectangle in fractions of the Stage into points, or back.</summary>
+    public StageRect Scaled(double sx, double sy) => new(X * sx, Y * sy, Width * sx, Height * sy);
+
+    public StageRect OffsetBy(double dx, double dy) => new(X + dx, Y + dy, Width, Height);
+
+    /// <summary>Moved the least it takes to lie inside <paramref name="bounds"/>, at the same size; a
+    /// rectangle bigger than the bounds lines up with their top left.</summary>
+    public StageRect Clamped(StageRect bounds)
+    {
+        double farthestX = Math.Max(bounds.X, bounds.MaxX - Width);
+        double farthestY = Math.Max(bounds.Y, bounds.MaxY - Height);
+        return new StageRect(Math.Min(Math.Max(X, bounds.X), farthestX), Math.Min(Math.Max(Y, bounds.Y), farthestY), Width, Height);
+    }
+
+    /// <summary>Resized by dragging <paramref name="corner"/> by (dx, dy) while the opposite corner stays
+    /// put and the shape stays the same, no smaller than <paramref name="minWidth"/> wide and no bigger
+    /// than <paramref name="bounds"/>. Near an edge it grows by moving away from the edge, so it always
+    /// stays inside <paramref name="bounds"/>.</summary>
+    public StageRect Resizing(StageCorner corner, double dx, double dy, double minWidth, StageRect bounds)
+    {
+        if (Width <= 0 || Height <= 0) return this;
+        // Dragging outward grows it, whichever corner it is.
+        double growX = corner.IsLeft() ? -dx : dx;
+        double growY = corner.IsTop() ? -dy : dy;
+        double scale = ((Width + growX) * Width + (Height + growY) * Height) / (Width * Width + Height * Height);
+        double ratio = Height / Width;
+        double anchorX = corner.IsLeft() ? MaxX : X;
+        double anchorY = corner.IsTop() ? MaxY : Y;
+        double newWidth = Math.Max(0, Math.Min(Math.Min(Math.Max(minWidth, Width * scale), bounds.Width), bounds.Height / ratio));
+        double newHeight = newWidth * ratio;
+        return new StageRect(corner.IsLeft() ? anchorX - newWidth : anchorX, corner.IsTop() ? anchorY - newHeight : anchorY, newWidth, newHeight)
+            .Clamped(bounds);
+    }
+}
+
+/// <summary>The corners of a picture that can be dragged to resize it.</summary>
+public enum StageCorner { TopLeft, TopRight, BottomLeft, BottomRight }
+
+public static class StageCornerExtensions
+{
+    public static bool IsLeft(this StageCorner corner) => corner is StageCorner.TopLeft or StageCorner.BottomLeft;
+    public static bool IsTop(this StageCorner corner) => corner is StageCorner.TopLeft or StageCorner.TopRight;
+}
+
+public static partial class Stage
 {
     public static string Title(StageLayout layout) => layout switch
     {

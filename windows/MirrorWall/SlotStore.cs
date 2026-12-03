@@ -25,6 +25,7 @@ internal sealed class SlotStore : Observable
 
     public SlotStore()
     {
+        Stage = new StageController(this);
         // Names looked up for newer iPhones are kept in phone-models.json beside the settings.
         PhoneModelDirectory.Shared.Configure(Path.Combine(AppPaths.Data, "phone-models.json"), () => settings.LookUpPhoneModels);
         var dispatcher = Application.Current.Dispatcher;
@@ -43,9 +44,17 @@ internal sealed class SlotStore : Observable
             Slots.Add(slot);
         }
         UxPlayPath = LocateUxPlay(settings.UxPlayPath);
+        // After the slots, which decide which phones are on the Stage.
+        Stage.Attach();
         Save();
         UpdateWindowTitles(); // also starts the OBS feeds that were on
     }
+
+    /// <summary>What's on the Stage: phones, windows and cameras, their arrangement and the scenes.</summary>
+    public StageController Stage { get; }
+
+    /// <summary>The windows being sent to OBS (File › Send a Window to OBS).</summary>
+    public WindowFeedStore WindowFeeds { get; } = new();
 
     /// <summary>The PC's name, as set in Settings › System › About (with its own capitals).</summary>
     public static string? ComputerName
@@ -576,8 +585,6 @@ internal sealed class SlotStore : Observable
 
     // MARK: Stage
 
-    public StageLayout StageLayout => settings.StageLayout;
-
     public void ShowStage()
     {
         if (stageWindow == null)
@@ -605,14 +612,6 @@ internal sealed class SlotStore : Observable
         Save();
     }
 
-    public void SetStageLayout(StageLayout layout)
-    {
-        if (layout == settings.StageLayout) return;
-        settings.StageLayout = layout;
-        settings.Save();
-        Changed(nameof(StageLayout));
-    }
-
     public void CloseOwnWindow(Slot slot)
     {
         if (popOutWindows.TryGetValue(slot.Id, out var window)) window.Close();
@@ -637,6 +636,9 @@ internal sealed class SlotStore : Observable
     public void PrepareForExit()
     {
         BeginExit();
+        // Cameras (and their lights) and window captures stop.
+        Stage.Suspend();
+        WindowFeeds.StopAll();
         // Every receiver is asked to quit first, so they shut down together rather than in turn.
         foreach (var slot in Slots) slot.AskReceiverToQuit();
         foreach (var slot in Slots) slot.Shutdown();

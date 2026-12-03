@@ -56,8 +56,23 @@ internal sealed class Settings
     public bool SmoothMotion { get; set; }
     public bool SharpPicture { get; set; }
     public PopOutSize PopOutSize { get; set; } = PopOutSize.Medium;
-    /// <summary>How the Stage window arranges the phones.</summary>
+    /// <summary>How the Stage arranged the phones before it had free layouts and scenes; the starting point
+    /// for <see cref="StageArrangement"/> the first time this version opens.</summary>
     public StageLayout StageLayout { get; set; }
+    /// <summary>What's on the Stage and how it's placed (null before it has been used).</summary>
+    public StageArrangement? StageArrangement { get; set; }
+    /// <summary>The Stage's scenes, in the order of their buttons.</summary>
+    public List<SavedStageLayout>? StageScenes { get; set; }
+    /// <summary>The scene the Stage is showing, if any.</summary>
+    public Guid? StageCurrentScene { get; set; }
+    /// <summary>What's behind the pictures in scenes that don't have their own background; null for plain black.</summary>
+    public StageBackground? StageDefaultBackground { get; set; }
+    /// <summary>The control bar is in a floating window of its own instead of on the Stage.</summary>
+    public bool StageControlsPoppedOut { get; set; }
+    /// <summary>The Stage window's place: left, top, width, height.</summary>
+    public double[]? StageWindowBounds { get; set; }
+    /// <summary>The Stage controls window's place: left, top.</summary>
+    public double[]? StageControlsPosition { get; set; }
     public bool PopOutSizeLocked { get; set; } = true;
     public List<KnownPhone> KnownPhones { get; set; } = new();
     public bool AllowListEnabled { get; set; }
