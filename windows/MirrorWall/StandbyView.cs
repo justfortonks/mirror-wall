@@ -33,7 +33,7 @@ internal static class StandbyView
         }
     }
 
-    public static string WaitingText(Slot slot) => $"Waiting for {slot.Config.LastPhoneName ?? "an iPhone"} to mirror to “{slot.Name}”";
+    public static string WaitingText(Slot slot) => $"Waiting for {slot.Config.LastPhoneName ?? "a phone"} to mirror to “{slot.Name}”";
 }
 
 /// <summary>Glyphs from Windows' icon font.</summary>

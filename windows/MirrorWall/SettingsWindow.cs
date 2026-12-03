@@ -50,7 +50,8 @@ internal sealed class SettingsWindow : Window
             or nameof(SlotStore.AllowedDeviceIds) or nameof(SlotStore.DefaultStandby) or nameof(SlotStore.FlashOnDisconnect)
             or nameof(SlotStore.ObsFeedForAllSlots) or nameof(SlotStore.ReopensOwnWindows)
             or nameof(SlotStore.BezelsForAllSlots) or nameof(SlotStore.KeepsAwake) or nameof(SlotStore.ShowsTrayIcon)
-            or nameof(SlotStore.OpensToStage) or nameof(SlotStore.ShowsAndroidQr) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels))
+            or nameof(SlotStore.OpensToStage) or nameof(SlotStore.ShowsAndroidQr) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels)
+            or nameof(SlotStore.RequireCastPairing) or nameof(SlotStore.PairedPhones))
         {
             Build();
         }
@@ -192,6 +193,14 @@ internal sealed class SettingsWindow : Window
         foreach (var phone in store.KnownPhones) content.Children.Add(PhoneRow(phone));
         Note("Off: any iPhone on your network can mirror to a slot. Changing this restarts the slots, so phones mirroring now will need to reconnect. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.");
 
+        Header("Android pairing");
+        var requirePairing = new CheckBox { Content = "Require pairing for Android phones", IsChecked = store.RequireCastPairing };
+        requirePairing.Click += (_, _) => store.SetRequireCastPairing(requirePairing.IsChecked == true);
+        content.Children.Add(requirePairing);
+        if (store.PairedPhones.Count == 0) Note("No Android phones are paired with this PC yet.", 0.7);
+        foreach (var phone in store.PairedPhones) content.Children.Add(PairedPhoneRow(phone));
+        Note("Off, the default: any Android phone on your network can share to a slot, as before. On: an Android phone has to be paired once before it can share to this PC. When it first connects, Mirror Wall shows a QR code to scan in Mirror Wall Cast, with a code to type if scanning isn't possible. After that it connects on its own, and Mirror Wall checks it's the phone that was paired. A paired phone's picture is encrypted on the way, whether this is on or off. When on, the allow-list above doesn't apply to Android phones: being paired is what lets them in. iPhones aren't affected. Applies to phones that connect from now on.");
+
         tabs.SelectedIndex = Math.Max(0, selected);
     }
 
@@ -227,6 +236,21 @@ internal sealed class SettingsWindow : Window
         };
         tick.Click += (_, _) => store.SetAllowed(phone, tick.IsChecked == true);
         row.Children.Add(tick);
+        return row;
+    }
+
+    private UIElement PairedPhoneRow(PairedPhone phone)
+    {
+        var row = new DockPanel { Margin = new Thickness(24, 8, 0, 0) };
+        var forget = new Button { Content = "Forget", Padding = new Thickness(10, 2, 10, 2), VerticalAlignment = VerticalAlignment.Center };
+        forget.Click += (_, _) => store.ForgetPairedPhone(phone);
+        DockPanel.SetDock(forget, Dock.Right);
+        row.Children.Add(forget);
+        var label = new StackPanel();
+        label.Children.Add(new TextBlock { Text = phone.Name });
+        string model = string.IsNullOrEmpty(phone.Model) ? "Android phone" : phone.Model;
+        label.Children.Add(new TextBlock { Text = $"{model}, paired {Ago(phone.PairedAt)}", FontSize = 11, Opacity = 0.7 });
+        row.Children.Add(label);
         return row;
     }
 

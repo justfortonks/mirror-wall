@@ -29,7 +29,7 @@ product names are their trademarks.
 
 The AirPlay receiver inside the app (`Contents/Resources/receiver/bin/uxplay`) is
 [UxPlay](https://github.com/FDH2/UxPlay) by the UxPlay developers, built from commit
-`ec203121355220dd90278a369eeabb0b8ba4f14a` with the three patches in this repository's
+`ec203121355220dd90278a369eeabb0b8ba4f14a` with the five patches in this repository's
 `patches/` folder applied (`scripts/build-uxplay.sh` does exactly that). UxPlay is licensed
 under the GNU GPL v3 and includes code from RPiPlay (GPL v3), ShairPlay and AirplayServer
 (LGPL v2.1 or later), PlayFair (GPL) and llhttp (MIT); see UxPlay's README for details.

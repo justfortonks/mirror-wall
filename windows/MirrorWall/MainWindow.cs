@@ -51,7 +51,7 @@ internal sealed class MainWindow : Window
 
         addButton.Style = (Style)Application.Current.Resources["IconButton"];
         addButton.Content = Glyphs.Add;
-        addButton.ToolTip = "Add a slot another iPhone can mirror to";
+        addButton.ToolTip = "Add a slot another phone can mirror to";
         addButton.Click += (_, _) => store.AddSlot();
         var settingsButton = new Button
         {

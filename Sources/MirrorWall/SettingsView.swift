@@ -225,6 +225,36 @@ struct SettingsView: View {
                 }
 
                 Section {
+                    Toggle("Require pairing for Android phones", isOn: Binding(
+                        get: { store.requireCastPairing },
+                        set: { store.setRequireCastPairing($0) }
+                    ))
+                    if store.pairedPhones.isEmpty {
+                        Text("No Android phones are paired with this Mac yet.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(store.pairedPhones) { phone in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(phone.name)
+                                Text("\(phone.model.isEmpty ? "Android phone" : phone.model), paired \(phone.pairedAt.formatted(.relative(presentation: .named)))")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Forget") { store.forgetPairedPhone(phone) }
+                                .buttonStyle(.borderless)
+                        }
+                    }
+                } header: {
+                    Text("Android pairing")
+                } footer: {
+                    Text("Off, the default: any Android phone on your network can share to a slot, as before. On: an Android phone has to be paired once before it can share to this Mac. When it first connects, Mirror Wall shows a QR code to scan in Mirror Wall Cast, with a code to type if scanning isn't possible. After that it connects on its own, and Mirror Wall checks it's the phone that was paired. A paired phone's picture is encrypted on the way, whether this is on or off. When on, the allow-list above doesn't apply to Android phones: being paired is what lets them in. iPhones aren't affected. Applies to phones that connect from now on.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section {
                     LabeledContent("PIN") {
                         TextField("PIN", text: $directLinkPINText)
                             .labelsHidden()

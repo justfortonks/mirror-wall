@@ -43,6 +43,8 @@ class MainActivity : Activity() {
     private lateinit var nameField: EditText
     private lateinit var addressField: EditText
     private lateinit var backgroundRow: LinearLayout
+    /** The dialog asking for a computer's pairing code, while one is open. */
+    private var pairingDialog: AlertDialog? = null
 
     private val slots = sortedMapOf<String, Slot>(String.CASE_INSENSITIVE_ORDER)
     private var nsd: NsdManager? = null
@@ -75,7 +77,7 @@ class MainActivity : Activity() {
         val data: Uri = intent?.data ?: return
         // Only once per tap: a rotation re-delivers the same intent.
         intent.data = null
-        shareToLink(data.toString())
+        scanned(data.toString())
     }
 
     override fun onStart() {
@@ -90,6 +92,12 @@ class MainActivity : Activity() {
         stopDiscovery()
         CastStatus.listener = null
         super.onStop()
+    }
+
+    override fun onDestroy() {
+        pairingDialog?.dismiss()
+        pairingDialog = null
+        super.onDestroy()
     }
 
     // MARK: Sharing
@@ -164,8 +172,27 @@ class MainActivity : Activity() {
             }
     }
 
-    /** What a scanned QR code says to do. Today only slot links (mirrorwall://connect) are known. */
+    /**
+     * What a scanned (or opened) QR code says to do: a slot's link (mirrorwall://connect) shares to
+     * it; a pairing code (mirrorwall://pair) answers the computer waiting for it.
+     */
     private fun scanned(text: String?) {
+        val code = PairLink.parse(text)
+        if (code != null) {
+            if (CastStatus.pairingWith == null) {
+                AppLog.write("Scanned a pairing code, but no computer is waiting for one")
+                CastStatus.set(CastStatus.sharing, "That's a pairing code. Share to the slot first; scan it when this app asks.")
+            } else {
+                AppLog.write("Pairing code scanned")
+                CastStatus.answerCode(code)
+            }
+            return
+        }
+        if (CastStatus.pairingWith != null) {
+            AppLog.write("Scanned something other than a pairing code")
+            showPairingDialog(rescan = "That isn't the pairing code. Scan the QR code in Mirror Wall's pairing window.")
+            return
+        }
         shareToLink(text)
     }
 
@@ -318,6 +345,71 @@ class MainActivity : Activity() {
         stopButton.visibility = if (CastStatus.sharing) View.VISIBLE else View.GONE
         slotList.isEnabled = !CastStatus.sharing
         for (index in 0 until slotList.childCount) slotList.getChildAt(index).isEnabled = !CastStatus.sharing
+        if (CastStatus.pairingWith != null) {
+            if (pairingDialog == null) showPairingDialog()
+        } else {
+            pairingDialog?.dismiss()
+            pairingDialog = null
+        }
+    }
+
+    /**
+     * Asks for the code the computer shows: scanning its QR code first, typing the six digits
+     * under it if scanning isn't possible.
+     */
+    private fun showPairingDialog(rescan: String? = null) {
+        val computer = CastStatus.pairingWith ?: return
+        pairingDialog?.dismiss()
+        val pad = (16 * resources.displayMetrics.density).toInt()
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+        }
+        column.addView(TextView(this).apply {
+            text = rescan ?: "$computer is showing a pairing window with a QR code. Scan it to pair this phone. You only do this once for each computer."
+        })
+        column.addView(Button(this).apply {
+            text = "Scan QR code"
+            isAllCaps = false
+            setOnClickListener { scanQrCode() }
+        }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = pad / 2 })
+        column.addView(TextView(this).apply {
+            text = "Can't scan it? Type the six-digit code shown under it:"
+            setPadding(0, pad, 0, 0)
+        })
+        val field = EditText(this).apply {
+            hint = "123 456"
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine()
+            textSize = 22f
+        }
+        column.addView(field)
+        val dialog = AlertDialog.Builder(this)
+            .setTitle("Pair with $computer")
+            .setView(column)
+            .setPositiveButton("Pair", null)
+            .setNegativeButton("Cancel") { _, _ ->
+                AppLog.write("Pairing cancelled on the phone")
+                pairingDialog = null
+                CastStatus.answerCode(null)
+            }
+            .setCancelable(false)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val code = CastSecurity.parseCode(field.text.toString())
+                if (code == null) {
+                    field.error = "Six digits, as shown on the computer"
+                    return@setOnClickListener
+                }
+                AppLog.write("Pairing code typed")
+                pairingDialog = null
+                dialog.dismiss()
+                CastStatus.answerCode(code)
+            }
+        }
+        pairingDialog = dialog
+        dialog.show()
     }
 
     private fun showSlots() {
@@ -329,9 +421,15 @@ class MainActivity : Activity() {
                 isAllCaps = false
                 isEnabled = !CastStatus.sharing
                 setOnClickListener { share(slot) }
-            }, LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT))
+            }, spaced())
         }
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    /** Full width, with a gap above, so buttons stacked one under another don't touch. */
+    private fun spaced(): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(MATCH_PARENT, WRAP_CONTENT).apply { topMargin = dp(8) }
 
     private fun buildViews() {
         val pad = (16 * resources.displayMetrics.density).toInt()
@@ -351,7 +449,7 @@ class MainActivity : Activity() {
             text = "Stop sharing"
             setOnClickListener { stopSharing() }
         }
-        column.addView(stopButton)
+        column.addView(stopButton, spaced())
 
         backgroundRow = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -366,7 +464,7 @@ class MainActivity : Activity() {
                     @Suppress("DEPRECATION")
                     startActivityForResult(Background.requestIntent(this@MainActivity), 3)
                 }
-            })
+            }, spaced())
         }
         column.addView(backgroundRow)
 
@@ -387,11 +485,11 @@ class MainActivity : Activity() {
             text = "Scan QR code"
             isAllCaps = false
             setOnClickListener { scanQrCode() }
-        })
+        }, spaced())
         column.addView(heading("Or type the address it shows"))
         val addressRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         addressField = EditText(this).apply {
-            hint = "Address from Mirror Wall (address:port)"
+            hint = "Address and port"
             setText(Phone.lastAddress(this@MainActivity))
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
             imeOptions = EditorInfo.IME_ACTION_GO
@@ -402,7 +500,7 @@ class MainActivity : Activity() {
         addressRow.addView(Button(this).apply {
             text = "Share"
             setOnClickListener { shareToTypedAddress() }
-        })
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) })
         column.addView(addressRow)
 
         column.addView(heading("This phone's name on Mirror Wall"))
@@ -425,13 +523,13 @@ class MainActivity : Activity() {
             text = "Show Log"
             isAllCaps = false
             setOnClickListener { showLog() }
-        })
+        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginEnd = dp(12) })
         logRow.addView(Button(this).apply {
             text = "Share Log"
             isAllCaps = false
             setOnClickListener { shareLog() }
         })
-        column.addView(logRow)
+        column.addView(logRow, spaced())
 
         column.addView(TextView(this).apply {
             text = "Version ${packageManager.getPackageInfo(packageName, 0).versionName}"

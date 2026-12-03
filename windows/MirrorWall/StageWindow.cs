@@ -383,7 +383,10 @@ internal sealed class StageWindow : Window
     {
         var stack = new StackPanel { Margin = new Thickness(16) };
         stack.Children.Add(new TextBlock { Text = "Ready for phones", FontSize = 28, FontWeight = FontWeights.Bold, HorizontalAlignment = HorizontalAlignment.Center });
-        stack.Children.Add(new TextBlock { Text = "Each phone appears here as it connects.", FontSize = 15, Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
+        string howPhonesJoin = store.StagePhones == StagePhones.All
+            ? "Each phone appears here as it connects."
+            : "Phones appear here once you add them: click a phone's chip on the control bar, or its ⋯ menu › Show on Stage.";
+        stack.Children.Add(new TextBlock { Text = howPhonesJoin, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center, FontSize = 15, Opacity = 0.7, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) });
         var list = new StackPanel();
         foreach (var slot in store.Slots)
         {

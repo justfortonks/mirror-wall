@@ -5,6 +5,23 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 2, 2026: Optional pairing for Android phones
+
+- Android phones can now be paired with a Mac or PC, so each checks the other is the one it
+  paired with and the picture is encrypted on the way. It's optional and off by default: without
+  it, everything works as before.
+- Mac and Windows: Settings › Phones › Android pairing has "Require pairing for Android phones"
+  and the list of paired phones, each with Forget. With it on, an Android phone pairs once: Mirror
+  Wall shows a window with a QR code, which the phone scans in Mirror Wall Cast, and a six-digit
+  code under it to type instead. After that the phone connects on its own. With it on, the
+  allow-list doesn't apply to Android phones; being paired is what lets them in.
+- Pairing is set on the computer only. Mirror Wall Cast asks for the code when a computer
+  requires it, remembers the computers it paired with, and checks them every time. A paired phone
+  and computer always connect encrypted. Pairing needs this version on both the phone and the
+  computer; an older one on either side is turned away with a message saying what to update.
+- Mirror Wall Cast: buttons no longer touch on phones like Samsung's, and the address box's hint
+  no longer runs under the Share button.
+
 ## December 2, 2026: Mirror Wall shows the address Android phones type in
 
 - A slot's ⋯ menu now has Android Address…, which shows a QR code to scan with Mirror Wall Cast
@@ -18,6 +35,25 @@ if it hasn't been released yet.
   Windows)
 - Mirror Wall Cast's address box no longer shows an example address that looked real; it says
   where to find the address instead.
+
+## December 2, 2026: Fixes from an outside review
+
+- An Android phone with its screen off now stays "Screen off" instead of flipping back to Live
+  after 75 seconds (that rule is for dimmed iPhones only).
+- A Direct Connection PIN starting with 0 (0001 to 0999) is kept after relaunch on the Mac
+  instead of being replaced by a random one.
+- Two phones with the same name recorded or screenshotted at once (Record All, Screenshot All)
+  get separate files ("… 2") instead of one failing (Mac) or both writing the same file (Windows).
+- Windows recordings are written in 2-second pieces, so a crash or power cut leaves a playable
+  file, and a recording that can't start waits 2 seconds before trying again.
+- A slot whose receiver failed to start no longer accepts an Android phone it can't show.
+- Mac: a restarting slot can no longer be flipped to Live by a picture from the old
+  connection, and a rare race when a picture arrives as a slot changes is fixed.
+- Texts on tiles, pop-outs, the Stage and the update message now cover Android phones too, and
+  the empty Stage says how phones get onto it.
+- "Open to the Stage" on the Mac no longer quits at launch when the menu bar icon is off, and the
+  Stage's Show Wall now works even before the Window menu has been opened.
+- Mirror Wall Cast (Android) no longer leaves a thread behind each time it reconnects.
 
 ## December 2, 2026: Android app notices a lost computer and copes with weak Wi-Fi
 

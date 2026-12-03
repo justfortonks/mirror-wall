@@ -26,11 +26,27 @@ public enum CastMessageType : byte
     /// as Android's display rotation). Sent when sharing starts and whenever it changes; phones
     /// from before 0.125 never send it.</summary>
     Orientation = 0x08,
+    /// <summary>Pairing (version 2): one round's commitment to a bit of the code, the round number then 32 bytes.</summary>
+    PairCommit = 0x09,
+    /// <summary>Pairing: the round number, then the 16-byte nonce behind the phone's commitment.</summary>
+    PairReveal = 0x0A,
+    /// <summary>The phone's signature (DER) over the second transcript, proving it holds its key.</summary>
+    Proof = 0x0B,
+    /// <summary>Any other message, sealed (AES-256-GCM) with the phone-to-computer key.</summary>
+    Sealed = 0x0C,
     // PC to phone.
     Welcome = 0x81,
     Busy = 0x82,
     /// <summary>Eight bytes the phone sends straight back in a pong.</summary>
     Ping = 0x84,
+    /// <summary>The computer's answer to a hello that asked for a secure connection (version 2).</summary>
+    Secure = 0x85,
+    /// <summary>Pairing: the computer's commitment for a round, the round number then 32 bytes.</summary>
+    ComputerPairCommit = 0x86,
+    /// <summary>Pairing: the round number, then the 16-byte nonce behind the computer's commitment.</summary>
+    ComputerPairReveal = 0x87,
+    /// <summary>Any other message, sealed with the computer-to-phone key.</summary>
+    ComputerSealed = 0x88,
 }
 
 /// <summary>The phone's introduction.</summary>
@@ -59,6 +75,54 @@ public sealed record CastHello
     /// <summary>A stable ID the app makes for the phone, for the allow-list.</summary>
     [JsonPropertyName("deviceID")]
     public string DeviceId { get; init; } = "";
+    /// <summary>From version 2: the phone's keys, offered for a secure connection. Absent from older apps.</summary>
+    [JsonPropertyName("secure")]
+    public CastHelloSecure? Secure { get; init; }
+}
+
+/// <summary>The keys a phone offers in its hello (version 2). Mirror Wall answers with
+/// <see cref="CastSecure"/> when it requires pairing, when the phone does, or when the two are
+/// already paired; otherwise it answers welcome as before.</summary>
+public sealed record CastHelloSecure
+{
+    /// <summary>The phone's long-term public key (65-byte uncompressed P-256 point), base64.</summary>
+    [JsonPropertyName("key")]
+    public string Key { get; init; } = "";
+    /// <summary>A one-time public key for this connection, base64.</summary>
+    [JsonPropertyName("ephemeral")]
+    public string Ephemeral { get; init; } = "";
+    /// <summary>The phone asks for a secure connection (Mirror Wall Cast 0.208 sent this from a switch it has since dropped).</summary>
+    [JsonPropertyName("require")]
+    public bool? Require { get; init; }
+    /// <summary>The computers the phone is paired with: each key's fingerprint, base64.</summary>
+    [JsonPropertyName("known")]
+    public List<string>? Known { get; init; }
+
+    public bool Equals(CastHelloSecure? other) =>
+        other != null && Key == other.Key && Ephemeral == other.Ephemeral && Require == other.Require &&
+        (Known ?? []).SequenceEqual(other.Known ?? []);
+
+    public override int GetHashCode() => HashCode.Combine(Key, Ephemeral, Require);
+}
+
+/// <summary>The computer's half of a secure connection (version 2), sent instead of welcome.</summary>
+public sealed record CastSecure
+{
+    /// <summary>The computer's long-term public key, base64.</summary>
+    [JsonPropertyName("key")]
+    public string Key { get; init; } = "";
+    /// <summary>Its one-time key for this connection, base64.</summary>
+    [JsonPropertyName("ephemeral")]
+    public string Ephemeral { get; init; } = "";
+    /// <summary>Its signature (DER, base64) over the first transcript.</summary>
+    [JsonPropertyName("signature")]
+    public string Signature { get; init; } = "";
+    /// <summary>Whether the computer already knows this phone. If not, pairing comes next.</summary>
+    [JsonPropertyName("paired")]
+    public bool Paired { get; init; }
+    /// <summary>The computer's name, shown on the phone while pairing.</summary>
+    [JsonPropertyName("computer")]
+    public string Computer { get; init; } = "";
 }
 
 /// <summary>The PC's answer to a hello.</summary>
@@ -129,6 +193,57 @@ public abstract record CastMessage
     public sealed record Busy(CastBusy Info) : CastMessage;
     public sealed record Ping(ulong Value) : CastMessage;
 
+    // Pairing and encryption (version 2).
+    public sealed record Secure(CastSecure Info) : CastMessage;
+
+    /// <summary>A message that's a round number and some bytes, or just bytes (round -1).</summary>
+    public abstract record Bytes(int Round, byte[] Data) : CastMessage
+    {
+        public virtual bool Equals(Bytes? other) =>
+            other != null && other.GetType() == GetType() && Round == other.Round && Data.AsSpan().SequenceEqual(other.Data);
+
+        public override int GetHashCode() => HashCode.Combine(GetType(), Round, Data.Length);
+    }
+
+    /// <summary>The phone's commitment for a pairing round (32 bytes).</summary>
+    public sealed record PairCommit : Bytes
+    {
+        public PairCommit(int round, byte[] commitment) : base(round, commitment) { }
+    }
+
+    /// <summary>The nonce (16 bytes) behind the phone's commitment for a round.</summary>
+    public sealed record PairReveal : Bytes
+    {
+        public PairReveal(int round, byte[] nonce) : base(round, nonce) { }
+    }
+
+    /// <summary>The phone's signature over the second transcript.</summary>
+    public sealed record Proof : Bytes
+    {
+        public Proof(byte[] signature) : base(-1, signature) { }
+    }
+
+    /// <summary>A message from the phone, sealed.</summary>
+    public sealed record Sealed : Bytes
+    {
+        public Sealed(byte[] box) : base(-1, box) { }
+    }
+
+    public sealed record ComputerPairCommit : Bytes
+    {
+        public ComputerPairCommit(int round, byte[] commitment) : base(round, commitment) { }
+    }
+
+    public sealed record ComputerPairReveal : Bytes
+    {
+        public ComputerPairReveal(int round, byte[] nonce) : base(round, nonce) { }
+    }
+
+    public sealed record ComputerSealed : Bytes
+    {
+        public ComputerSealed(byte[] box) : base(-1, box) { }
+    }
+
     /// <summary>The message as sent over the connection.</summary>
     public byte[] Encoded()
     {
@@ -172,6 +287,33 @@ public abstract record CastMessage
                 type = CastMessageType.Busy;
                 payload = JsonSerializer.SerializeToUtf8Bytes(busy.Info, CastProtocol.JsonOptions);
                 break;
+            case Secure secure:
+                type = CastMessageType.Secure;
+                payload = JsonSerializer.SerializeToUtf8Bytes(secure.Info, CastProtocol.JsonOptions);
+                break;
+            case Bytes bytes:
+                type = bytes switch
+                {
+                    PairCommit => CastMessageType.PairCommit,
+                    PairReveal => CastMessageType.PairReveal,
+                    Proof => CastMessageType.Proof,
+                    Sealed => CastMessageType.Sealed,
+                    ComputerPairCommit => CastMessageType.ComputerPairCommit,
+                    ComputerPairReveal => CastMessageType.ComputerPairReveal,
+                    ComputerSealed => CastMessageType.ComputerSealed,
+                    _ => throw new InvalidOperationException($"unknown message {GetType().Name}"),
+                };
+                if (bytes.Round < 0)
+                {
+                    payload = bytes.Data;
+                }
+                else
+                {
+                    payload = new byte[1 + bytes.Data.Length];
+                    payload[0] = (byte)bytes.Round;
+                    bytes.Data.CopyTo(payload, 1);
+                }
+                break;
             default:
                 throw new InvalidOperationException($"unknown message {GetType().Name}");
         }
@@ -200,6 +342,9 @@ public sealed class CastReader
     /// <summary>No picture comes anywhere near this; anything bigger means the stream is out of step.</summary>
     public const int MaxPayload = 16 << 20;
     private byte[] buffer = new byte[64 * 1024];
+
+    /// <summary>The last hello's payload exactly as it came, which a secure connection's transcript covers.</summary>
+    public byte[]? HelloPayload { get; private set; }
     private int start;
     private int end;
 
@@ -218,6 +363,7 @@ public sealed class CastReader
             if (end - start < 5 + (int)length) break;
             var payload = buffer.AsSpan(start + 5, (int)length);
             start += 5 + (int)length;
+            if (type == (byte)CastMessageType.Hello) HelloPayload = payload.ToArray();
             if (Decode(type, payload) is { } message) messages.Add(message);
         }
         if (start == end) start = end = 0;
@@ -247,6 +393,15 @@ public sealed class CastReader
         end += bytes.Length;
     }
 
+    /// <summary>One whole message (as a sealed message holds), or null for a type this app doesn't know.</summary>
+    /// <exception cref="CastStreamException">It isn't one whole message.</exception>
+    public static CastMessage? DecodeMessage(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.Length < 5) throw Malformed(bytes.Length > 0 ? bytes[0] : (byte)0);
+        if (BinaryPrimitives.ReadUInt32BigEndian(bytes[1..5]) != bytes.Length - 5) throw Malformed(bytes[0]);
+        return Decode(bytes[0], bytes[5..]);
+    }
+
     private static CastMessage? Decode(byte rawType, ReadOnlySpan<byte> payload)
     {
         if (!Enum.IsDefined((CastMessageType)rawType)) return null;
@@ -273,6 +428,26 @@ public sealed class CastReader
                 case CastMessageType.Orientation:
                     if (payload.Length < 1) throw Malformed(rawType);
                     return new CastMessage.Orientation(payload[0] & 3);
+                case CastMessageType.Secure: return new CastMessage.Secure(Json<CastSecure>(payload));
+                case CastMessageType.PairCommit:
+                case CastMessageType.ComputerPairCommit:
+                    if (payload.Length != 1 + CastSecurity.CommitmentSize) throw Malformed(rawType);
+                    return type == CastMessageType.PairCommit
+                        ? new CastMessage.PairCommit(payload[0], payload[1..].ToArray())
+                        : new CastMessage.ComputerPairCommit(payload[0], payload[1..].ToArray());
+                case CastMessageType.PairReveal:
+                case CastMessageType.ComputerPairReveal:
+                    if (payload.Length != 1 + CastSecurity.NonceSize) throw Malformed(rawType);
+                    return type == CastMessageType.PairReveal
+                        ? new CastMessage.PairReveal(payload[0], payload[1..].ToArray())
+                        : new CastMessage.ComputerPairReveal(payload[0], payload[1..].ToArray());
+                case CastMessageType.Proof:
+                    if (payload.Length == 0 || payload.Length > 128) throw Malformed(rawType);
+                    return new CastMessage.Proof(payload.ToArray());
+                case CastMessageType.Sealed:
+                case CastMessageType.ComputerSealed:
+                    if (payload.Length < 16) throw Malformed(rawType);
+                    return type == CastMessageType.Sealed ? new CastMessage.Sealed(payload.ToArray()) : new CastMessage.ComputerSealed(payload.ToArray());
                 default:
                     return null;
             }
@@ -294,7 +469,7 @@ public static class CastProtocol
 {
     /// <summary>The newest Mirror Wall Cast version this app speaks. See "Compatibility" in
     /// docs/mirror-wall-cast.md before changing anything a phone or an older Mirror Wall relies on.</summary>
-    public const int Version = 1;
+    public const int Version = 2;
 
     /// <summary>Fields with no value are left out, as the Mac app's JSON encoder does, and text
     /// isn't escaped beyond what JSON needs (slot names have "·" in them).</summary>

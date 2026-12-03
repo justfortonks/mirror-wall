@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using MirrorWall.Core;
 
 namespace MirrorWall;
@@ -93,9 +94,18 @@ internal sealed class CastServer
 }
 
 /// <summary>One phone's connection. Set the callbacks before it starts; they run on its reading thread
-/// (<see cref="OnClose"/> on whichever thread ends the connection).</summary>
+/// (<see cref="OnClose"/> on whichever thread ends the connection).
+///
+/// Once the slot has the phone's hello it calls <see cref="Authenticate"/>, which either leaves the
+/// connection as it always was (plain) or runs the secure handshake first, pairing the phone if it's
+/// new ("Pairing and encryption" in docs/mirror-wall-cast.md). After a secure handshake every message
+/// both ways is sealed; <see cref="OnMessage"/> and <see cref="Send"/> see them unsealed either way.
+/// The Mac app's CastConnection.</summary>
 internal sealed class CastConnection
 {
+    /// <summary>A phone pairs within this long of saying hello, or the connection ends.</summary>
+    public static readonly TimeSpan PairingTimeLimit = TimeSpan.FromSeconds(150);
+
     private readonly Socket socket;
     private readonly CastReader reader = new();
     private readonly object gate = new();
@@ -103,6 +113,32 @@ internal sealed class CastConnection
     private bool ended;
     /// <summary>Sends, one after another, off the caller's thread.</summary>
     private Task sending = Task.CompletedTask;
+    /// <summary>The secure handshake under way.</summary>
+    private Handshake? handshake;
+    /// <summary>Set once a secure handshake is done: every message both ways is sealed from then on.</summary>
+    private CastChannel? sealer;
+    // Only on the reading thread once set.
+    private CastChannel? opener;
+    /// <summary>The reading thread: the phone said hello. Only once: the handshake covers that hello.</summary>
+    private bool saidHello;
+
+    private sealed class Handshake
+    {
+        public required byte[] PhoneKey;
+        public required string PhoneKeyText;
+        public required byte[] PhoneEphemeral;
+        public required ECDiffieHellman Ephemeral;
+        public required byte[] Transcript2;
+        public required Action<CastAuthentication> Completion;
+        /// <summary>Shows the pairing code (any thread), and null hides it again.</summary>
+        public required Action<int?> ShowCode;
+        /// <summary>The code being checked, while pairing.</summary>
+        public int? Code;
+        public int Round;
+        public byte[]? PhoneCommitment;
+        public byte[]? Nonce;
+        public bool NewlyPaired;
+    }
 
     /// <summary>Each message from the phone.</summary>
     public Action<CastMessage>? OnMessage { get; set; }
@@ -130,22 +166,126 @@ internal sealed class CastConnection
         new Thread(ReceiveLoop) { Name = $"Mirror Wall cast phone {RemoteDescription}", IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
     }
 
+    /// <summary>Decides, from the phone's hello, whether the connection is secured, and runs the
+    /// handshake (and pairing) if it is. <paramref name="completion"/> runs (on the connection's
+    /// threads) once the slot can welcome the phone; it never runs if the phone is turned away or
+    /// leaves. While pairing, <paramref name="showCode"/> gets the code to show, then null when
+    /// pairing is over either way. <paramref name="computerName"/> is what the phone calls this PC
+    /// while pairing and in its list. Safe from any thread.</summary>
+    public void Authenticate(CastHello hello, CastTrust trust, string slotName, string computerName, Action<int?> showCode, Action<CastAuthentication> completion)
+    {
+        byte[]? helloPayload = reader.HelloPayload;
+        if (hello.Secure is not { } offer || hello.Protocol < 2)
+        {
+            if (trust.RequirePairing)
+            {
+                Refuse($"{slotName} only takes Android phones paired with it. Update Mirror Wall Cast on this phone, then connect again to pair it.");
+            }
+            else
+            {
+                completion(CastAuthentication.Plain);
+            }
+            return;
+        }
+        byte[] phoneKey, phoneEphemeral;
+        try
+        {
+            phoneKey = Convert.FromBase64String(offer.Key);
+            phoneEphemeral = Convert.FromBase64String(offer.Ephemeral);
+            CastSecurity.PublicKey(phoneKey);
+            CastSecurity.PublicKey(phoneEphemeral);
+        }
+        catch (Exception error) when (error is FormatException or CryptographicException)
+        {
+            Close();
+            return;
+        }
+        if (helloPayload == null)
+        {
+            Close();
+            return;
+        }
+        // Paired only if both ends still know each other: either side may have forgotten.
+        bool paired = trust.PairedKeys.Contains(offer.Key) && (offer.Known ?? []).Contains(CastIdentity.Fingerprint);
+        if (!trust.RequirePairing && offer.Require != true && !paired)
+        {
+            completion(CastAuthentication.Plain);
+            return;
+        }
+        var ephemeral = ECDiffieHellman.Create(ECCurve.NamedCurves.nistP256);
+        byte[] ephemeralPublic = CastSecurity.PublicKeyBytes(ephemeral);
+        byte[] transcript1 = CastSecurity.Transcript1(helloPayload, CastIdentity.PublicKey, ephemeralPublic);
+        byte[] signature = CastSecurity.Sign(CastIdentity.Key, transcript1);
+        var step = new Handshake
+        {
+            PhoneKey = phoneKey,
+            PhoneKeyText = offer.Key,
+            PhoneEphemeral = phoneEphemeral,
+            Ephemeral = ephemeral,
+            Transcript2 = CastSecurity.Transcript2(transcript1, signature),
+            Completion = completion,
+            ShowCode = showCode,
+            Code = paired ? null : CastSecurity.NewCode(),
+        };
+        lock (gate)
+        {
+            if (ended)
+            {
+                ephemeral.Dispose();
+                return;
+            }
+            handshake = step;
+            EnqueueLocked(new CastMessage.Secure(new CastSecure
+            {
+                Key = Convert.ToBase64String(CastIdentity.PublicKey),
+                Ephemeral = Convert.ToBase64String(ephemeralPublic),
+                Signature = Convert.ToBase64String(signature),
+                Paired = paired,
+                Computer = computerName,
+            }), thenClose: false);
+        }
+        if (step.Code is int code) showCode(code);
+        _ = Task.Delay(PairingTimeLimit).ContinueWith(_ =>
+        {
+            bool stillGoing;
+            lock (gate) stillGoing = !ended && handshake == step;
+            if (stillGoing) Refuse("Pairing took too long. Connect again to get a new code.");
+        }, TaskScheduler.Default);
+    }
+
     /// <summary>Tells the phone it has the slot. Safe from any thread.</summary>
     public void Accept(CastWelcome welcome) => Send(new CastMessage.Welcome(welcome));
 
     /// <summary>Turns the phone away with a reason it shows, then hangs up. Safe from any thread.</summary>
-    public void Refuse(string reason) => Enqueue(new CastMessage.Busy(new CastBusy(reason)).Encoded(), thenClose: true);
+    public void Refuse(string reason)
+    {
+        Handshake? stopped;
+        lock (gate)
+        {
+            if (ended) return;
+            stopped = handshake;
+            handshake = null;
+            EnqueueLocked(new CastMessage.Busy(new CastBusy(reason)), thenClose: true);
+        }
+        if (stopped?.Code != null) stopped.ShowCode(null);
+    }
 
     /// <summary>Sends a message to the phone. Safe from any thread.</summary>
-    public void Send(CastMessage message) => Enqueue(message.Encoded(), thenClose: false);
-
-    private void Enqueue(byte[] bytes, bool thenClose)
+    public void Send(CastMessage message)
     {
         lock (gate)
         {
             if (ended) return;
-            sending = sending.ContinueWith(_ => Transmit(bytes, thenClose), TaskScheduler.Default);
+            EnqueueLocked(message, thenClose: false);
         }
+    }
+
+    /// <summary>Sealed here, under the lock, so the sealing counter goes in the order the messages are sent.</summary>
+    private void EnqueueLocked(CastMessage message, bool thenClose)
+    {
+        byte[] bytes = message.Encoded();
+        if (sealer != null) bytes = new CastMessage.ComputerSealed(sealer.Seal(bytes)).Encoded();
+        sending = sending.ContinueWith(_ => Transmit(bytes, thenClose), TaskScheduler.Default);
     }
 
     private void Transmit(byte[] bytes, bool thenClose)
@@ -167,6 +307,7 @@ internal sealed class CastConnection
     public void Close()
     {
         Action? onClose, onEnded;
+        Handshake? stopped;
         lock (gate)
         {
             if (ended) return;
@@ -176,11 +317,15 @@ internal sealed class CastConnection
             OnMessage = null;
             OnClose = null;
             OnEnded = null;
+            stopped = handshake;
+            handshake = null;
         }
         try { socket.Shutdown(SocketShutdown.Both); }
         catch (Exception error) when (error is SocketException or ObjectDisposedException) { }
         // Also ends a read waiting on the reading thread.
         socket.Close();
+        if (stopped?.Code != null) stopped.ShowCode(null);
+        stopped?.Ephemeral.Dispose();
         onClose?.Invoke();
         onEnded?.Invoke();
     }
@@ -200,23 +345,121 @@ internal sealed class CastConnection
                 break;
             }
             if (count == 0) break; // the phone hung up
-            List<CastMessage> messages;
+            bool carryOn = true;
             try
             {
-                messages = reader.Push(buffer.AsSpan(0, count));
+                foreach (var message in reader.Push(buffer.AsSpan(0, count)))
+                {
+                    carryOn = Handle(message);
+                    if (!carryOn) break;
+                }
             }
-            catch (CastStreamException)
+            catch (Exception error) when (error is CastStreamException or CryptographicException)
             {
-                break;
+                carryOn = false;
             }
-            foreach (var message in messages)
-            {
-                Action<CastMessage>? onMessage;
-                lock (gate) onMessage = OnMessage;
-                onMessage?.Invoke(message);
-            }
+            if (!carryOn) break;
         }
         Close();
+    }
+
+    /// <summary>The reading thread: one message from the phone. False ends the connection.</summary>
+    private bool Handle(CastMessage message)
+    {
+        if (opener != null)
+        {
+            // Secure: only sealed messages, each opening to one message of a kind the phone sends.
+            if (message is not CastMessage.Sealed sealedMessage) return false;
+            var inner = CastReader.DecodeMessage(opener.Open(sealedMessage.Data));
+            if (inner == null) return true; // a newer message type, sealed: skipped
+            if (inner is CastMessage.Bytes or CastMessage.Hello) return false;
+            Deliver(inner);
+            return true;
+        }
+        Handshake? step;
+        lock (gate) step = handshake;
+        if (step == null)
+        {
+            if (message is CastMessage.Hello)
+            {
+                if (saidHello) return false;
+                saidHello = true;
+            }
+            Deliver(message);
+            return true;
+        }
+        return ContinueHandshake(step, message);
+    }
+
+    private void Deliver(CastMessage message)
+    {
+        Action<CastMessage>? onMessage;
+        lock (gate) onMessage = OnMessage;
+        onMessage?.Invoke(message);
+    }
+
+    private bool ContinueHandshake(Handshake step, CastMessage message)
+    {
+        switch (message)
+        {
+            case CastMessage.PairCommit commit when step.Code is int code && commit.Round == step.Round && step.PhoneCommitment == null:
+            {
+                var nonce = CastSecurity.NewNonce();
+                step.PhoneCommitment = commit.Data;
+                step.Nonce = nonce;
+                Send(new CastMessage.ComputerPairCommit(commit.Round, CastSecurity.Commitment(
+                    false, nonce, step.PhoneKey, CastIdentity.PublicKey, commit.Round, CastSecurity.CodeBit(code, commit.Round))));
+                return true;
+            }
+            case CastMessage.PairReveal reveal when step.Code is int code && reveal.Round == step.Round && step.PhoneCommitment is { } phoneCommitment:
+            {
+                var expected = CastSecurity.Commitment(true, reveal.Data, step.PhoneKey, CastIdentity.PublicKey, reveal.Round, CastSecurity.CodeBit(code, reveal.Round));
+                if (!CryptographicOperations.FixedTimeEquals(expected, phoneCommitment))
+                {
+                    Refuse("That code doesn't match the one on the computer. Connect again to get a new code.");
+                    return true;
+                }
+                Send(new CastMessage.ComputerPairReveal(reveal.Round, step.Nonce!));
+                step.Round++;
+                step.PhoneCommitment = null;
+                step.Nonce = null;
+                if (step.Round == CastSecurity.CodeRounds)
+                {
+                    step.Code = null;
+                    step.NewlyPaired = true;
+                    step.ShowCode(null);
+                }
+                return true;
+            }
+            case CastMessage.Proof proof when step.Code == null:
+            {
+                byte[] shared;
+                try
+                {
+                    if (!CastSecurity.Verify(step.PhoneKey, proof.Data, step.Transcript2)) throw new CryptographicException("not the phone's signature");
+                    shared = CastSecurity.SharedSecret(step.Ephemeral, step.PhoneEphemeral);
+                }
+                catch (CryptographicException)
+                {
+                    Refuse("This phone couldn't prove who it is. Forget it on the computer and pair it again.");
+                    return true;
+                }
+                var keys = CastSecurity.DeriveSessionKeys(shared, step.Transcript2);
+                lock (gate)
+                {
+                    if (ended || handshake != step) return false;
+                    sealer = new CastChannel(keys.ComputerToPhone);
+                    handshake = null;
+                }
+                opener = new CastChannel(keys.PhoneToComputer);
+                step.Ephemeral.Dispose();
+                step.Completion(new CastAuthentication(true, step.PhoneKeyText, step.NewlyPaired));
+                return true;
+            }
+            default:
+                // Anything else (a bye, a message out of turn) ends it.
+                return false;
+        }
     }
 }
 

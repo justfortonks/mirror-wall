@@ -79,7 +79,7 @@ enum Updater {
             alert.messageText = "Mirror Wall \(release.version) is available"
             let have = current.map { "You have \($0.version)." } ?? "This copy runs from the source folder, so it can't replace itself."
             let notes = release.notes.isEmpty ? "" : "\n\n\(release.notes)"
-            alert.informativeText = have + notes + (installable ? "\n\nMirror Wall will close, update and open again. Phones reconnect by themselves." : "")
+            alert.informativeText = have + notes + (installable ? "\n\nMirror Wall will close, update and open again. Android phones reconnect by themselves; iPhones need Screen Mirroring picked again." : "")
             alert.addButton(withTitle: installable ? "Install and Reopen" : "Open Download Page")
             alert.addButton(withTitle: "Later")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -99,7 +99,7 @@ enum Updater {
         alert.messageText = "Choose a Mirror Wall build"
         let have = current.map { "You have \($0.version)." } ?? "This copy runs from the source folder, so it can't replace itself."
         alert.informativeText = have + " Test builds are listed most recent first, then the newest release."
-            + (current != nil ? " Mirror Wall will close, update and open again. Phones reconnect by themselves." : "")
+            + (current != nil ? " Mirror Wall will close, update and open again. Android phones reconnect by themselves; iPhones need Screen Mirroring picked again." : "")
         let picker = BuildPicker(choices: choices, current: current)
         alert.accessoryView = picker.view
         alert.addButton(withTitle: current != nil ? "Install and Reopen" : "Open Download Page")

@@ -12,17 +12,15 @@ enum Screenshots {
 
     /// Writes "iPhone 2026-10-12 09.41.07.png" (with " 2", " 3"… if taken within the same second).
     static func save(_ image: CVImageBuffer, baseName: String) throws -> URL {
+        let folder = Self.folder
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyy-MM-dd HH.mm.ss"
         let safe = baseName.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-        let stem = "\(safe) \(formatter.string(from: Date()))"
-        var url = folder.appendingPathComponent(stem + ".png")
-        var number = 2
-        while FileManager.default.fileExists(atPath: url.path) {
-            url = folder.appendingPathComponent("\(stem) \(number).png")
-            number += 1
-        }
+        // Claimed, not just checked: Screenshot All saves every slot at once, on separate threads.
+        let stem = UniqueFileNames.claim("\(safe) \(formatter.string(from: Date()))", in: folder, fileExtension: "png")
+        let url = folder.appendingPathComponent(stem + ".png")
         let colorSpace = CGColorSpace(name: CGColorSpace.sRGB)!
         try context.writePNGRepresentation(of: CIImage(cvImageBuffer: image), to: url, format: .RGBA8, colorSpace: colorSpace)
         return url

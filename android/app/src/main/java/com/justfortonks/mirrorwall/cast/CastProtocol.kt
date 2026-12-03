@@ -14,7 +14,7 @@ object CastProtocol {
      * The newest protocol version this app speaks. Read "Compatibility" in docs/mirror-wall-cast.md
      * before changing anything an older or newer Mirror Wall relies on.
      */
-    const val VERSION = 1
+    const val VERSION = 2
 
     // Phone to Mirror Wall.
     const val HELLO = 0x01
@@ -26,11 +26,26 @@ object CastProtocol {
     const val PONG = 0x07
     /** One byte: quarter turns left from upright (Display.getRotation()), sent when it changes. */
     const val ORIENTATION = 0x08
+    // Pairing and encryption (version 2): "Pairing and encryption" in docs/mirror-wall-cast.md.
+    /** The round number, then this phone's 32-byte commitment to that bit of the code. */
+    const val PAIR_COMMIT = 0x09
+    /** The round number, then the 16-byte nonce behind this phone's commitment. */
+    const val PAIR_REVEAL = 0x0A
+    /** This phone's signature over the second transcript. */
+    const val PROOF = 0x0B
+    /** Any other message, sealed with the phone-to-computer key. */
+    const val SEALED = 0x0C
 
     // Mirror Wall to phone.
     const val WELCOME = 0x81
     const val BUSY = 0x82
     const val PING = 0x84
+    /** JSON: the computer's keys and signature, sent instead of welcome when the connection is secured. */
+    const val SECURE = 0x85
+    const val COMPUTER_PAIR_COMMIT = 0x86
+    const val COMPUTER_PAIR_REVEAL = 0x87
+    /** Any other message, sealed with the computer-to-phone key. */
+    const val COMPUTER_SEALED = 0x88
 
     const val SERVICE_TYPE = "_mirrorwall._tcp"
     private const val MAX_PAYLOAD = 16 shl 20
@@ -67,12 +82,25 @@ object CastProtocol {
         return Message(type, payload)
     }
 
-    /** Mirror Wall's answer to hello: welcome or busy. Messages a newer Mirror Wall might send first are skipped. */
+    /** One whole message, as a sealed message holds. */
+    @Throws(IOException::class)
+    fun decode(bytes: ByteArray): Message {
+        if (bytes.size < 5) throw IOException("Mirror Wall sent something unexpected")
+        val buffer = ByteBuffer.wrap(bytes)
+        val type = buffer.get().toInt() and 0xFF
+        if (buffer.int != bytes.size - 5) throw IOException("Mirror Wall sent something unexpected")
+        return Message(type, bytes.copyOfRange(5, bytes.size))
+    }
+
+    /**
+     * Mirror Wall's answer to hello: welcome, busy, or (from version 2) secure. Messages a newer
+     * Mirror Wall might send first are skipped.
+     */
     @Throws(IOException::class)
     fun readAnswer(input: DataInputStream): Message {
         while (true) {
             val message = read(input)
-            if (message.type == WELCOME || message.type == BUSY) return message
+            if (message.type == WELCOME || message.type == BUSY || message.type == SECURE) return message
         }
     }
 }

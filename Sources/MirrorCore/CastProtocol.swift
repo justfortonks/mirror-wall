@@ -18,16 +18,32 @@ public enum CastMessageType: UInt8 {
     /// Android's display rotation). Sent when sharing starts and whenever it changes; phones from
     /// before 0.125 never send it.
     case orientation = 0x08
+    /// Pairing (version 2): one round's commitment to a bit of the code, the round number then 32 bytes.
+    case pairCommit = 0x09
+    /// Pairing: the round number, then the 16-byte nonce behind the phone's commitment.
+    case pairReveal = 0x0A
+    /// The phone's signature (DER) over the second transcript, proving it holds its key.
+    case proof = 0x0B
+    /// Any other message, sealed (AES-256-GCM) with the phone-to-computer key.
+    case sealed = 0x0C
     // Mac to phone.
     case welcome = 0x81
     case busy = 0x82
     /// Eight bytes the phone sends straight back in a pong.
     case ping = 0x84
+    /// The computer's answer to a hello that asked for a secure connection (version 2).
+    case secure = 0x85
+    /// Pairing: the computer's commitment for a round, the round number then 32 bytes.
+    case computerPairCommit = 0x86
+    /// Pairing: the round number, then the 16-byte nonce behind the computer's commitment.
+    case computerPairReveal = 0x87
+    /// Any other message, sealed with the computer-to-phone key.
+    case computerSealed = 0x88
 }
 
 /// The newest Mirror Wall Cast version this app speaks. See "Compatibility" in
 /// docs/mirror-wall-cast.md before changing anything a phone or an older Mirror Wall relies on.
-public let castProtocolVersion = 1
+public let castProtocolVersion = 2
 
 /// The phone's introduction.
 public struct CastHello: Codable, Equatable {
@@ -38,12 +54,58 @@ public struct CastHello: Codable, Equatable {
     public var model: String
     /// A stable ID the app makes for the phone, for the allow-list.
     public var deviceID: String
+    /// From version 2: the phone's keys, offered for a secure connection. Absent from older apps.
+    public var secure: CastHelloSecure?
 
-    public init(protocol: Int = 1, name: String, model: String, deviceID: String) {
+    public init(protocol: Int = 1, name: String, model: String, deviceID: String, secure: CastHelloSecure? = nil) {
         self.protocol = `protocol`
         self.name = name
         self.model = model
         self.deviceID = deviceID
+        self.secure = secure
+    }
+}
+
+/// The keys a phone offers in its hello (version 2). Mirror Wall answers with `CastSecure` when it
+/// requires pairing, when the phone does, or when the two are already paired; otherwise it answers
+/// welcome as before and the connection stays as open as version 1.
+public struct CastHelloSecure: Codable, Equatable {
+    /// The phone's long-term public key (65-byte uncompressed P-256 point), base64.
+    public var key: String
+    /// A one-time public key for this connection, base64.
+    public var ephemeral: String
+    /// The phone asks for a secure connection (Mirror Wall Cast 0.208 sent this from a switch it has since dropped).
+    public var require: Bool?
+    /// The computers the phone is paired with: each key's `CastSecurity.fingerprint`, base64.
+    public var known: [String]?
+
+    public init(key: String, ephemeral: String, require: Bool? = nil, known: [String]? = nil) {
+        self.key = key
+        self.ephemeral = ephemeral
+        self.require = require
+        self.known = known
+    }
+}
+
+/// The computer's half of a secure connection (version 2), sent instead of welcome.
+public struct CastSecure: Codable, Equatable {
+    /// The computer's long-term public key, base64.
+    public var key: String
+    /// Its one-time key for this connection, base64.
+    public var ephemeral: String
+    /// Its signature (DER, base64) over the first transcript.
+    public var signature: String
+    /// Whether the computer already knows this phone. If not, pairing comes next.
+    public var paired: Bool
+    /// The computer's name, shown on the phone while pairing.
+    public var computer: String
+
+    public init(key: String, ephemeral: String, signature: String, paired: Bool, computer: String) {
+        self.key = key
+        self.ephemeral = ephemeral
+        self.signature = signature
+        self.paired = paired
+        self.computer = computer
     }
 }
 
@@ -92,6 +154,15 @@ public enum CastMessage: Equatable {
     case welcome(CastWelcome)
     case busy(CastBusy)
     case ping(UInt64)
+    // Pairing and encryption (version 2).
+    case pairCommit(round: Int, commitment: [UInt8])
+    case pairReveal(round: Int, nonce: [UInt8])
+    case proof([UInt8])
+    case sealed([UInt8])
+    case secure(CastSecure)
+    case computerPairCommit(round: Int, commitment: [UInt8])
+    case computerPairReveal(round: Int, nonce: [UInt8])
+    case computerSealed([UInt8])
 
     /// The message as sent over the connection.
     public func encoded() -> [UInt8] {
@@ -124,6 +195,30 @@ public enum CastMessage: Equatable {
         case .busy(let busy):
             type = .busy
             payload = Array((try? encoder.encode(busy)) ?? Data())
+        case .pairCommit(let round, let bytes):
+            type = .pairCommit
+            payload = [UInt8(truncatingIfNeeded: round)] + bytes
+        case .pairReveal(let round, let bytes):
+            type = .pairReveal
+            payload = [UInt8(truncatingIfNeeded: round)] + bytes
+        case .proof(let bytes):
+            type = .proof
+            payload = bytes
+        case .sealed(let bytes):
+            type = .sealed
+            payload = bytes
+        case .secure(let secure):
+            type = .secure
+            payload = Array((try? encoder.encode(secure)) ?? Data())
+        case .computerPairCommit(let round, let bytes):
+            type = .computerPairCommit
+            payload = [UInt8(truncatingIfNeeded: round)] + bytes
+        case .computerPairReveal(let round, let bytes):
+            type = .computerPairReveal
+            payload = [UInt8(truncatingIfNeeded: round)] + bytes
+        case .computerSealed(let bytes):
+            type = .computerSealed
+            payload = bytes
         }
         let length = UInt32(payload.count).bigEndian
         return [type.rawValue] + withUnsafeBytes(of: length, Array.init) + payload
@@ -141,6 +236,8 @@ public final class CastReader {
 
     /// No picture comes anywhere near this; anything bigger means the stream is out of step.
     public static let maxPayload = 16 << 20
+    /// The last hello's payload exactly as it came, which a secure connection's transcript covers.
+    public private(set) var helloPayload: [UInt8]?
     private var buffer: [UInt8] = []
     private var start = 0
 
@@ -158,6 +255,7 @@ public final class CastReader {
             guard buffer.count - start >= 5 + length else { break }
             let payload = Array(buffer[(start + 5)..<(start + 5 + length)])
             start += 5 + length
+            if type == CastMessageType.hello.rawValue { helloPayload = payload }
             if let message = try Self.decode(type: type, payload: payload) {
                 messages.append(message)
             }
@@ -168,6 +266,14 @@ public final class CastReader {
             start = 0
         }
         return messages
+    }
+
+    /// One whole message (as a sealed message holds), or nil for a type this app doesn't know.
+    public static func decodeMessage(_ bytes: [UInt8]) throws -> CastMessage? {
+        guard bytes.count >= 5 else { throw Failure.malformed(bytes.first ?? 0) }
+        let length = bytes[1...4].reduce(0) { $0 << 8 | Int($1) }
+        guard length == bytes.count - 5 else { throw Failure.malformed(bytes[0]) }
+        return try decode(type: bytes[0], payload: Array(bytes[5...]))
     }
 
     private static func decode(type rawType: UInt8, payload: [UInt8]) throws -> CastMessage? {
@@ -193,6 +299,23 @@ public final class CastReader {
             case .orientation:
                 guard let turns = payload.first else { throw Failure.malformed(rawType) }
                 return .orientation(Int(turns & 3))
+            case .secure: return .secure(try decoder.decode(CastSecure.self, from: Data(payload)))
+            case .pairCommit, .computerPairCommit:
+                guard payload.count == 1 + CastSecurity.commitmentSize else { throw Failure.malformed(rawType) }
+                let round = Int(payload[0])
+                let bytes = Array(payload[1...])
+                return type == .pairCommit ? .pairCommit(round: round, commitment: bytes) : .computerPairCommit(round: round, commitment: bytes)
+            case .pairReveal, .computerPairReveal:
+                guard payload.count == 1 + CastSecurity.nonceSize else { throw Failure.malformed(rawType) }
+                let round = Int(payload[0])
+                let bytes = Array(payload[1...])
+                return type == .pairReveal ? .pairReveal(round: round, nonce: bytes) : .computerPairReveal(round: round, nonce: bytes)
+            case .proof:
+                guard !payload.isEmpty, payload.count <= 128 else { throw Failure.malformed(rawType) }
+                return .proof(payload)
+            case .sealed, .computerSealed:
+                guard payload.count >= 16 else { throw Failure.malformed(rawType) }
+                return type == .sealed ? .sealed(payload) : .computerSealed(payload)
             }
         } catch let failure as Failure {
             throw failure

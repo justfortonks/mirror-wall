@@ -25,7 +25,7 @@ struct ContentView: View {
                     Label("Add Slot", systemImage: "plus")
                 }
                 .disabled(!store.canAddSlot || store.uxplayURL == nil)
-                .help("Add a slot another iPhone can mirror to")
+                .help("Add a slot another phone can mirror to")
             }
             ToolbarItem {
                 Button {
@@ -163,7 +163,7 @@ struct SlotTile: View {
             Button("Use the Mac's Name") { store.resetName(slot) }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("This is the name the iPhone shows in Screen Mirroring, up to \(SlotConfig.maxNameLength) characters. The slot restarts, so a phone mirroring to it will need to reconnect.")
+            Text("This is the name iPhones show in Screen Mirroring and Android phones in Mirror Wall Cast, up to \(SlotConfig.maxNameLength) characters. The slot restarts, so a phone mirroring to it will need to reconnect.")
         }
     }
 
@@ -240,7 +240,7 @@ struct SlotTile: View {
     private var pausedBanner: some View {
         VStack {
             Spacer()
-            Label("Screen off. Turn it on within about a minute or the iPhone stops mirroring.", systemImage: "moon.fill")
+            Label("Screen off. Turn it on within about a minute, or an iPhone stops mirroring.", systemImage: "moon.fill")
                 .font(.caption)
                 .padding(8)
                 .frame(maxWidth: .infinity)
@@ -272,10 +272,10 @@ struct SlotTile: View {
 
     private var placeholderText: String {
         switch slot.state {
-        case .waiting, .live, .paused: return "On your iPhone, open Control Center › Screen Mirroring and pick “\(slot.name)”."
-        case .connecting: return "Connecting to \(slot.phoneName ?? "iPhone")…"
+        case .waiting, .live, .paused: return "On an iPhone, open Control Center › Screen Mirroring and pick “\(slot.name)”. On an Android phone, pick it in Mirror Wall Cast."
+        case .connecting: return "Connecting to \(slot.phoneName ?? "the phone")…"
         case .disconnected:
-            return "\(slot.phoneName ?? "The iPhone") stopped mirroring. To reconnect, pick “\(slot.name)” in Screen Mirroring on the phone."
+            return "\(slot.phoneName ?? "The phone") stopped mirroring. To reconnect, pick “\(slot.name)” in Screen Mirroring on an iPhone, or in Mirror Wall Cast on an Android phone."
         case .stopped: return "Stopped"
         case .failed(let message): return message
         }
