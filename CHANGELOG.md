@@ -5,6 +5,33 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 3, 2026: A refreshed wall: everything fits, a status strip, and a Free slots column (Mac and Windows)
+
+- The wall fits its window on the Mac too: phones are sized so every tile, footer included, is
+  in view, as on Windows. Before, a wide window made tall tiles and the wall scrolled.
+- A strip along the top counts the phones by state (live, connecting, screen off, disconnected,
+  with a problem, waiting, recording) and has Record All, Screenshot All and Open Stage, so
+  they're one click away. The toolbar buttons now say what they do: Add Slot, Saved Files,
+  Settings.
+- Slots with no phone move to a narrow Free slots column beside the wall, with their Android QR
+  code and a How to connect link, so the phones that are mirroring get the room. A slot moves
+  onto the wall as a phone connects. With no phone mirroring, every slot stays on the wall.
+  Settings › Wall › "Keep empty slots in the wall" keeps every slot in place instead.
+- The wall is always dark, like the Stage. A recording phone gets a red outline and a REC timer
+  on its picture (on the wall only; never in recordings, own windows, the Stage or OBS).
+- Status dots mean one thing each: green live, yellow connecting (pulsing) or screen off, orange
+  disconnected, red a problem (including a stuck picture), a gray ring waiting for a phone. The
+  menu bar and tray icon lists match.
+- Tile footers: bigger buttons, the live timer in steady figures, and whether the phone came over
+  Wi-Fi, Direct Connection (Mac) or Mirror Wall Cast (Android). An empty tile says "Waiting for a
+  phone" with a How to connect link instead of a paragraph. The pop-out arrow shows when the
+  mouse is over the picture.
+- The ⋯ menu is shorter: Bezel, Standby Picture and Connection (Direct Connection, Android
+  Address…) submenus; the folder items moved to the toolbar's Saved Files. Names are the same
+  everywhere: Record All, Screenshot All, Open … Folder, Own Window Size, Bezel.
+- Settings: each section has a one-line note, with the rest behind "More about this…"; the Stage
+  has its own tab; the window can be resized. On Windows each section is a card, as in Windows 11.
+
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
 
 - The Stage on Windows now does what the Mac's does. Besides phones it can show a window and a

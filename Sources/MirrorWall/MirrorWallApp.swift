@@ -108,7 +108,7 @@ struct MenuBarMenu: View {
     }
 }
 
-/// One slot in the menu bar icon's menu, e.g. "● Mirror Wall 1: Live, Tom's iPhone". Choosing it
+/// One slot in the menu bar icon's menu, e.g. "● Mirror Wall 1: Live, Alex's iPhone". Choosing it
 /// opens the slot's own window, or brings it forward.
 struct MenuBarSlotItem: View {
     @ObservedObject var slot: Slot

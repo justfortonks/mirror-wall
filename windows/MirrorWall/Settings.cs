@@ -96,6 +96,9 @@ internal sealed class Settings
     public bool OpenToStage { get; set; }
     /// <summary>Show a QR code for Android phones on empty slots (Settings › Wall › Android).</summary>
     public bool ShowAndroidQr { get; set; } = true;
+    /// <summary>Settings › Wall › Free slots: keep slots with no phone in the wall's grid instead of
+    /// the Free slots column beside it.</summary>
+    public bool EmptySlotsInWall { get; set; }
     /// <summary>Which phones the Stage shows (Settings › Wall › Stage). None at launch by default.</summary>
     public StagePhones StagePhones { get; set; } = StagePhones.None;
     /// <summary>Whether the Stage shows its "Live demo" caption bar. Off until changed.</summary>
