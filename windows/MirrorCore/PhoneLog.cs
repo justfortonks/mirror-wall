@@ -98,5 +98,5 @@ public static class PhoneLog
     }
 
     private static string OneLine(string text) =>
-        new(text.Select(c => c < ' ' || c == ' ' || c == ' ' || c == '\u0085' ? ' ' : c).ToArray());
+        new(text.Select(c => char.IsControl(c) || char.GetUnicodeCategory(c) is UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator ? ' ' : c).ToArray());
 }
