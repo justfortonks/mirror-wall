@@ -103,3 +103,10 @@ of the patches above.
 - **.NET** (MIT licence): the app includes Microsoft's .NET runtime and WPF.
 - **QRCoder** (MIT licence, Copyright (c) 2013-2018 Raffael Herrmann): draws the QR code on a slot's
   Android Address window, from [QRCoder](https://github.com/codebude/QRCoder) 1.6.0.
+
+## Mirror Wall Cast (Android)
+
+Mirror Wall Cast (`android/`) is covered by the same licence. To scan a slot's or a pairing QR code it
+uses Google's code scanner, `com.google.android.gms:play-services-code-scanner` 16.1.0, which runs
+inside Google Play services on the phone and is covered by Google's own terms. It is the only
+library the app adds to the Android and Kotlin ones it is built with.

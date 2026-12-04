@@ -25,7 +25,7 @@ Unknown types are skipped, so either side can add messages later.
 
 | Type | Direction | Payload |
 |---|---|---|
-| `0x01` hello | phone → Mirror Wall | JSON: `protocol` (1, 2 from the early December 2026 app, 3 from the one after), `name`, `model`, `deviceID`, and from version 2 `secure` (see Pairing and encryption) |
+| `0x01` hello | phone → Mirror Wall | JSON: `protocol` (1; 2 from the Mirror Wall Cast in release v0.214; 3 from the one in v0.224), `name`, `model`, `deviceID`, and from version 2 `secure` (see Pairing and encryption) |
 | `0x81` welcome | Mirror Wall → phone | JSON: `protocol` (from 0.93; absent means 1), `slot` (its name), `maxFrameRate` (30 or 60, View › Frame Rate Limit), `sharpPicture` (View › Sharper Picture: send H.265 up to 2160 pixels tall if the phone can) |
 | `0x82` busy | Mirror Wall → phone | JSON: `reason`, shown on the phone; Mirror Wall then hangs up |
 | `0x02` video | phone → Mirror Wall | 8-byte big-endian capture time in microseconds (phone's steady clock), then one H.264 or H.265 access unit in Annex B. Keyframes carry the parameter sets (H.265: VPS, SPS, PPS) in front, which is how Mirror Wall tells the codec. |
@@ -85,8 +85,8 @@ computers" switch; later versions leave pairing to the computer and never send i
 still honour it. A phone whose keystore can't make a key leaves `secure` out.
 
 **The computer's choice.** It secures the connection if the hello has `secure` and protocol 2 or
-more, and any of: the computer requires pairing (Settings › Phones › Require pairing for Android
-phones, off by default), the phone sent `require`, or the two are already paired (the computer
+more, and any of: the computer requires pairing (Settings › Phones › Android phones › Require pairing,
+off by default), the phone sent `require`, or the two are already paired (the computer
 has the phone's key and the phone's `known` lists the computer). Otherwise it answers welcome as
 in version 1. A computer that requires pairing answers a hello without `secure` with busy.
 
@@ -162,8 +162,10 @@ the last week of older ones into one file on the Desktop.
 
 ## QR code
 
-A slot's ⋯ menu › Android Address… (Mac and Windows) shows a QR code for the slot, with the typed
-address under it. The code is a link, `mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450
+A slot's ⋯ menu › Connection › Android Address… (Mac and Windows) shows a QR code for the slot, with the typed
+address under it. An empty slot on the wall shows the same code over its waiting picture (never in its own
+window, on the Stage or in the OBS feed; Settings › Phones › Android phones › Show a QR code on empty slots
+turns it off). The code is a link, `mirrorwall://connect?host=192.168.4.23&host=10.0.0.5&port=7450
 &name=Mirror%20Wall%202`: every IPv4 address the computer has (`host`, repeated), the slot's cast port
 (`port`) and its name (`name`), values percent-escaped as UTF-8. Mirror Wall Cast scans it in the app
 (Google's code scanner) or opens it from the camera app, tries each host's port for 1.5 seconds and
