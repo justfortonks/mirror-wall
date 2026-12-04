@@ -15,6 +15,7 @@ permissions:
 jobs:
   sign:
     runs-on: macos-26
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
 
@@ -40,6 +41,7 @@ jobs:
           PLIST
 
       - name: What the Mac says about the identity
+        timeout-minutes: 2
         continue-on-error: true
         run: |
           echo "identity: $MIRRORWALL_SIGN_IDENTITY"
@@ -51,6 +53,7 @@ jobs:
 
       - name: A, look only in this keychain
         id: a
+        timeout-minutes: 2
         continue-on-error: true
         run: |
           codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
@@ -58,6 +61,7 @@ jobs:
 
       - name: B, put the keychain in the search list
         id: b
+        timeout-minutes: 2
         continue-on-error: true
         run: |
           security list-keychains -d user -s "$MIRRORWALL_SIGN_KEYCHAIN" $(security list-keychains -d user | tr -d '"')
@@ -66,6 +70,7 @@ jobs:
 
       - name: C, unlock again, then look only in this keychain
         id: c
+        timeout-minutes: 2
         continue-on-error: true
         run: |
           echo "(the keychain password isn't kept, so this unlocks nothing new; it shows whether it is still unlocked)"
@@ -75,19 +80,21 @@ jobs:
 
       - name: D, trust the certificate for code signing (this user), then A again
         id: d
+        timeout-minutes: 2
         continue-on-error: true
         run: |
           security find-certificate -c "Mirror Wall Signing" -p "$MIRRORWALL_SIGN_KEYCHAIN" > "$RUNNER_TEMP/cert.pem"
-          security add-trusted-cert -r trustRoot -p codeSign -k "$MIRRORWALL_SIGN_KEYCHAIN" "$RUNNER_TEMP/cert.pem"
+          timeout 30 security add-trusted-cert -r trustRoot -p codeSign -k "$MIRRORWALL_SIGN_KEYCHAIN" "$RUNNER_TEMP/cert.pem"
           security find-identity -v -p codesigning "$MIRRORWALL_SIGN_KEYCHAIN" || true
           codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
           codesign -dr - Test.app
 
       - name: E, trust it for the whole Mac, then A again
         id: e
+        timeout-minutes: 2
         continue-on-error: true
         run: |
-          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+          timeout 30 sudo -n security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
           security find-identity -v -p codesigning "$MIRRORWALL_SIGN_KEYCHAIN" || true
           codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
           codesign -dr - Test.app
