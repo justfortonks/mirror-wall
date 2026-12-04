@@ -42,37 +42,10 @@ final class SlotsWatch: ObservableObject {
     }
 }
 
-// MARK: - Wall | Stage switch
-
-/// Two segments at the top of the wall: Wall (this window) and Stage. Picking Stage brings the
-/// Stage window forward, opening it if needed. The Stage stays its own window so OBS, Teams or
-/// Zoom can keep showing it while you look at the wall.
-struct WallStageSwitch: View {
-    let store: SlotStore
-
-    private enum Place: Hashable { case wall, stage }
-
-    var body: some View {
-        Picker("Show", selection: Binding<Place>(
-            get: { .wall },
-            set: { place in
-                if place == .stage { DispatchQueue.main.async { store.showStage() } }
-            }
-        )) {
-            Text("Wall").tag(Place.wall)
-            Text("Stage").tag(Place.stage)
-        }
-        .pickerStyle(.segmented)
-        .labelsHidden()
-        .fixedSize()
-        .help("Stage: phones, windows and cameras in one window, for sharing in Teams, Zoom or OBS (⌘1)")
-    }
-}
-
 // MARK: - Status strip
 
-/// Along the top of the wall: the Wall | Stage switch, how many phones are in each state, then
-/// the buttons used every session (record all, screenshot all).
+/// Along the top of the wall: how many phones are in each state, then the buttons used every
+/// session (record all, screenshot all, the Stage).
 struct WallStatusStrip: View {
     let store: SlotStore
     /// Redraws the strip when any slot changes state. The slots are objects, so a list of them
@@ -84,7 +57,6 @@ struct WallStatusStrip: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            WallStageSwitch(store: store)
             ViewThatFits(in: .horizontal) {
                 chips(compact: false)
                 chips(compact: true)
@@ -109,6 +81,13 @@ struct WallStatusStrip: View {
             }
             .disabled(!slots.contains(where: \.showsPicture))
             .help("Save a screenshot of every phone that's showing a picture")
+            Button {
+                store.showStage()
+            } label: {
+                Label("Open Stage", systemImage: "rectangle.inset.filled.on.rectangle")
+            }
+            .buttonStyle(.borderedProminent)
+            .help("Open the Stage: phones, windows and cameras in one window, for sharing in Teams, Zoom or OBS (⌘1)")
         }
         .buttonStyle(.bordered)
         .labelStyle(.titleAndIcon)
