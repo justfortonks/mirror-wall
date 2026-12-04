@@ -104,7 +104,12 @@ final class Slot: ObservableObject, Identifiable {
     private var castServer: CastServer?
     /// The Android phone that has the slot, if any. While one does, the slot's uxplay is stopped
     /// so iPhones don't list it.
-    private var castPhone: CastConnection?
+    private var castPhone: CastConnection? {
+        didSet {
+            let android = castPhone != nil
+            if android != viaAndroid { viaAndroid = android }
+        }
+    }
     /// What the connected Android phone said about itself, for naming the log it sends.
     private var castPhoneHello: CastHello?
     /// An Android phone pairing, or proving it's paired, before it can have the slot.
@@ -309,10 +314,15 @@ final class Slot: ObservableObject, Identifiable {
     /// network.
     @Published private(set) var viaDirectLink = false
 
+    /// Whether an Android phone (Mirror Wall Cast) has the slot, rather than an iPhone.
+    @Published private(set) var viaAndroid = false
+
     /// Whether the slot is set to take iPhones over the direct link.
     var wantsDirectLink: Bool { config.directLink == true }
 
     func rememberDirectLink(_ on: Bool) {
+        // Redraws the menus and the PIN on the tile, which read this.
+        objectWillChange.send()
         config.directLink = on ? true : nil
     }
 
@@ -837,9 +847,13 @@ final class Slot: ObservableObject, Identifiable {
 
     private func startWatchdog() {
         watchdog?.invalidate()
-        watchdog = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+        // In the common modes, so it keeps checking while a menu is open (a plain scheduled
+        // timer waits until the menu closes, and a silent phone then looks live for longer).
+        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             self?.checkForSilence()
         }
+        RunLoop.main.add(timer, forMode: .common)
+        watchdog = timer
     }
 
     private func checkForSilence() {
@@ -855,6 +869,9 @@ final class Slot: ObservableObject, Identifiable {
         guard let lastSignOfLifeAt, state == .live || state == .paused || state == .connecting,
               Date().timeIntervalSince(lastSignOfLifeAt) > Self.silenceLimit else { return }
         append("No check-in or video from the phone for \(Int(Self.silenceLimit)) seconds; treating it as disconnected")
+        if viaDirectLink, state == .paused {
+            append("It was on Direct Connection with its screen off: a locked iPhone can stop using the direct link, and then needs the slot picked again")
+        }
         connectedSince = nil
         phoneDropped()
     }

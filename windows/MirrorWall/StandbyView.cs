@@ -59,6 +59,7 @@ internal static class Glyphs
     public const string Done = "\uE73E";
     public const string Lock = "\uE72E";
     public const string Unlock = "\uE785";
+    public const string Scenes = "\uE81E"; // MapLayers
     public const string Video = "\uE714";
     public const string Window = "\uE8A7";
     public const string ChevronDown = "\uE70D";

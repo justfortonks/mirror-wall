@@ -62,8 +62,8 @@ Each slot can feed OBS two ways:
   own feed off or on.
 
 - **Any window.** File › Send a Window to OBS (Spout)… sends any window, such as Remote Desktop or a
-  browser, to OBS as a Spout feed named `[Mirror Wall] <window name>`. Pick it in Windows' own
-  window picker (the pick is the permission) and add a **Spout2 Capture** source in OBS. Windows
+  browser, to OBS as a Spout feed named `[Mirror Wall] <window name>`. Pick it in Mirror Wall's own
+  window list (a picture of each open window) and add a **Spout2 Capture** source in OBS. Windows
   Sent to OBS lists each feed with its status; what happened is in `window-feeds.log`. Keep the
   window open, not minimized: Windows sends no pictures for a minimized one.
 
@@ -77,9 +77,11 @@ Right-click an empty part of the wall to add a slot.
 **Show Stage** (View menu, the Stage button, or the notification area icon) opens one window,
 titled `MacMirror-Stage`, with every phone that's on it, and any windows and cameras added with
 **Add**, arranged by one of the layouts or freely. Move the mouse over it for the control bar:
-scenes (setups to switch between, lockable), a chip per picture, Add, Layout, Edit, bezels, record
-and more. Windows come from Windows' own capture picker and cameras from Windows' camera list;
-both only run while the Stage is open. The Stage's rules (layouts, scenes, free placement) are in
+scenes (setups to switch between; Done keeps one as it is, Edit changes it), a chip per picture, Add, Layout, Edit, bezels, record
+and more. Windows are chosen from Mirror Wall's own window list (`WindowPickerWindow`, `WindowCatalog`) and
+cameras from Windows' camera list; both only run while the Stage is open. A window is remembered by
+its program and title (`WindowMatcher` in `MirrorCore`, tested) and found again at the next launch,
+and again if it's closed and reopened; a minimized window says so on its picture. The Stage's rules (layouts, scenes, free placement) are in
 `MirrorCore` (`StageModel`), so they're tested without a screen; `StageController`,
 `StageSources`, `StageWindow` and `StageControls` are the Windows parts, and `WindowFeeds` is
 Send a Window to OBS.

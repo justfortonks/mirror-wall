@@ -36,6 +36,12 @@ final class StageController: ObservableObject {
 
     private weak var store: SlotStore?
     private var windowSources: [String: StageWindowSource] = [:]
+    /// What each window on the Stage was (app and title), by its key, so it can be found again after
+    /// a launch. Kept as long as a scene or the Stage has an item with that key.
+    private var windowMemory: [String: RememberedWindow] = [:]
+    private var searchTimer: Timer?
+    private var isSearching = false
+    private var memorySavePending = false
     private var cameraSources: [String: StageCameraSource] = [:]
     private var slotsWatcher: AnyCancellable?
     private var slotWatchers: [AnyCancellable] = []
@@ -53,6 +59,7 @@ final class StageController: ObservableObject {
     private static let currentLayoutKey = "stageCurrentLayout"
     private static let controlsPoppedOutKey = "stageControlsPoppedOut"
     private static let backgroundKey = "stageBackground"
+    private static let windowMemoryKey = "stageWindowMemory"
     private var backgroundImages: [String: NSImage] = [:]
     /// Where Mirror Wall before layouts kept the automatic layout.
     private static let legacyLayoutKey = "stageLayout"
@@ -68,6 +75,11 @@ final class StageController: ObservableObject {
         currentLayoutID = defaults.string(forKey: Self.currentLayoutKey).flatMap(UUID.init(uuidString:))
         controlsPoppedOut = defaults.bool(forKey: Self.controlsPoppedOutKey)
         defaultBackground = defaults.data(forKey: Self.backgroundKey).flatMap { try? JSONDecoder().decode(StageBackground.self, from: $0) }
+        windowMemory = defaults.data(forKey: Self.windowMemoryKey).flatMap { try? JSONDecoder().decode([String: RememberedWindow].self, from: $0) } ?? [:]
+        // Back from System Settings, where Screen Recording access may have been given.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.becameActive() }
+        }
         for name in [AVCaptureDevice.wasConnectedNotification, AVCaptureDevice.wasDisconnectedNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.camerasChanged() }
@@ -286,10 +298,21 @@ final class StageController: ObservableObject {
         persist()
     }
 
+    /// Edit and Done, the Stage's one way to arrange it. Done also locks the scene showing, which
+    /// keeps its arrangement as it is now; Edit on a locked scene unlocks it, and starts editing.
     func toggleEditing() {
-        guard isEditing || !isLocked else { return }
-        isEditing.toggle()
-        if !isEditing { selectedID = nil }
+        if isEditing {
+            if let current = currentLayout, !current.isLocked {
+                setLocked(true)
+                return
+            }
+            isEditing = false
+            selectedID = nil
+        } else if isLocked {
+            setLocked(false)
+        } else {
+            isEditing = true
+        }
     }
 
     /// Whether the scene showing is locked, so its arrangement can't be changed.
@@ -373,25 +396,27 @@ final class StageController: ObservableObject {
         syncPhones()
     }
 
-    /// Opens macOS's window picker; the chosen window goes on the Stage.
+    /// Opens Mirror Wall's window list (or macOS's picker); the chosen window goes on the Stage.
     func addWindow() {
-        WindowFeedStore.shared.pickWindowForStage { [weak self] filter, app, title, windowID in
-            self?.windowPicked(filter, app: app, title: title, windowID: windowID, replacing: nil)
+        WindowFeedStore.shared.pickWindowForStage { [weak self] picked in
+            self?.windowPicked(picked, replacing: nil)
         }
     }
 
-    /// Picks the window again for an item, such as one that was closed or restored from a saved
-    /// layout (a window can't be remembered from one launch to the next).
+    /// Picks the window again for an item: one that wasn't found at launch, was closed, or is the
+    /// wrong one.
     func chooseWindow(for item: StageItem) {
-        WindowFeedStore.shared.pickWindowForStage { [weak self] filter, app, title, windowID in
-            self?.windowPicked(filter, app: app, title: title, windowID: windowID, replacing: item.id)
+        WindowFeedStore.shared.pickWindowForStage { [weak self] picked in
+            self?.windowPicked(picked, replacing: item.id)
         }
     }
 
-    private func windowPicked(_ filter: SCContentFilter, app: String?, title: String?, windowID: CGWindowID?, replacing: UUID?) {
+    private func windowPicked(_ picked: PickedMacWindow, replacing: UUID?) {
         let taken = arrangement.items.filter { $0.kind == .window && $0.id != replacing }.map(\.key)
-        let key = WindowFeedName.unique(WindowFeedName.make(app: app, title: title), among: taken)
-        let source = StageWindowSource(filter: filter, key: key, appName: app, windowID: windowID)
+        let key = WindowFeedName.unique(WindowFeedName.make(app: picked.appName, title: picked.title), among: taken)
+        // Remembered first: saving what's on the Stage forgets what no item names.
+        if let remembered = picked.remembered { windowMemory[key] = remembered } else { windowMemory[key] = nil }
+        let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
         var items = arrangement.items
         let id: UUID
         var oldKey: String?
@@ -405,9 +430,7 @@ final class StageController: ObservableObject {
             id = item.id
             items.append(item)
         }
-        windowSources[key]?.stop()
-        windowSources[key] = source
-        watch(source: source, as: "window " + key)
+        attach(source: source, key: key)
         if let oldKey, oldKey != key, !items.contains(where: { $0.kind == .window && $0.key == oldKey }) {
             // The window it replaces isn't kept.
             windowSources[oldKey]?.stop()
@@ -418,6 +441,61 @@ final class StageController: ObservableObject {
         selectedID = id
         reconcileSources()
         persist()
+    }
+
+    /// Takes a window's capture into use for an item, replacing any it had.
+    private func attach(source: StageWindowSource, key: String) {
+        windowSources[key]?.stop()
+        windowSources[key] = source
+        watch(source: source, as: "window " + key)
+        source.onTitleChange = { [weak self] title in
+            self?.rememberTitle(title, for: key)
+        }
+        source.onWindowGone = { [weak self, weak source] in
+            self?.windowGone(key, source: source)
+        }
+    }
+
+    /// The window's title changed: remembered, saved a few seconds later.
+    private func rememberTitle(_ title: String, for key: String) {
+        guard let memory = windowMemory[key] else { return }
+        windowMemory[key] = memory.withTitle(title)
+        guard !memorySavePending else { return }
+        memorySavePending = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            MainActor.assumeIsolated { self?.saveWindowMemory() }
+        }
+    }
+
+    private func saveWindowMemory() {
+        memorySavePending = false
+        if let data = try? JSONEncoder().encode(windowMemory) { defaults.set(data, forKey: Self.windowMemoryKey) }
+    }
+
+    /// A window on the Stage went away (closed, or its app quit). If it's remembered, it's looked for
+    /// again, and comes back when it opens.
+    private func windowGone(_ key: String, source: StageWindowSource?) {
+        guard let source, windowSources[key] === source, windowMemory[key] != nil else { return }
+        windowSources[key] = nil
+        sourceWatchers["window " + key] = nil
+        source.stop()
+        reconcileSources()
+        objectWillChange.send()
+    }
+
+    /// What a window on the Stage was, when it's remembered, for saying what's being looked for.
+    func remembered(for item: StageItem) -> RememberedWindow? {
+        windowMemory[item.key]
+    }
+
+    /// Asks macOS for Screen Recording access, which finding a window again needs.
+    func requestWindowAccess() {
+        MacWindowCatalog.allowAccess()
+    }
+
+    private func becameActive() {
+        objectWillChange.send()
+        ensureSearch()
     }
 
     /// Puts a camera on the Stage.
@@ -467,6 +545,20 @@ final class StageController: ObservableObject {
         let turns = ((arrangement.items[index].quarterTurns + step) % 4 + 4) % 4
         arrangement.items[index].turns = turns == 0 ? nil : turns
         persist()
+    }
+
+    /// Gives a window or camera on the Stage a name of its own, or (nil) takes it back to its own.
+    func rename(_ item: StageItem, to name: String?) {
+        guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let given = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        arrangement.items[index].name = (given?.isEmpty ?? true) ? nil : given
+        persist()
+    }
+
+    func promptRename(_ item: StageItem) {
+        let what = item.kind == .camera ? "camera" : "window"
+        guard let name = StagePrompt.ask(title: "Rename this \(what)", message: "A short name for its chip and its place on the Stage.", initial: item.displayName, button: "Rename") else { return }
+        rename(item, to: name)
     }
 
     /// Takes an item off the Stage. A phone's slot stays; it's just off the Stage.
@@ -531,6 +623,88 @@ final class StageController: ObservableObject {
         for (key, source) in windowSources {
             if isVisible, windowKeys.contains(key) { source.start() } else { source.stop() }
         }
+        ensureSearch()
+    }
+
+    // MARK: - Finding remembered windows
+
+    /// Windows on the Stage with nothing to capture yet: remembered, shown, and not found.
+    private func windowsToFind() -> [String] {
+        var keys: [String] = []
+        for item in arrangement.items where item.kind == .window && !item.isHidden && windowSources[item.key] == nil && windowMemory[item.key] != nil {
+            if !keys.contains(item.key) { keys.append(item.key) }
+        }
+        return keys
+    }
+
+    /// While the Stage is open and a remembered window hasn't been found, looks for it: now, and every
+    /// couple of seconds (its app may start after Mirror Wall does). Needs Screen Recording access.
+    private func ensureSearch() {
+        let needed = isVisible && MacWindowCatalog.hasAccess && !windowsToFind().isEmpty
+        if needed, searchTimer == nil {
+            searchTimer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.searchForWindows() }
+            }
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated { self?.searchForWindows() }
+            }
+        } else if !needed, let timer = searchTimer {
+            timer.invalidate()
+            searchTimer = nil
+        }
+    }
+
+    private func searchForWindows() {
+        guard isVisible, !isSearching else { return }
+        guard !windowsToFind().isEmpty else {
+            ensureSearch()
+            return
+        }
+        isSearching = true
+        Task {
+            let open = await MacWindowCatalog.windows()
+            isSearching = false
+            assignWindows(from: open)
+        }
+    }
+
+    /// Gives each open window to the remembered window it fits best.
+    private func assignWindows(from open: [MacOpenWindow]) {
+        guard isVisible else { return }
+        var pending = windowsToFind()
+        let taken = Set(windowSources.values.compactMap(\.windowID))
+        var free = open.filter { !taken.contains($0.id) }
+        var found = false
+        while !pending.isEmpty, !free.isEmpty {
+            let candidates = free.map(\.candidate)
+            var best: (key: String, match: WindowMatch)?
+            for key in pending {
+                guard let memory = windowMemory[key] else { continue }
+                // An app's only window is taken whatever its title says, unless two remembered windows want it.
+                let onlyOne = pending.filter { windowMemory[$0]?.program.caseInsensitiveCompare(memory.program) == .orderedSame }.count == 1
+                if let match = WindowMatcher.match(memory, in: candidates, allowOnlyWindow: onlyOne), match.score > (best?.match.score ?? -1) {
+                    best = (key, match)
+                }
+            }
+            guard let best, let window = free.first(where: { String($0.id) == best.match.candidate.id }) else { break }
+            free.removeAll { $0.id == window.id }
+            pending.removeAll { $0 == best.key }
+            WindowFeedLog.shared.write("stage: found \"\(best.key)\" again as \"\(window.title)\" (\(window.program))")
+            windowMemory[best.key] = windowMemory[best.key]?.withTitle(window.title)
+            let source = StageWindowSource(
+                filter: SCContentFilter(desktopIndependentWindow: window.window),
+                key: best.key,
+                appName: window.appName,
+                windowID: window.id,
+                title: window.title
+            )
+            attach(source: source, key: best.key)
+            found = true
+        }
+        guard found else { return }
+        saveWindowMemory()
+        reconcileSources()
+        objectWillChange.send()
     }
 
     /// The Stage window opened: cameras and windows start.
@@ -599,8 +773,8 @@ final class StageController: ObservableObject {
     func promptNewScene() {
         let suggestion = uniqueName("Scene \(savedLayouts.count + 1)")
         let message = savedLayouts.isEmpty
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
-            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
+            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
+            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
         guard let name = StagePrompt.ask(title: "New scene", message: message, initial: suggestion, button: "Create") else { return }
         var copy = arrangement
         // A background the scene showing has for itself stays with that scene.
@@ -737,6 +911,10 @@ final class StageController: ObservableObject {
 
     /// Saves what's on the Stage, into the current scene too unless it's locked.
     private func persist() {
+        // A window no scene and no item on the Stage names is forgotten.
+        let used = Set((arrangement.items + savedLayouts.flatMap(\.arrangement.items)).filter { $0.kind == .window }.map(\.key))
+        windowMemory = windowMemory.filter { used.contains($0.key) }
+        saveWindowMemory()
         if let data = try? JSONEncoder().encode(arrangement) { defaults.set(data, forKey: Self.arrangementKey) }
         if let id = currentLayoutID { defaults.set(id.uuidString, forKey: Self.currentLayoutKey) } else { defaults.removeObject(forKey: Self.currentLayoutKey) }
         if let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }), !savedLayouts[index].isLocked, savedLayouts[index].arrangement != arrangement {

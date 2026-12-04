@@ -237,11 +237,12 @@ internal static class CaptureDevice
 /// <summary>
 /// One window being captured with Windows' screen capture (Windows.Graphics.Capture) for the Stage. It
 /// runs while the Stage is open and is stopped while it's closed (the window stays chosen, so opening
-/// the Stage brings it back). The capture picker hands over a window only for the moment, so a chosen
-/// window can't be remembered from one launch to the next.
+/// the Stage brings it back). What it was is remembered by the Stage controller (program and title), so
+/// the window can be found again at the next launch.
 ///
 /// Windows sends a picture whenever the window's contents change, so a window that isn't changing
-/// sends none; a minimized window doesn't change at all, and its picture stops.
+/// sends none; a minimized window doesn't change at all, and its picture stops, which
+/// <see cref="IsMinimized"/> says.
 /// </summary>
 internal sealed class StageWindowSource : StagePictureSource
 {
@@ -254,19 +255,49 @@ internal sealed class StageWindowSource : StagePictureSource
     private int busy;
     private long lastDelivered;
     private byte[] scratch = [];
+    private DispatcherTimer? watcher;
+    private bool isMinimized;
+    private string? currentTitle;
     /// <summary>Windows says how much each picture it hands over is worth; this much time at least between
     /// two that are read back, so a busy PC drops pictures instead of falling behind.</summary>
     private static readonly long MinimumInterval = Stopwatch.Frequency / 61;
 
-    public StageWindowSource(GraphicsCaptureItem item, string key)
+    public StageWindowSource(GraphicsCaptureItem item, string key, OpenWindow? window = null)
     {
         this.item = item;
         Key = key;
+        Handle = window?.Handle ?? IntPtr.Zero;
+        IsScreen = window?.IsScreen ?? false;
+        currentTitle = window?.Title;
     }
 
     public bool IsRunning => pool != null;
 
-    /// <summary>Whether the mouse pointer is drawn in the picture, when it's over the window. On by default.</summary>
+    /// <summary>The window's handle (a monitor's, for a screen), when it was chosen from Mirror Wall's own
+    /// list. Zero otherwise.</summary>
+    public IntPtr Handle { get; }
+
+    /// <summary>A whole screen rather than a window.</summary>
+    public bool IsScreen { get; }
+
+    /// <summary>The window is minimized, so Windows isn't drawing it and its picture has stopped. Checked
+    /// every second while the capture runs.</summary>
+    public bool IsMinimized
+    {
+        get => isMinimized;
+        private set => Set(ref isMinimized, value);
+    }
+
+    /// <summary>The window's title as it last was, which changes with a browser's tab or a document's name.</summary>
+    public string? CurrentTitle => currentTitle;
+
+    /// <summary>The window's title changed (not the first time it's read).</summary>
+    public event Action<string>? TitleChanged;
+
+    /// <summary>The window is gone: closed, or its program quit. The capture has ended.</summary>
+    public event Action? WindowClosed;
+
+    /// <summary>Whether the mouse pointer is drawn in the picture, when it's over the window. Off by default: it would be in the picture whenever it passes the window's place.</summary>
     public bool ShowsPointer
     {
         get => showsPointer;
@@ -277,7 +308,7 @@ internal sealed class StageWindowSource : StagePictureSource
         }
     }
 
-    private bool showsPointer = true;
+    private bool showsPointer;
 
     /// <summary>What this capture's lines in window-feeds.log start with, to tell the Stage's from the feeds'.</summary>
     public string LogPrefix { get; init; } = "stage: ";
@@ -326,6 +357,7 @@ internal sealed class StageWindowSource : StagePictureSource
             State = StageSourceState.Starting;
             StoppedReason = null;
             captureSession.StartCapture();
+            StartWatching();
             WindowFeedLog.Write($"{LogPrefix}capturing \"{Key}\", {size.Width}×{size.Height}");
         }
         catch (Exception error)
@@ -343,8 +375,49 @@ internal sealed class StageWindowSource : StagePictureSource
         ClearPicture();
     }
 
+    /// <summary>Once a second, while capturing: is the window minimized, has its title changed, is it still there.</summary>
+    private void StartWatching()
+    {
+        if (Handle == IntPtr.Zero || IsScreen || watcher != null) return;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        timer.Tick += (_, _) => Watch();
+        watcher = timer;
+        timer.Start();
+        Watch();
+    }
+
+    private void Watch()
+    {
+        if (pool == null) return;
+        if (!WindowCatalog.Exists(Handle))
+        {
+            WindowGone();
+            return;
+        }
+        IsMinimized = WindowCatalog.IsMinimized(Handle);
+        string title = WindowCatalog.TitleOf(Handle);
+        if (title.Length > 0 && title != currentTitle)
+        {
+            currentTitle = title;
+            TitleChanged?.Invoke(title);
+        }
+    }
+
+    private void WindowGone()
+    {
+        if (pool == null && State == StageSourceState.Stopped) return;
+        Finish("The window was closed.");
+        WindowClosed?.Invoke();
+    }
+
     private void Release()
     {
+        if (watcher != null)
+        {
+            watcher.Stop();
+            watcher = null;
+        }
+        if (isMinimized) IsMinimized = false;
         item.Closed -= OnItemClosed;
         var framePool = pool;
         var captureSession = session;
@@ -365,8 +438,7 @@ internal sealed class StageWindowSource : StagePictureSource
         State = StageSourceState.Stopped;
     }
 
-    private void OnItemClosed(GraphicsCaptureItem sender, object args) =>
-        OnUi(() => Finish("The window was closed."));
+    private void OnItemClosed(GraphicsCaptureItem sender, object args) => OnUi(WindowGone);
 
     private async void OnFrameArrived(Direct3D11CaptureFramePool sender, object args)
     {

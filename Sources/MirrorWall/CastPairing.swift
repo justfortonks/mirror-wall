@@ -32,7 +32,7 @@ enum CastIdentity {
     }
 }
 
-/// An Android phone paired with this Mac (Settings › Phones › Android pairing).
+/// An Android phone paired with this Mac (Settings › Phones › Android phones).
 struct PairedPhone: Codable, Identifiable, Equatable {
     /// The phone's long-term public key, base64: what it's known by.
     var key: String

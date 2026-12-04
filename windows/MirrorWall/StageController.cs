@@ -24,6 +24,11 @@ internal sealed class StageController : IStageHost
     private readonly Dispatcher dispatcher = Application.Current.Dispatcher;
     private readonly Dictionary<string, StageWindowSource> windowSources = new();
     private readonly Dictionary<string, StageCameraSource> cameraSources = new();
+    /// <summary>What each window on the Stage was (program and title), by its key, so it can be found again
+    /// after a launch. Kept as long as a scene or the Stage has an item with that key.</summary>
+    private readonly Dictionary<string, RememberedWindow> windowMemory;
+    private DispatcherTimer? searchTimer;
+    private DispatcherTimer? memorySaveTimer;
     private readonly HashSet<Slot> watchedSlots = new();
     private readonly Dictionary<string, BitmapImage> backgroundImages = new();
     private DeviceWatcher? cameraWatcher;
@@ -36,6 +41,7 @@ internal sealed class StageController : IStageHost
         this.store = store;
         var arrangement = settings.StageArrangement ?? new StageArrangement { Automatic = settings.StageLayout };
         Model = new StageModel(arrangement, settings.StageScenes, settings.StageCurrentScene, settings.StageDefaultBackground);
+        windowMemory = settings.StageWindows != null ? new Dictionary<string, RememberedWindow>(settings.StageWindows) : new();
     }
 
     public StageModel Model { get; }
@@ -138,11 +144,11 @@ internal sealed class StageController : IStageHost
 
     // MARK: Adding and removing
 
-    /// <summary>Opens Windows' own capture picker; the chosen window goes on the Stage.</summary>
+    /// <summary>Opens Mirror Wall's window list; the chosen window goes on the Stage.</summary>
     public async void AddWindow(Window owner) => await PickWindowAsync(owner, null);
 
-    /// <summary>Picks the window again for an item, such as one that was closed or restored from a saved
-    /// scene (a window can't be remembered from one launch to the next).</summary>
+    /// <summary>Picks the window again for an item: one that wasn't found at launch, was closed, or is the
+    /// wrong one.</summary>
     public async void ChooseWindow(StageItem item, Window owner) => await PickWindowAsync(owner, item.Id);
 
     private async Task PickWindowAsync(Window owner, Guid? replacing)
@@ -150,8 +156,10 @@ internal sealed class StageController : IStageHost
         var picked = await WindowPicker.PickAsync(owner);
         if (picked == null) return;
         var taken = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Window && item.Id != replacing).Select(item => item.Key).ToList();
-        string key = WindowFeedName.Unique(WindowFeedName.Make(null, picked.DisplayName), taken);
-        var source = new StageWindowSource(picked, key);
+        string key = WindowFeedName.Unique(WindowFeedName.Make(null, picked.Window.DisplayName), taken);
+        // Remembered first: the model saving what's on the Stage forgets what no item names.
+        windowMemory[key] = picked.Window.ToRemembered();
+        var source = new StageWindowSource(picked.Item, key, picked.Window);
         string? oldKey = null;
         if (replacing is { } id)
         {
@@ -162,13 +170,55 @@ internal sealed class StageController : IStageHost
         {
             Model.AddItem(StageSourceKind.Window, key, key);
         }
-        if (windowSources.Remove(key, out var existing)) existing.Stop();
-        windowSources[key] = source;
-        source.PropertyChanged += (_, _) => Changed?.Invoke();
+        AttachWindow(key, source);
         if (oldKey != null && oldKey != key) ForgetWindowSourceIfUnused(oldKey);
         ReconcileSources();
         Changed?.Invoke();
     }
+
+    /// <summary>Takes a window's capture into use for an item, replacing any it had.</summary>
+    private void AttachWindow(string key, StageWindowSource source)
+    {
+        if (windowSources.Remove(key, out var existing)) existing.Stop();
+        windowSources[key] = source;
+        source.PropertyChanged += (_, _) => Changed?.Invoke();
+        source.TitleChanged += title => RememberTitle(key, title);
+        source.WindowClosed += () => OnWindowClosed(key, source);
+    }
+
+    /// <summary>The window's title changed: remembered, saved a few seconds later.</summary>
+    private void RememberTitle(string key, string title)
+    {
+        if (!windowMemory.TryGetValue(key, out var memory)) return;
+        windowMemory[key] = memory.WithTitle(title);
+        if (memorySaveTimer != null) return;
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(5) };
+        timer.Tick += (_, _) => SaveWindowMemory();
+        memorySaveTimer = timer;
+        timer.Start();
+    }
+
+    private void SaveWindowMemory()
+    {
+        memorySaveTimer?.Stop();
+        memorySaveTimer = null;
+        settings.StageWindows = new Dictionary<string, RememberedWindow>(windowMemory);
+        settings.Save();
+    }
+
+    /// <summary>A window on the Stage went away (closed, or its program quit). If it's remembered, it's
+    /// looked for again, and comes back when it opens.</summary>
+    private void OnWindowClosed(string key, StageWindowSource source)
+    {
+        if (!windowSources.TryGetValue(key, out var current) || current != source || !windowMemory.ContainsKey(key)) return;
+        windowSources.Remove(key);
+        source.Stop();
+        ReconcileSources();
+        Changed?.Invoke();
+    }
+
+    /// <summary>What a window on the Stage was, when it's remembered, for saying what's being looked for.</summary>
+    public RememberedWindow? RememberedFor(StageItem item) => windowMemory.GetValueOrDefault(item.Key);
 
     private void ForgetWindowSourceIfUnused(string key)
     {
@@ -227,6 +277,94 @@ internal sealed class StageController : IStageHost
                 source.Stop();
             }
         }
+        EnsureSearch();
+    }
+
+    // MARK: Finding remembered windows
+
+    /// <summary>Windows on the Stage with nothing to capture yet: remembered, shown, and not found.</summary>
+    private List<string> WindowsToFind() =>
+        Model.Arrangement.Items
+            .Where(item => item.Kind == StageSourceKind.Window && !item.IsHidden && !windowSources.ContainsKey(item.Key) && windowMemory.ContainsKey(item.Key))
+            .Select(item => item.Key)
+            .Distinct()
+            .ToList();
+
+    /// <summary>While the Stage is open and a remembered window hasn't been found, looks for it: now, and
+    /// every couple of seconds (its program may start after Mirror Wall does).</summary>
+    private void EnsureSearch()
+    {
+        bool needed = isVisible && WindowsToFind().Count > 0;
+        if (needed && searchTimer == null)
+        {
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            timer.Tick += (_, _) => SearchForWindows();
+            searchTimer = timer;
+            timer.Start();
+            dispatcher.BeginInvoke(SearchForWindows);
+        }
+        else if (!needed && searchTimer != null)
+        {
+            searchTimer.Stop();
+            searchTimer = null;
+        }
+    }
+
+    /// <summary>Looks at the windows that are open for each remembered window that's missing. Each open window
+    /// goes to the one it fits best.</summary>
+    private void SearchForWindows()
+    {
+        if (!isVisible) return;
+        var pending = WindowsToFind();
+        if (pending.Count == 0)
+        {
+            EnsureSearch();
+            return;
+        }
+        List<OpenWindow> free;
+        try
+        {
+            var taken = windowSources.Values.Select(source => source.Handle).ToHashSet();
+            free = WindowCatalog.Windows().Concat(WindowCatalog.Screens()).Where(window => !taken.Contains(window.Handle)).ToList();
+        }
+        catch (Exception error)
+        {
+            Debug.WriteLine($"Stage window search: {error.Message}");
+            return;
+        }
+        bool found = false;
+        while (pending.Count > 0 && free.Count > 0)
+        {
+            string? bestKey = null;
+            WindowMatch? best = null;
+            var candidates = free.Select(window => window.ToCandidate()).ToList();
+            foreach (string key in pending)
+            {
+                var memory = windowMemory[key];
+                // A program's only window is taken whatever its title says, unless two remembered windows want it.
+                bool onlyOne = pending.Count(other => string.Equals(windowMemory[other].Program, memory.Program, StringComparison.OrdinalIgnoreCase)) == 1;
+                var match = WindowMatcher.Match(memory, candidates, onlyOne);
+                if (match != null && (best == null || match.Score > best.Score))
+                {
+                    best = match;
+                    bestKey = key;
+                }
+            }
+            if (best == null || bestKey == null) break;
+            var window = free.First(open => open.ToCandidate().Id == best.Candidate.Id);
+            free.Remove(window);
+            pending.Remove(bestKey);
+            var item = WindowCatalog.CreateItem(window);
+            if (item == null) continue;
+            WindowFeedLog.Write($"stage: found \"{bestKey}\" again as \"{window.Title}\" ({window.Program})");
+            windowMemory[bestKey] = windowMemory[bestKey].WithTitle(window.Title);
+            AttachWindow(bestKey, new StageWindowSource(item, bestKey, window));
+            found = true;
+        }
+        if (!found) return;
+        SaveWindowMemory();
+        ReconcileSources();
+        Changed?.Invoke();
     }
 
     /// <summary>The Stage window opened: cameras and windows start.</summary>
@@ -243,6 +381,7 @@ internal sealed class StageController : IStageHost
     public void Suspend()
     {
         isVisible = false;
+        if (memorySaveTimer != null) SaveWindowMemory();
         StopWatchingCameras();
         Model.Suspend();
         ReconcileSources();
@@ -310,9 +449,19 @@ internal sealed class StageController : IStageHost
     {
         string suggestion = Model.UniqueSceneName($"Scene {Model.Scenes.Count + 1}");
         string message = Model.Scenes.Count == 0
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
-            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way.";
+            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
+            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way.";
         if (StageDialogs.Ask(owner, "New scene", message, suggestion, "Create") is { } name) Model.CreateScene(name);
+    }
+
+    /// <summary>Asks for a name for a window or camera on the Stage, to show on its chip and its place.</summary>
+    public void PromptRenameItem(Window owner, StageItem item)
+    {
+        string what = item.Kind == StageSourceKind.Camera ? "camera" : "window";
+        if (StageDialogs.Ask(owner, $"Rename this {what}", "A short name for its chip and its place on the Stage.", item.DisplayName, "Rename") is { } name)
+        {
+            Model.RenameItem(item.Id, name);
+        }
     }
 
     public void PromptRename(Window owner)
@@ -432,36 +581,16 @@ internal sealed class StageController : IStageHost
 
     private void Persist()
     {
+        // A window no scene and no item on the Stage names is forgotten.
+        var used = Model.Arrangement.Items.Concat(Model.Scenes.SelectMany(scene => scene.Arrangement.Items))
+            .Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
+        foreach (string key in windowMemory.Keys.Where(key => !used.Contains(key)).ToList()) windowMemory.Remove(key);
+        settings.StageWindows = new Dictionary<string, RememberedWindow>(windowMemory);
         settings.StageArrangement = Model.Arrangement;
         settings.StageScenes = Model.Scenes.ToList();
         settings.StageCurrentScene = Model.CurrentSceneId;
         settings.StageDefaultBackground = Model.DefaultBackground;
         settings.Save();
-    }
-}
-
-/// <summary>Opens Windows' own picker for a window (or a whole screen) to capture.</summary>
-internal static class WindowPicker
-{
-    /// <summary>The chosen window, or null if none was chosen or this Windows can't capture.</summary>
-    public static async Task<GraphicsCaptureItem?> PickAsync(Window owner)
-    {
-        if (!StageWindowSource.IsSupported)
-        {
-            MessageBox.Show(owner, "This version of Windows can't capture a window. Windows 10 version 1903 or newer can.", "Mirror Wall", MessageBoxButton.OK, MessageBoxImage.Information);
-            return null;
-        }
-        try
-        {
-            var picker = new GraphicsCapturePicker();
-            WinRT.Interop.InitializeWithWindow.Initialize(picker, new WindowInteropHelper(owner).EnsureHandle());
-            return await picker.PickSingleItemAsync();
-        }
-        catch (Exception error)
-        {
-            Debug.WriteLine($"Window picker: {error.Message}");
-            return null;
-        }
     }
 }
 

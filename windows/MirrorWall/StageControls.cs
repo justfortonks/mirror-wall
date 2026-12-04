@@ -45,7 +45,6 @@ internal sealed class StageControls
         if (Model.Scenes.Count > 0)
         {
             foreach (var button in SceneButtons()) row.Children.Add(button);
-            if (LockButton(withTitle: false) is { } lockButton) row.Children.Add(lockButton);
             row.Children.Add(Divider());
         }
         var chips = Chips();
@@ -87,7 +86,6 @@ internal sealed class StageControls
         else
         {
             foreach (var button in SceneButtons()) scenes.Children.Add(button);
-            if (LockButton(withTitle: true) is { } lockButton) scenes.Children.Add(lockButton);
         }
         scenes.Children.Add(ScenesMenu(Model.Scenes.Count == 0 ? "New Scene" : null));
         stack.Children.Add(Section("Scenes", scenes, first: true));
@@ -157,6 +155,7 @@ internal sealed class StageControls
         }
         var button = new Button
         {
+            Template = HudTemplate,
             Content = label,
             Foreground = fill != null || isOn ? Brushes.White : Themes.ControlText(),
             Background = fill ?? (isOn ? White(36) : Brushes.Transparent),
@@ -166,10 +165,43 @@ internal sealed class StageControls
             MinWidth = 0,
             Margin = new Thickness(2, 0, 2, 0),
             IsEnabled = enabled,
-            ToolTip = tip,
+            ToolTip = tip == null ? null : Tip(tip),
         };
+        // So "Press Edit to add to this scene" shows on a button that's off.
+        ToolTipService.SetShowOnDisabled(button, true);
+        TipTiming(button);
         button.Click += (_, _) => action();
         return button;
+    }
+
+    /// <summary>A flat button for the bar, like the Mac's: no box of Windows' own, which drew a button that's
+    /// off as a grey box that looks clickable. One that's off is dimmed; one under the pointer lightens.</summary>
+    private static readonly ControlTemplate HudTemplate = BuildHudTemplate();
+
+    private static ControlTemplate BuildHudTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var chrome = new FrameworkElementFactory(typeof(Border), "Chrome");
+        chrome.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        chrome.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        chrome.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, new TemplateBindingExtension(Control.ForegroundProperty));
+        chrome.AppendChild(content);
+        template.VisualTree = chrome;
+
+        var hover = new MultiTrigger();
+        hover.Conditions.Add(new Condition(UIElement.IsMouseOverProperty, true));
+        hover.Conditions.Add(new Condition(UIElement.IsEnabledProperty, true));
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, White(46), "Chrome"));
+        template.Triggers.Add(hover);
+
+        var off = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+        off.Setters.Add(new Setter(UIElement.OpacityProperty, 0.4));
+        template.Triggers.Add(off);
+        return template;
     }
 
     private Button HudMenuButton(string? title, string? glyph, Func<IEnumerable<object>> items, bool enabled = true, string? tip = null)
@@ -199,21 +231,21 @@ internal sealed class StageControls
 
     private UIElement AddMenu() =>
         HudMenuButton("Add", Glyphs.Add, () => menus.Add(), enabled: !Model.IsLocked,
-            tip: Model.IsLocked ? "Unlock the scene to add to it" : "Put a window, a camera or a phone on the Stage");
+            tip: Model.IsLocked ? "Press Edit to add to this scene" : "Put a window, a camera or a phone on the Stage");
 
     private UIElement LayoutMenu() =>
         HudMenuButton("Layout", Glyphs.Layout, () => menus.Layout(), enabled: !Model.IsLocked,
-            tip: Model.IsLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged");
+            tip: Model.IsLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged");
 
     private UIElement ScenesMenu(string? title) =>
-        HudMenuButton(title, title == "New Scene" ? Glyphs.Add : null, () => menus.Scenes(), tip: "Scenes: setups you can switch between");
+        HudMenuButton(title, title == "New Scene" ? Glyphs.Add : Glyphs.Scenes, () => menus.Scenes(), tip: "Scenes: setups you can switch between");
 
     private UIElement EditButton()
     {
         bool editing = Model.IsEditing;
         return HudButton(editing ? "Done" : "Edit", editing ? Glyphs.Done : Glyphs.Edit, Model.ToggleEditing, isOn: editing,
-            enabled: !Model.IsLocked || editing,
-            tip: Model.IsLocked ? "Unlock the scene to rearrange it" : editing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them");
+            tip: editing ? (Model.CurrentScene != null ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
+                : Model.IsLocked ? "Change this scene: Done keeps it as you leave it" : "Drag pictures to move them and their corners to resize them");
     }
 
     private UIElement BezelsButton() =>
@@ -263,10 +295,11 @@ internal sealed class StageControls
                 Height = 28,
                 MinWidth = 0,
                 Margin = new Thickness(2, 0, 2, 0),
-                ToolTip = changed ? "Changed for now. Click to put the scene back as it was locked."
-                    : current ? (scene.IsLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.")
-                    : "Switch to this scene",
+                ToolTip = Tip(changed ? "Changed for now. Click to put the scene back as you kept it."
+                    : current ? (scene.IsLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.")
+                    : "Switch to this scene"),
             };
+            TipTiming(button);
             button.Click += (_, _) => menus.ApplyScene(id);
             yield return button;
         }
@@ -280,15 +313,6 @@ internal sealed class StageControls
         Margin = new Thickness(5, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center,
     };
-
-    /// <summary>Locks or unlocks the scene showing; nothing when no scene is.</summary>
-    private UIElement? LockButton(bool withTitle)
-    {
-        if (Model.CurrentScene is not { } current) return null;
-        bool locked = current.IsLocked;
-        return HudButton(withTitle ? (locked ? "Locked" : "Lock") : null, locked ? Glyphs.Lock : Glyphs.Unlock, () => Model.SetLocked(!locked), isOn: locked,
-            tip: locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.");
-    }
 
     // MARK: Chips
 
@@ -347,9 +371,27 @@ internal sealed class StageControls
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        label.Children.Add(new TextBlock { Text = item.Label, FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
+        label.Children.Add(new TextBlock { Text = item.ChipName, FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
+        // A minimized window isn't drawn by Windows, so its picture is stuck.
+        bool minimized = item.Kind == StageSourceKind.Window && Stage.WindowSource(item) is { IsMinimized: true };
+        if (minimized)
+        {
+            label.Children.Add(new TextBlock
+            {
+                FontFamily = (FontFamily)Application.Current.Resources["Icons"],
+                Text = Glyphs.Warning,
+                FontSize = 12,
+                Foreground = Brushes.Orange,
+                Margin = new Thickness(6, 0, 0, 0),
+                VerticalAlignment = VerticalAlignment.Center,
+            });
+        }
         var id = item.Id;
-        return Chip(!item.IsHidden, item.IsHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options.", label,
+        // The full name first, since the chip may have cut it short.
+        string tip = item.Label + "\n" + (minimized ? "This window is minimized, so its picture is stuck. Restore it to update."
+            : item.IsHidden ? "Hidden. Click to show it on the Stage again."
+            : "On the Stage. Click to hide it; the arrow has its options.");
+        return Chip(!item.IsHidden, tip, label,
             () => Model.SetHidden(id, !item.IsHidden),
             () => menus.Item(item));
     }
@@ -378,13 +420,14 @@ internal sealed class StageControls
             Padding = new Thickness(6, 0, 6, 0),
             Height = 28,
             MinWidth = 0,
-            ToolTip = "Options for this picture",
+            ToolTip = Tip("Options for this picture"),
         };
+        TipTiming(arrow);
         arrow.Click += (_, _) => OpenMenu(arrow, menu());
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(main);
         row.Children.Add(arrow);
-        return new Border
+        var chip = new Border
         {
             Child = row,
             CornerRadius = new CornerRadius(8),
@@ -393,7 +436,24 @@ internal sealed class StageControls
             BorderThickness = new Thickness(1),
             Opacity = isOn ? 1 : 0.6,
             Margin = new Thickness(2, 0, 2, 0),
-            ToolTip = tip,
+            ToolTip = Tip(tip),
         };
+        TipTiming(chip);
+        return chip;
     }
+
+    /// <summary>When the bar's tooltips appear and for how long: the same 0.4 seconds as the Mac's hover label, and
+    /// until the pointer leaves it (Windows' default is half a second, then gone after five).</summary>
+    private static void TipTiming(FrameworkElement element)
+    {
+        ToolTipService.SetInitialShowDelay(element, 400);
+        ToolTipService.SetShowDuration(element, int.MaxValue);
+    }
+
+    /// <summary>A tooltip that wraps long text (a window's whole title, say) instead of running off the
+    /// screen, and shows all of it, like the Mac's hover label.</summary>
+    private static ToolTip Tip(string text) => new()
+    {
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 },
+    };
 }

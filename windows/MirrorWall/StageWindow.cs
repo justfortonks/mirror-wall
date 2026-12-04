@@ -43,7 +43,6 @@ internal sealed class StageWindow : Window
     private readonly Canvas editLayer = new() { ClipToBounds = true, Background = Brushes.Transparent, Visibility = Visibility.Collapsed };
     /// <summary>Before anything is on the Stage: how to connect each slot's phone.</summary>
     private readonly Border empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-    private readonly Border editHint = new();
     /// <summary>The "Live demo" strip along the bottom.</summary>
     private readonly Border caption = new() { Background = new SolidColorBrush(Color.FromArgb(46, 0, 0, 0)) };
     private readonly RowDefinition captionRow = new() { Height = new GridLength(0) };
@@ -103,22 +102,6 @@ internal sealed class StageWindow : Window
         RenderOptions.SetBitmapScalingMode(backdropImage, BitmapScalingMode.HighQuality);
         backdrop.Child = backdropImage;
 
-        editHint.Child = new TextBlock
-        {
-            Text = "Drag a picture to move it, or a corner to resize it. Right-click a picture for more.",
-            FontSize = 12,
-            FontWeight = FontWeights.Medium,
-            Foreground = new SolidColorBrush(Color.FromArgb(217, 255, 255, 255)),
-        };
-        editHint.Background = new SolidColorBrush(Color.FromArgb(153, 0, 0, 0));
-        editHint.CornerRadius = new CornerRadius(14);
-        editHint.Padding = new Thickness(12, 6, 12, 6);
-        editHint.HorizontalAlignment = HorizontalAlignment.Center;
-        editHint.VerticalAlignment = VerticalAlignment.Bottom;
-        editHint.Margin = new Thickness(0, 0, 0, 14);
-        editHint.IsHitTestVisible = false;
-        editHint.Visibility = Visibility.Collapsed;
-
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(captionRow);
         Grid.SetRowSpan(backdrop, 2);
@@ -126,7 +109,6 @@ internal sealed class StageWindow : Window
         area.Children.Add(canvas);
         area.Children.Add(editLayer);
         area.Children.Add(empty);
-        area.Children.Add(editHint);
         Grid.SetRowSpan(titleStrip, 2);
         Grid.SetRowSpan(controlsHost, 2);
         Grid.SetRowSpan(closeButton, 2);
@@ -349,7 +331,6 @@ internal sealed class StageWindow : Window
     {
         bool editing = Model.IsEditing;
         editLayer.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
-        editHint.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
         if (!editing)
         {
             if (edits.Count > 0)
@@ -521,7 +502,7 @@ internal sealed class StageWindow : Window
         string.Join(";", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.ShowsPicture},{slot.RecordingSince != null},{Model.PhoneIsShown(slot.Id.ToString())}")),
         string.Join(";", Model.Scenes.Select(scene => $"{scene.Id},{scene.Name},{scene.IsLocked}")),
         $"{Model.CurrentSceneId},{Model.DiffersFromLockedScene}",
-        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.Label},{item.IsHidden}")),
+        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden}")),
         $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut}");
 
     private void RebuildControls()
@@ -567,7 +548,7 @@ internal sealed class StageWindow : Window
         yield return Disabled(Menus.Submenu("Layout", menus.Layout()), locked);
         yield return Menus.Submenu("Scenes", menus.Scenes());
         yield return Menus.Submenu("Background", menus.Background());
-        yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing, enabled: !locked || Model.IsEditing);
+        yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing);
         yield return Menus.Item("Show Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption);
         yield return Menus.Item("Controls in Their Own Window", () => Controller.SetControlsPoppedOut(!Controller.ControlsPoppedOut), isChecked: Controller.ControlsPoppedOut);
         yield return new Separator();
@@ -595,6 +576,7 @@ internal sealed class StageWindow : Window
         private StageItem item = null!;
         private string mode = "";
         private Image? picture;
+        private Border? notice;
         private Grid? screen;
         private PhoneBezelFrame? bezelFrame;
         private Slot? slot;
@@ -628,6 +610,7 @@ internal sealed class StageWindow : Window
             if (key == mode) return;
             mode = key;
             picture = null;
+            notice = null;
             screen = null;
             bezelFrame = null;
             slot = null;
@@ -642,7 +625,7 @@ internal sealed class StageWindow : Window
         {
             if (Controller.SlotFor(item) is not { } phone)
             {
-                Show($"phone-missing:{item.Label}", () => Placeholder(Glyphs.Phone, item.Label, "Waiting for a phone to mirror to it"));
+                Show($"phone-missing:{item.DisplayName}", () => Placeholder(Glyphs.Phone, item.DisplayName, "Waiting for a phone to mirror to it"));
                 return;
             }
             if (mode != $"phone:{phone.Id}")
@@ -687,14 +670,25 @@ internal sealed class StageWindow : Window
             var source = Controller.WindowSource(item);
             if (source == null)
             {
-                Show($"window-missing:{item.Label}", () => Placeholder(Glyphs.Window, item.Label,
-                    "A window can't be remembered from one launch to the next, so choose it again.", "Choose Window…",
-                    () => Controller.ChooseWindow(item, stage)));
+                if (Controller.RememberedFor(item) is { } remembered)
+                {
+                    string what = remembered.Program == RememberedWindow.ScreenProgram
+                        ? "Looking for this screen. It comes back here by itself when it's connected."
+                        : $"Looking for this window. When {remembered.ProgramName ?? remembered.Program} has one like it open, it comes back here by itself.";
+                    Show($"window-looking:{item.DisplayName}", () => Placeholder(Glyphs.Window, item.DisplayName, what, "Choose Window…",
+                        () => Controller.ChooseWindow(item, stage)));
+                }
+                else
+                {
+                    Show($"window-missing:{item.DisplayName}", () => Placeholder(Glyphs.Window, item.DisplayName,
+                        "Choose the window to show here.", "Choose Window…",
+                        () => Controller.ChooseWindow(item, stage)));
+                }
             }
             else if (source.State == StageSourceState.Stopped)
             {
                 string reason = source.StoppedReason ?? "This window isn't being captured any more.";
-                Show($"window-stopped:{item.Label}:{reason}", () => Placeholder(Glyphs.Window, item.Label, reason, "Choose Another Window…",
+                Show($"window-stopped:{item.DisplayName}:{reason}", () => Placeholder(Glyphs.Window, item.DisplayName, reason, "Choose Another Window…",
                     () => Controller.ChooseWindow(item, stage)));
             }
             else
@@ -710,7 +704,7 @@ internal sealed class StageWindow : Window
             var source = Controller.CameraSource(item);
             if (source == null)
             {
-                Show($"camera-starting:{item.Label}", () => Placeholder(Glyphs.Video, item.Label, "Starting…"));
+                Show($"camera-starting:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName, "Starting…"));
                 return;
             }
             switch (source.State)
@@ -719,15 +713,15 @@ internal sealed class StageWindow : Window
                     ShowPicture("camera", source);
                     break;
                 case StageSourceState.Starting:
-                    Show($"camera-starting:{item.Label}", () => Placeholder(Glyphs.Video, item.Label, "Starting the camera…"));
+                    Show($"camera-starting:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName, "Starting the camera…"));
                     break;
                 case StageSourceState.NoPermission:
-                    Show($"camera-permission:{item.Label}", () => Placeholder(Glyphs.Video, item.Label,
+                    Show($"camera-permission:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName,
                         "Camera access is off for Mirror Wall. Turn it on in Settings › Privacy & security › Camera, under “Let desktop apps access your camera”.",
                         "Open Camera Settings", OpenCameraSettings));
                     break;
                 default:
-                    Show($"camera-missing:{item.Label}", () => Placeholder(Glyphs.Video, item.Label, "This camera isn't plugged in, or another app has it."));
+                    Show($"camera-missing:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName, "This camera isn't plugged in, or another app has it."));
                     break;
             }
         }
@@ -746,9 +740,39 @@ internal sealed class StageWindow : Window
             {
                 picture = new Image { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
                 RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
-                return new Grid { Background = Brushes.Black, Children = { picture } };
+                var grid = new Grid { Background = Brushes.Black, Children = { picture } };
+                if (kind == "window")
+                {
+                    // Windows doesn't draw a minimized window, so its picture stops; this says why.
+                    notice = new Border
+                    {
+                        Background = new SolidColorBrush(Color.FromArgb(205, 0, 0, 0)),
+                        CornerRadius = new CornerRadius(8),
+                        Padding = new Thickness(12, 7, 12, 7),
+                        Margin = new Thickness(12),
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Bottom,
+                        Visibility = Visibility.Collapsed,
+                        IsHitTestVisible = false,
+                        Child = new TextBlock
+                        {
+                            Text = "Minimized. Restore it to update.",
+                            Foreground = Brushes.White,
+                            FontSize = 13,
+                            FontWeight = FontWeights.SemiBold,
+                            TextWrapping = TextWrapping.Wrap,
+                            TextAlignment = TextAlignment.Center,
+                        },
+                    };
+                    grid.Children.Add(notice);
+                }
+                return grid;
             });
             if (picture != null && picture.Source != source.Bitmap) picture.Source = source.Bitmap;
+            if (notice != null)
+            {
+                notice.Visibility = source is StageWindowSource { IsMinimized: true } ? Visibility.Visible : Visibility.Collapsed;
+            }
         }
 
         // MARK: Placing
@@ -901,7 +925,7 @@ internal sealed class StageWindow : Window
 
         private StageModel Model => stage.Model;
 
-        public void Update(StageItem item) => label.Text = item.Label;
+        public void Update(StageItem item) => label.Text = item.ChipName;
 
         public void Place(StageRect newRect)
         {

@@ -51,7 +51,7 @@ internal static class CastIdentity
     }
 }
 
-/// <summary>An Android phone paired with this PC (Settings › Phones › Android pairing).</summary>
+/// <summary>An Android phone paired with this PC (Settings › Phones › Android phones).</summary>
 public sealed record PairedPhone(string Key, string Name, string Model, string DeviceId, DateTime PairedAt);
 
 /// <summary>What a slot needs to answer an Android phone: whether this PC requires pairing, and the

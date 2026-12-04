@@ -9,8 +9,9 @@ import SwiftUI
 
 /// File › Send a Window to OBS (Syphon): any Mac window, such as Screen Sharing, a browser or a
 /// game, goes to OBS as a Syphon feed ("[Mirror Wall] <window name>" in a Syphon Client source),
-/// by capturing just that window with ScreenCaptureKit. It needs no Screen Recording permission:
-/// the window is picked in macOS's own window picker, and that choice is the permission.
+/// by capturing just that window with ScreenCaptureKit. The window is picked in Mirror Wall's own
+/// list when macOS lets it see windows (Screen Recording access), or in macOS's own window picker,
+/// where that choice is the permission (MacWindowPicker.swift).
 ///
 /// macOS doesn't draw a minimized window at all, so a window has to stay open for its feed to
 /// move: behind other windows, behind OBS's full-screen projector or on another screen all work
@@ -236,7 +237,8 @@ final class WindowFeed: ObservableObject, Identifiable {
     @Published private(set) var windowOnScreen: Bool?
     /// What macOS sent in the last second, by kind, for working out why a picture isn't moving.
     @Published private(set) var counts = ""
-    @Published var showsPointer = true {
+    /// Off by default: the pointer would be in the picture whenever it passes the window's place.
+    @Published var showsPointer = false {
         didSet { if showsPointer != oldValue { applyConfiguration() } }
     }
 
@@ -453,47 +455,61 @@ final class WindowFeed: ObservableObject, Identifiable {
 
 // MARK: - The list of feeds
 
-/// Every window being sent to OBS, and the picker that adds more. A window can't be remembered
-/// from one launch to the next, because the picker only hands over a window for the moment, so
-/// feeds end when Mirror Wall quits.
+/// Every window being sent to OBS, and the pickers that add more. Feeds end when Mirror Wall quits
+/// and aren't brought back at the next launch (the Stage's windows are).
 @MainActor
 final class WindowFeedStore: ObservableObject {
     static let shared = WindowFeedStore()
 
     @Published private(set) var feeds: [WindowFeed] = []
     private var observer: PickerObserver?
-    /// A feed whose window went away, being replaced by a new pick under the same name.
-    private var replacing: WindowFeed?
-    /// Set while the picker is open for the Stage, which wants the window itself rather than an
-    /// OBS feed of it: gets the chosen window's filter, app name, title and window ID.
-    private var stagePick: ((SCContentFilter, String?, String?, CGWindowID?) -> Void)?
+    /// Set while macOS's picker is open: who gets the window it hands over.
+    private var systemPickCompletion: ((PickedMacWindow?) -> Void)?
     private var listWindow: WindowFeedsWindow?
 
     static var isAvailable: Bool { SyphonFeed.isAvailable }
 
-    /// Opens macOS's window picker for the Stage: the chosen window goes to `handler` instead of
-    /// to OBS.
-    func pickWindowForStage(_ handler: @escaping (SCContentFilter, String?, String?, CGWindowID?) -> Void) {
-        stagePick = handler
-        pickWindow()
+    /// Asks which window: in Mirror Wall's own list when macOS lets it see windows, in macOS's picker
+    /// otherwise or when the person asks for it there. Nothing comes back if it's cancelled.
+    func requestWindow(_ completion: @escaping (PickedMacWindow?) -> Void) {
+        MacWindowPickerController.present(
+            systemPicker: { [weak self] done in self?.pickWithSystemPicker(done) },
+            completion: completion
+        )
     }
 
-    /// Opens macOS's window picker. The chosen window starts going to OBS.
+    /// Opens the window list for the Stage: the chosen window goes to `handler` instead of to OBS.
+    func pickWindowForStage(_ handler: @escaping (PickedMacWindow) -> Void) {
+        requestWindow { picked in
+            if let picked { handler(picked) }
+        }
+    }
+
+    /// Opens the window list. The chosen window starts going to OBS, taking over `old`'s name if it's
+    /// replacing a feed.
     func pickWindow(replacing old: WindowFeed? = nil) {
-        guard Self.isAvailable || stagePick != nil else { return }
-        replacing = old
+        guard Self.isAvailable else { return }
+        requestWindow { [weak self] picked in
+            if let picked { self?.picked(picked, replacing: old) }
+        }
+    }
+
+    // MARK: macOS's picker
+
+    private func pickWithSystemPicker(_ completion: @escaping (PickedMacWindow?) -> Void) {
+        systemPickCompletion = completion
         let picker = SCContentSharingPicker.shared
         if observer == nil {
             let observer = PickerObserver()
             observer.onPick = { [weak self] filter in
-                Task { @MainActor in self?.picked(filter) }
+                Task { @MainActor in self?.systemPicked(filter) }
             }
             observer.onCancel = { [weak self] in
-                Task { @MainActor in self?.pickEnded() }
+                Task { @MainActor in self?.systemPickEnded(nil) }
             }
-            observer.onFail = { error in
+            observer.onFail = { [weak self] error in
                 WindowFeedLog.shared.write("window picker failed: \(error.localizedDescription)")
-                Task { @MainActor in self.pickEnded() }
+                Task { @MainActor in self?.systemPickEnded(nil) }
             }
             picker.add(observer)
             self.observer = observer
@@ -507,32 +523,33 @@ final class WindowFeedStore: ObservableObject {
         picker.present(using: .window)
     }
 
-    private func pickEnded() {
-        replacing = nil
-        stagePick = nil
+    private func systemPickEnded(_ picked: PickedMacWindow?) {
+        let completion = systemPickCompletion
+        systemPickCompletion = nil
         SCContentSharingPicker.shared.isActive = false
+        completion?(picked)
     }
 
-    private func picked(_ filter: SCContentFilter) {
-        let old = replacing
-        let stageHandler = stagePick
-        pickEnded()
-
+    private func systemPicked(_ filter: SCContentFilter) {
         var app: String?
+        var bundleID: String?
         var title: String?
         var windowID: CGWindowID?
         if #available(macOS 15.2, *), let window = filter.includedWindows.first {
             app = window.owningApplication?.applicationName
+            bundleID = window.owningApplication?.bundleIdentifier
             title = window.title
             windowID = window.windowID
         }
-        if let stageHandler {
-            stageHandler(filter, app, title, windowID)
-            return
-        }
+        systemPickEnded(PickedMacWindow(filter: filter, appName: app, bundleID: bundleID, title: title, windowID: windowID))
+    }
+
+    // MARK: Feeds
+
+    private func picked(_ window: PickedMacWindow, replacing old: WindowFeed?) {
         if let old { remove(old) }
-        let name = WindowFeedName.unique(old?.name ?? WindowFeedName.make(app: app, title: title), among: feeds.map(\.name))
-        guard let feed = WindowFeed(filter: filter, name: name, appName: app, windowID: windowID, wantsPreview: { [weak self] in self?.listIsVisible ?? false }) else {
+        let name = WindowFeedName.unique(old?.name ?? WindowFeedName.make(app: window.appName, title: window.title), among: feeds.map(\.name))
+        guard let feed = WindowFeed(filter: window.filter, name: name, appName: window.appName, windowID: window.windowID, wantsPreview: { [weak self] in self?.listIsVisible ?? false }) else {
             let alert = NSAlert()
             alert.messageText = "This copy of Mirror Wall can't send windows to OBS"
             alert.informativeText = "It was built without Syphon, which OBS needs to receive them. The Mirror Wall from the download page has it."

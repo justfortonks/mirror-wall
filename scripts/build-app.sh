@@ -1,8 +1,19 @@
 #!/bin/bash
-# Builds MirrorWall.app (release, ad-hoc signed) in the repository folder, with its own uxplay
-# and GStreamer inside so it can be copied to another Mac.
+# Builds MirrorWall.app (release) in the repository folder, with its own uxplay and GStreamer
+# inside so it can be copied to another Mac.
+#
+# Signing: with MIRRORWALL_SIGN_IDENTITY set (the SHA-1 of a code-signing certificate, looked for in
+# MIRRORWALL_SIGN_KEYCHAIN when that's set: scripts/setup-signing-keychain.sh) the app is signed with
+# that certificate, so every build is the same app to macOS and its permissions (Screen Recording,
+# Camera…) survive updates. Otherwise it's signed ad hoc, and each build is a stranger to macOS.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+SIGN_IDENTITY="${MIRRORWALL_SIGN_IDENTITY:--}"
+SIGN=(codesign --force --sign "$SIGN_IDENTITY")
+if [ "$SIGN_IDENTITY" != "-" ] && [ -n "${MIRRORWALL_SIGN_KEYCHAIN:-}" ]; then
+    SIGN+=(--keychain "$MIRRORWALL_SIGN_KEYCHAIN")
+fi
 
 swift build -c release
 BIN="$(swift build -c release --show-bin-path)/MirrorWall"
@@ -102,7 +113,7 @@ fi
 if [ -n "$SYPHON" ]; then
     mkdir -p "$APP/Contents/Frameworks"
     cp -R "$SYPHON" "$APP/Contents/Frameworks/"
-    codesign --force --sign - "$APP/Contents/Frameworks/Syphon.framework"
+    "${SIGN[@]}" "$APP/Contents/Frameworks/Syphon.framework"
 fi
 
 # Licences: Mirror Wall's own (GPLv3, as UxPlay's), and the notices of what it bundles.
@@ -116,6 +127,18 @@ if [ -n "$SYPHON" ] && [ -f build/Syphon-Framework/License.txt ]; then
     cp build/Syphon-Framework/License.txt "$APP/Contents/Resources/licenses/syphon/"
 fi
 
-codesign --force --sign - "$APP"
+"${SIGN[@]}" "$APP"
 codesign --verify --strict "$APP"
+if [ "$SIGN_IDENTITY" != "-" ]; then
+    # What macOS remembers permissions by is this "designated requirement". It must name the
+    # certificate: if it were only the app's code hash, every build would again be a stranger.
+    if ! codesign -dr - "$APP" 2>&1 | grep -q 'certificate leaf = H"'; then
+        echo "error: the app was signed, but not in a way that names the certificate:" >&2
+        codesign -dr - "$APP" >&2 || true
+        exit 1
+    fi
+    echo "Signed with certificate $SIGN_IDENTITY"
+else
+    echo "Signed ad hoc (set MIRRORWALL_SIGN_IDENTITY to sign with a certificate)"
+fi
 echo "Built $(pwd)/$APP"

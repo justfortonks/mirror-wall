@@ -21,7 +21,7 @@ enum PhoneNamesPrompt {
             iPhone18,5), and remembers the answer.
 
             Left off, a newer phone shows its model code instead. You can change this any time in \
-            Settings › General › Phone names.
+            Settings › Phones › Phone names.
             """
         alert.addButton(withTitle: "Turn On")
         alert.addButton(withTitle: "Leave Off")

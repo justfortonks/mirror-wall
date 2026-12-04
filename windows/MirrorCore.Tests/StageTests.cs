@@ -20,6 +20,20 @@ public class StageSceneTests
     }
 
     [Fact]
+    public void ALongTitleIsCutShortOnItsChipAndANameWins()
+    {
+        var window = StageItem.Create(StageSourceKind.Window, "k", "Google Chrome – Credit Card, Mortgage, Banking, Auto | Chase Online");
+        Assert.Equal(StageItem.ChipNameLimit, window.ChipName.Length);
+        Assert.EndsWith("…", window.ChipName);
+        Assert.StartsWith(window.ChipName[..^1], window.Label);
+        var named = window with { Name = "  Bank  " };
+        Assert.Equal("Bank", named.DisplayName);
+        Assert.Equal("Bank", named.ChipName);
+        Assert.Equal(window.Label, (window with { Name = "   " }).DisplayName);
+        Assert.Equal("Cam", StageItem.Create(StageSourceKind.Camera, "c", "Cam").ChipName);
+    }
+
+    [Fact]
     public void SourceSizes()
     {
         Assert.Equal(1.2, Stage.SourceSize(2).Width, 4);
@@ -398,11 +412,26 @@ public class StageModelTests
         model.Apply(model.CurrentScene!);
         Assert.False(model.DiffersFromLockedScene);
         Assert.False(model.PhoneItem("2")!.IsHidden);
-        // A locked scene can't be edited, an unlocked one can.
+        // Edit unlocks a locked scene and starts editing; Done locks it again, as it is now.
+        model.ToggleEditing();
+        Assert.False(model.IsLocked);
+        Assert.True(model.IsEditing);
+        model.AddPhone("1");
+        model.ToggleEditing();
+        Assert.True(model.IsLocked);
+        Assert.False(model.IsEditing);
+    }
+
+    [Fact]
+    public void EditAndDoneWorkWithoutAScene()
+    {
+        var model = NewModel(new FakeStageHost("1"));
+        Assert.False(model.IsEditing);
+        model.ToggleEditing();
+        Assert.True(model.IsEditing);
         model.ToggleEditing();
         Assert.False(model.IsEditing);
-        model.SetLocked(false);
-        Assert.True(model.IsEditing);
+        Assert.False(model.IsLocked);
     }
 
     [Fact]

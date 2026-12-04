@@ -270,11 +270,29 @@ public sealed class StageModel
         Persist();
     }
 
+    /// <summary>Edit and Done, the Stage's one way to arrange it. Done also locks the scene showing, which
+    /// keeps its arrangement as it is now; Edit on a locked scene unlocks it, and starts editing.</summary>
     public void ToggleEditing()
     {
-        if (!IsEditing && IsLocked) return;
-        IsEditing = !IsEditing;
-        if (!IsEditing) SelectedId = null;
+        if (IsEditing)
+        {
+            if (CurrentScene is { IsLocked: false })
+            {
+                SetLocked(true);
+                return;
+            }
+            IsEditing = false;
+            SelectedId = null;
+        }
+        else if (IsLocked)
+        {
+            SetLocked(false);
+            return;
+        }
+        else
+        {
+            IsEditing = true;
+        }
         Changed?.Invoke();
     }
 
@@ -429,6 +447,17 @@ public sealed class StageModel
         var items = arrangement.Items.ToList();
         int turns = ((items[index].QuarterTurns + step) % 4 + 4) % 4;
         items[index] = items[index] with { Turns = turns == 0 ? null : turns };
+        arrangement = arrangement with { Items = items };
+        Persist();
+    }
+
+    /// <summary>Gives a window or camera on the Stage a name of its own, or (null) takes it back to its own.</summary>
+    public void RenameItem(Guid id, string? name)
+    {
+        int index = IndexOf(id);
+        if (index < 0) return;
+        var items = arrangement.Items.ToList();
+        items[index] = items[index] with { Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
         arrangement = arrangement with { Items = items };
         Persist();
     }

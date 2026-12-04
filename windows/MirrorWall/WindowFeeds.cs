@@ -9,15 +9,14 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
-using Windows.Graphics.Capture;
 using MirrorWall.Core;
 
 namespace MirrorWall;
 
 // File › Send a Window to OBS (Spout): any window, such as Remote Desktop, a browser or a game, goes to OBS as
 // a Spout feed ("[Mirror Wall] <window name>" in a Spout2 Capture source), by capturing just that window
-// with Windows' own screen capture. The window is picked in Windows' own picker, and that choice is the
-// permission. The Mac app's WindowFeed.swift.
+// with Windows' own screen capture. The window is picked in Mirror Wall's own window list
+// (WindowPickerWindow.cs). The Mac app's WindowFeed.swift.
 //
 // Windows only sends a picture when the window's contents change, and a minimized window doesn't change at
 // all, so a window has to stay open for its feed to move: behind other windows or on another screen is fine.
@@ -97,7 +96,7 @@ internal sealed class WindowFeed : Observable
     private WindowFeedKind kind = WindowFeedKind.Starting;
     private string statusText = "Starting…";
     private (int Width, int Height) pixelSize;
-    private bool showsPointer = true;
+    private bool showsPointer;
     private bool closed;
     private long lastTick = Stopwatch.GetTimestamp();
     private long lastActivity = Stopwatch.GetTimestamp();
@@ -106,12 +105,12 @@ internal sealed class WindowFeed : Observable
     private long width;
     private long height;
 
-    public WindowFeed(GraphicsCaptureItem item, string name, string appTitle, SpoutFeed spout)
+    public WindowFeed(PickedWindow picked, string name, SpoutFeed spout)
     {
         this.name = name;
         this.spout = spout;
-        AppTitle = appTitle;
-        source = new StageWindowSource(item, name) { LogPrefix = "feed: " };
+        AppTitle = picked.Window.DisplayName;
+        source = new StageWindowSource(picked.Item, name, picked.Window) { LogPrefix = "feed: " };
         source.OnPicture = OnPicture;
         // Nothing is drawn until the list is showing.
         source.DrawsPicture = false;
@@ -245,7 +244,12 @@ internal sealed class WindowFeed : Observable
         else
         {
             double quiet = (now - lastActivity) / (double)Stopwatch.Frequency;
-            if (quiet >= 2)
+            if (source.IsMinimized)
+            {
+                newKind = WindowFeedKind.Quiet;
+                newText = "The window is minimized: restore it to update";
+            }
+            else if (quiet >= 2)
             {
                 newKind = WindowFeedKind.Quiet;
                 newText = $"Nothing new for {(int)quiet} s: the window isn't changing, or it's minimized";
@@ -265,9 +269,8 @@ internal sealed class WindowFeed : Observable
 }
 
 /// <summary>
-/// Every window being sent to OBS, and the picker that adds more. A window can't be remembered from one
-/// launch to the next, because Windows' picker only hands over a window for the moment, so feeds end when
-/// Mirror Wall quits.
+/// Every window being sent to OBS, and the picker that adds more. Feeds end when Mirror Wall quits and
+/// aren't brought back at the next launch (the Stage's windows are).
 /// </summary>
 internal sealed class WindowFeedStore : Observable
 {
@@ -276,7 +279,7 @@ internal sealed class WindowFeedStore : Observable
     private WindowFeedsWindow? listWindow;
     private bool picking;
 
-    /// <summary>Opens Windows' window picker. The chosen window starts going to OBS. With
+    /// <summary>Opens Mirror Wall's window list. The chosen window starts going to OBS. With
     /// <paramref name="replacing"/>, it takes over that feed's name (for a window that was closed).</summary>
     public async void Pick(Window owner, WindowFeed? replacing = null)
     {
@@ -284,9 +287,9 @@ internal sealed class WindowFeedStore : Observable
         picking = true;
         try
         {
-            var item = await WindowPicker.PickAsync(owner);
-            if (item == null) return;
-            string wanted = replacing?.Name ?? WindowFeedName.Make(null, item.DisplayName);
+            var picked = await WindowPicker.PickAsync(owner);
+            if (picked == null) return;
+            string wanted = replacing?.Name ?? WindowFeedName.Make(null, picked.Window.DisplayName);
             if (replacing != null) Remove(replacing);
             string name = WindowFeedName.Unique(wanted, Feeds.Select(feed => feed.Name).ToList());
             var spout = SpoutFeed.Create(WindowFeed.Prefix + name);
@@ -296,7 +299,7 @@ internal sealed class WindowFeedStore : Observable
                     "Send a Window to OBS", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            var feed = new WindowFeed(item, name, item.DisplayName, spout) { WantsPreview = listWindow is { IsVisible: true } };
+            var feed = new WindowFeed(picked, name, spout) { WantsPreview = listWindow is { IsVisible: true } };
             Feeds.Add(feed);
             feed.Start();
             ShowList(owner);

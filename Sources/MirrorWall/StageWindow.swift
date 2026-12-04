@@ -169,9 +169,6 @@ struct StageView: View {
                     .frame(width: proxy.size.width, height: 28)
                 if stage.isEditing {
                     StageEditLayer(stage: stage, placed: placed, area: area)
-                    StageEditHint()
-                        .frame(width: area.width)
-                        .offset(y: max(0, area.height - 46))
                 }
                 if showsCaption {
                     StageCaption(phones: placed.compactMap { stage.slot(for: $0.item) }, height: captionHeight)
@@ -179,6 +176,7 @@ struct StageView: View {
                         .offset(y: proxy.size.height - captionHeight)
                 }
                 StageControlsHost(stage: stage, store: store, inPanel: false)
+                    .environment(\.hoverLabelsEnabled, showsControls)
                     .onHover { inside in
                         overControls = inside
                         if inside { showControls() } else { scheduleHide() }
@@ -212,7 +210,6 @@ struct StageView: View {
                 StageBackgroundItems(stage: stage)
             }
             Button(stage.isEditing ? "Done Editing" : "Edit Layout") { stage.toggleEditing() }
-                .disabled(stage.isLocked && !stage.isEditing)
             Toggle("Show Caption Bar", isOn: $showsCaption)
             Toggle("Controls in Their Own Window", isOn: Binding(
                 get: { stage.controlsPoppedOut },
@@ -285,7 +282,6 @@ private struct StageControls: View {
         HStack(spacing: 4) {
             if !stage.savedLayouts.isEmpty {
                 StageSceneButtons(stage: stage)
-                lockButton
                 divider
             }
             chips
@@ -319,7 +315,6 @@ private struct StageControls: View {
                             .foregroundStyle(.white.opacity(0.6))
                     } else {
                         StageSceneButtons(stage: stage, wraps: true)
-                        lockButton
                     }
                     scenesMenu(title: stage.savedLayouts.isEmpty ? "New Scene" : nil)
                 }
@@ -379,22 +374,12 @@ private struct StageControls: View {
         }
     }
 
-    @ViewBuilder private var lockButton: some View {
-        if stage.currentLayout != nil {
-            let locked = stage.isLocked
-            Button { stage.setLocked(!locked) } label: {
-                HUDLabel(title: inPanel ? (locked ? "Locked" : "Lock") : nil, systemImage: locked ? "lock.fill" : "lock.open", isOn: locked)
-            }
-            .help(locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.")
-        }
-    }
-
     private var addSlotButton: some View {
         Button { store.addSlot() } label: {
             HUDLabel(title: "Slot", systemImage: "plus")
         }
         .disabled(!store.canAddSlot)
-        .help("Add a slot another phone can mirror to")
+        .hoverLabel("Add a slot another phone can mirror to")
     }
 
     private var addMenu: some View {
@@ -405,7 +390,7 @@ private struct StageControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(stage.isLocked)
-        .help(stage.isLocked ? "Unlock the scene to add to it" : "Put a Mac window, a camera or a phone on the Stage")
+        .hoverLabel(stage.isLocked ? "Press Edit to add to this scene" : "Put a Mac window, a camera or a phone on the Stage")
     }
 
     private var layoutMenu: some View {
@@ -416,7 +401,7 @@ private struct StageControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(stage.isLocked)
-        .help(stage.isLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged")
+        .hoverLabel(stage.isLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged")
     }
 
     private func scenesMenu(title: String?) -> some View {
@@ -426,29 +411,29 @@ private struct StageControls: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Scenes: setups you can switch between")
+        .hoverLabel("Scenes: setups you can switch between")
     }
 
     private var editButton: some View {
         Button { stage.toggleEditing() } label: {
             HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
         }
-        .disabled(stage.isLocked && !stage.isEditing)
-        .help(stage.isLocked ? "Unlock the scene to rearrange it" : stage.isEditing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them")
+        .hoverLabel(stage.isEditing ? (stage.currentLayout != nil ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
+              : stage.isLocked ? "Change this scene: Done keeps it as you leave it" : "Drag pictures to move them and their corners to resize them")
     }
 
     private var bezelsButton: some View {
         Button { store.setBezelsForAllSlots(!store.bezelsForAllSlots) } label: {
             HUDLabel(title: "Bezels", systemImage: "iphone", isOn: store.bezelsForAllSlots)
         }
-        .help("Phone frames around every phone")
+        .hoverLabel("Phone frames around every phone")
     }
 
     private var recordButton: some View {
         Button { recording ? store.stopAllRecordings() : store.startAllRecordings() } label: {
             HUDLabel(title: recording ? "Stop" : "Record", systemImage: recording ? "stop.fill" : "record.circle", fill: theme.red)
         }
-        .help(recording ? "Stop all recordings" : "Record every phone")
+        .hoverLabel(recording ? "Stop all recordings" : "Record every phone")
     }
 
     private var moreMenu: some View {
@@ -633,7 +618,7 @@ private struct StageChip<Label: View, Items: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(isOn ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
         .opacity(isOn ? 1 : 0.6)
         .fixedSize()
-        .help(help)
+        .hoverLabel(help)
     }
 }
 
@@ -649,7 +634,7 @@ private struct StageSourceChip: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: item.kind == .camera ? "video.fill" : "macwindow")
-                Text(item.label).lineLimit(1)
+                Text(item.chipName).lineLimit(1)
                 if hidden {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
@@ -659,9 +644,12 @@ private struct StageSourceChip: View {
         }
     }
 
+    /// The full name first, since the chip may have cut it short.
     private var helpText: String {
-        if hidden { return "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is frozen. Bring it back to move it again." }
-        return item.isHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options."
+        let status: String
+        if hidden { status = "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is stuck. Restore it to update." }
+        else { status = item.isHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options." }
+        return item.label + "\n" + status
     }
 
     /// A window macOS isn't drawing, so its picture is stuck.
@@ -678,13 +666,28 @@ struct StageItemMenuItems: View {
     var body: some View {
         switch item.kind {
         case .window:
+            if let source = stage.windowSource(for: item) {
+                StagePointerToggle(source: source)
+            }
             Button("Choose Another Window…") { stage.chooseWindow(for: item) }
+            Button("Rename…") { stage.promptRename(item) }
+                .disabled(stage.isLocked)
+            if item.name != nil {
+                Button("Use the Window's Own Name") { stage.rename(item, to: nil) }
+                    .disabled(stage.isLocked)
+            }
             Divider()
         case .camera:
             Menu("Choose Another Camera") {
                 ForEach(stage.cameraDevices, id: \.uniqueID) { device in
                     Button(device.localizedName) { stage.chooseCamera(device, for: item) }
                 }
+            }
+            Button("Rename…") { stage.promptRename(item) }
+                .disabled(stage.isLocked)
+            if item.name != nil {
+                Button("Use the Camera's Own Name") { stage.rename(item, to: nil) }
+                    .disabled(stage.isLocked)
             }
             Divider()
         case .phone:
@@ -706,6 +709,15 @@ struct StageItemMenuItems: View {
         Divider()
         Button("Remove from Stage") { stage.remove(item) }
             .disabled(locked)
+    }
+}
+
+/// A window's "Show Mouse Pointer" tick, which follows the source so the menu shows how it stands.
+private struct StagePointerToggle: View {
+    @ObservedObject var source: StageWindowSource
+
+    var body: some View {
+        Toggle("Show Mouse Pointer", isOn: $source.showsPointer)
     }
 }
 
@@ -751,21 +763,41 @@ private struct StageItemContent: View {
             if entry.hasPicture, let slot = stage.slot(for: item) {
                 StagePhone(slot: slot)
             } else {
-                StagePlaceholder(systemImage: "iphone", title: item.label, detail: "Waiting for a phone to mirror to it")
+                StagePlaceholder(systemImage: "iphone", title: item.displayName, detail: "Waiting for a phone to mirror to it")
             }
         case .window:
             if let source = stage.windowSource(for: item) {
                 StageWindowTile(source: source, stage: stage, item: item)
-            } else {
-                StagePlaceholder(systemImage: "macwindow", title: item.label, detail: "A window can't be remembered from one launch to the next, so choose it again.", buttonTitle: "Choose Window…") {
-                    stage.chooseWindow(for: item)
+            } else if let remembered = stage.remembered(for: item) {
+                if MacWindowCatalog.hasAccess {
+                    StagePlaceholder(
+                        systemImage: "macwindow",
+                        title: item.displayName,
+                        detail: "Looking for this window. When \(remembered.programName ?? remembered.program) has one like it open, it comes back here by itself.",
+                        buttonTitle: "Choose Window…",
+                        action: { stage.chooseWindow(for: item) }
+                    )
+                } else {
+                    StagePlaceholder(
+                        systemImage: "macwindow",
+                        title: item.displayName,
+                        detail: "To bring this window back after a restart, Mirror Wall needs Screen Recording access. macOS may ask again after Mirror Wall updates.",
+                        buttonTitle: "Allow Access…",
+                        action: { stage.requestWindowAccess() },
+                        secondaryTitle: "Choose Window…",
+                        secondaryAction: { stage.chooseWindow(for: item) }
+                    )
                 }
+            } else {
+                StagePlaceholder(systemImage: "macwindow", title: item.displayName, detail: "Choose the window to show here.", buttonTitle: "Choose Window…", action: {
+                    stage.chooseWindow(for: item)
+                })
             }
         case .camera:
             if let source = stage.cameraSource(for: item) {
                 StageCameraTile(source: source, turns: item.quarterTurns)
             } else {
-                StagePlaceholder(systemImage: "video", title: item.label, detail: "Starting…")
+                StagePlaceholder(systemImage: "video", title: item.displayName, detail: "Starting…")
             }
         }
     }
@@ -779,13 +811,27 @@ private struct StageWindowTile: View {
 
     var body: some View {
         if case .stopped(let reason) = source.status {
-            StagePlaceholder(systemImage: "macwindow", title: item.label, detail: reason, buttonTitle: "Choose Another Window…") {
+            StagePlaceholder(systemImage: "macwindow", title: item.displayName, detail: reason, buttonTitle: "Choose Another Window…", action: {
                 stage.chooseWindow(for: item)
-            }
+            })
         } else {
-            StageSurfaceView(relay: source.relay, turns: item.quarterTurns)
-                .background(Color.black)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            ZStack(alignment: .bottom) {
+                StageSurfaceView(relay: source.relay, turns: item.quarterTurns)
+                    .background(Color.black)
+                // macOS doesn't draw a minimized (or hidden) window, so its picture stops; this says why.
+                if source.onScreen == false {
+                    Text("Minimized or hidden. Restore it to update.")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 7)
+                        .background(Color.black.opacity(0.8), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .padding(12)
+                        .allowsHitTesting(false)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
     }
 }
@@ -803,11 +849,11 @@ private struct StageCameraTile: View {
         case .starting:
             StagePlaceholder(systemImage: "video", title: source.name, detail: "Starting the camera…")
         case .noPermission:
-            StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "Camera access is off for Mirror Wall. Turn it on in System Settings › Privacy & Security › Camera.", buttonTitle: "Open Camera Settings") {
+            StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "Camera access is off for Mirror Wall. Turn it on in System Settings › Privacy & Security › Camera.", buttonTitle: "Open Camera Settings", action: {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                     NSWorkspace.shared.open(url)
                 }
-            }
+            })
         case .notFound:
             StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "This camera isn't plugged in, or another app has it.")
         }
@@ -822,13 +868,17 @@ private struct StagePlaceholder: View {
     let detail: String
     var buttonTitle: String?
     var action: (() -> Void)?
+    var secondaryTitle: String?
+    var secondaryAction: (() -> Void)?
 
-    init(systemImage: String, title: String, detail: String, buttonTitle: String? = nil, action: (() -> Void)? = nil) {
+    init(systemImage: String, title: String, detail: String, buttonTitle: String? = nil, action: (() -> Void)? = nil, secondaryTitle: String? = nil, secondaryAction: (() -> Void)? = nil) {
         self.systemImage = systemImage
         self.title = title
         self.detail = detail
         self.buttonTitle = buttonTitle
         self.action = action
+        self.secondaryTitle = secondaryTitle
+        self.secondaryAction = secondaryAction
     }
 
     var body: some View {
@@ -844,6 +894,9 @@ private struct StagePlaceholder: View {
                 .multilineTextAlignment(.center)
             if let buttonTitle, let action {
                 Button(buttonTitle, action: action)
+            }
+            if let secondaryTitle, let secondaryAction {
+                Button(secondaryTitle, action: secondaryAction)
             }
         }
         .foregroundStyle(.white)
@@ -911,7 +964,7 @@ private struct StageEditItem: View {
                 )
             )
             .overlay(alignment: .topLeading) {
-                Text(entry.item.label)
+                Text(entry.item.chipName)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .foregroundStyle(.white)
@@ -1003,20 +1056,6 @@ private struct StageEditItem: View {
                 resizeStart = nil
                 stage.commitChange()
             }
-    }
-}
-
-/// What to do while editing, along the bottom.
-private struct StageEditHint: View {
-    var body: some View {
-        Text("Drag a picture to move it, or a corner to resize it. Right-click a picture for more.")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.white.opacity(0.85))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color.black.opacity(0.6), in: Capsule())
-            .frame(maxWidth: .infinity)
-            .allowsHitTesting(false)
     }
 }
 
@@ -1153,7 +1192,6 @@ struct StageSceneItems: View {
         if !stage.savedLayouts.isEmpty { Divider() }
         Button(stage.savedLayouts.isEmpty ? "Make a Scene of This Setup…" : "New Scene…") { stage.promptNewScene() }
         if let current = stage.currentLayout {
-            Button(current.isLocked ? "Unlock “\(current.name)”" : "Lock “\(current.name)”") { stage.setLocked(!current.isLocked) }
             Button("Rename “\(current.name)”…") { stage.promptRename() }
             Button("Move “\(current.name)” Left") { stage.moveCurrentScene(by: -1) }
                 .disabled(stage.savedLayouts.first?.id == current.id)
@@ -1200,7 +1238,7 @@ private struct StageSceneButtons: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(changed ? "Changed for now. Click to put the scene back as it was locked." : current ? (scene.isLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
+            .hoverLabel(changed ? "Changed for now. Click to put the scene back as you kept it." : current ? (scene.isLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
         }
     }
 }

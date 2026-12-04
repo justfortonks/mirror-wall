@@ -1007,6 +1007,20 @@ final class StageSceneTests: XCTestCase {
         XCTAssertEqual(grown.maxX, 1000, accuracy: 0.0001)
     }
 
+    func testALongTitleIsCutShortOnItsChipAndANameWins() {
+        // A long title is cut short on the chip; a name the person gave wins over the label.
+        var long = StageItem(kind: .window, key: "k", label: "Google Chrome – Credit Card, Mortgage, Banking, Auto | Chase Online")
+        XCTAssertEqual(long.chipName.count, StageItem.chipNameLimit)
+        XCTAssertTrue(long.chipName.hasSuffix("…"))
+        XCTAssertTrue(long.label.hasPrefix(String(long.chipName.dropLast())))
+        long.name = "  Bank  "
+        XCTAssertEqual(long.displayName, "  Bank  ".trimmingCharacters(in: .whitespaces))
+        XCTAssertEqual(long.chipName, "Bank")
+        long.name = "   "
+        XCTAssertEqual(long.displayName, long.label)
+        XCTAssertEqual(StageItem(kind: .camera, key: "c", label: "Cam").chipName, "Cam")
+    }
+
     func testTurnsSwapTheShape() {
         var item = StageItem(kind: .camera, key: "c", label: "Cam")
         XCTAssertEqual(item.turnedAspect(16.0 / 9.0), 16.0 / 9.0, accuracy: 0.0001)

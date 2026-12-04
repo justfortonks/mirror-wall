@@ -61,7 +61,6 @@ internal sealed class StageMenus
         yield return Menus.Item(Model.Scenes.Count == 0 ? "Make a Scene of This Setup…" : "New Scene…", () => Stage.PromptNewScene(owner()));
         if (Model.CurrentScene is { } current)
         {
-            yield return Menus.Item(current.IsLocked ? $"Unlock “{current.Name}”" : $"Lock “{current.Name}”", () => Model.SetLocked(!current.IsLocked));
             yield return Menus.Item($"Rename “{current.Name}”…", () => Stage.PromptRename(owner()));
             yield return Menus.Item($"Move “{current.Name}” Left", () => Model.MoveCurrentScene(-1), enabled: Model.Scenes[0].Id != current.Id);
             yield return Menus.Item($"Move “{current.Name}” Right", () => Model.MoveCurrentScene(1), enabled: Model.Scenes[^1].Id != current.Id);
@@ -134,13 +133,22 @@ internal sealed class StageMenus
         switch (item.Kind)
         {
             case StageSourceKind.Window:
+                var source = Stage.WindowSource(item);
+                yield return Menus.Item("Show Mouse Pointer", () =>
+                {
+                    if (source != null) source.ShowsPointer = !source.ShowsPointer;
+                }, isChecked: source?.ShowsPointer ?? false, enabled: source != null);
                 yield return Menus.Item("Choose Another Window…", () => Stage.ChooseWindow(item, owner()), enabled: StageWindowSource.IsSupported);
+                yield return Menus.Item("Rename…", () => Stage.PromptRenameItem(owner(), item), enabled: !Model.IsLocked);
+                if (item.Name != null) yield return Menus.Item("Use the Window's Own Name", () => Model.RenameItem(item.Id, null), enabled: !Model.IsLocked);
                 yield return new Separator();
                 break;
             case StageSourceKind.Camera:
                 var cameras = Stage.Cameras.Select(device => (object)Menus.Item(device.Name, () => Stage.ChooseCamera(device, item), isChecked: device.Id == item.Key)).ToList();
                 if (cameras.Count == 0) cameras.Add(Menus.Item("No cameras found", () => { }, enabled: false));
                 yield return Menus.Submenu("Choose Another Camera", cameras);
+                yield return Menus.Item("Rename…", () => Stage.PromptRenameItem(owner(), item), enabled: !Model.IsLocked);
+                if (item.Name != null) yield return Menus.Item("Use the Camera's Own Name", () => Model.RenameItem(item.Id, null), enabled: !Model.IsLocked);
                 yield return new Separator();
                 break;
         }

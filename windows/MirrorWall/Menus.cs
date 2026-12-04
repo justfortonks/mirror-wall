@@ -45,8 +45,8 @@ internal static class Menus
         return menu;
     }
 
-    /// <summary>Opens the screenshots, recordings or logs folder: for the wall's folder button, the wall's
-    /// and the tiles' right-click menus.</summary>
+    /// <summary>Opens the screenshots, recordings or logs folder: for the wall's Saved Files button
+    /// and right-click menu.</summary>
     public static IEnumerable<object> SavedFilesItems()
     {
         yield return Item("Open Screenshots Folder", () => Native.ShowFolder(SaveFolders.Screenshots));
@@ -102,12 +102,13 @@ internal static class Menus
             enabled: store.PopOutSize == PopOutSize.Custom, isChecked: store.PopOutSizeLocked);
     }
 
-    /// <summary>A slot's ⋯ menu (also its right-click menu), in groups: viewing, capturing, what
-    /// the picture looks like and where it goes, the slot itself. App-wide items (the recordings
-    /// and screenshots folders, Stats for Nerds) live in the File and View menus.</summary>
-    public static IEnumerable<object> SlotItems(Slot slot, SlotStore store, bool isFocused, Action toggleFocus, Window owner)
+    /// <summary>A slot's ⋯ menu (also its right-click menu), in groups: viewing, capturing, the
+    /// picture and how phones reach it, the slot itself. App-wide items (the saved files folders,
+    /// Stats for Nerds) live in the toolbar and the File and View menus. <paramref name="focus"/>
+    /// is whether the wall shows only this slot and how to switch; null in the Free slots column.</summary>
+    public static IEnumerable<object> SlotItems(Slot slot, SlotStore store, (bool IsFocused, Action Toggle)? focus, Window owner)
     {
-        yield return Item(isFocused ? "Back to All Slots" : "Show Only This Slot", toggleFocus);
+        if (focus is { } f) yield return Item(f.IsFocused ? "Back to All Slots" : "Show Only This Slot", f.Toggle);
         yield return store.IsPoppedOut(slot)
             ? Item("Close Own Window", () => store.CloseOwnWindow(slot))
             : Item("Open in Own Window", () => store.OpenOwnWindow(slot));
@@ -118,7 +119,6 @@ internal static class Menus
             // With no phone yet, recording starts when one connects.
             ? Item(slot.ShowsPicture ? "Start Recording" : "Record When a Phone Connects", slot.StartRecording)
             : Item("Stop Recording", () => slot.StopRecording());
-        foreach (var item in SavedFilesItems()) yield return item;
         yield return new Separator();
         var bezel = new List<object>
         {
@@ -135,7 +135,7 @@ internal static class Menus
             bezel.Add(Item("In the OBS Feed", () => store.SetFramesObsFeed(slot, !slot.FramesObsFeed),
                 enabled: slot.SendsToObs, isChecked: slot.FramesObsFeed));
         }
-        yield return Submenu("Phone Bezel", bezel);
+        yield return Submenu("Bezel", bezel);
         var own = slot.Config.Standby;
         yield return Submenu("Standby Picture", new object[]
         {
@@ -145,18 +145,35 @@ internal static class Menus
             // Always offered, so a slot with an image can switch to another one.
             Item("Image…", () => store.ChooseStandbyImage(slot), isChecked: own?.Kind == StandbyKind.Image),
         });
-        yield return Item("Android Address…", () => AndroidAddressDialog.Show(owner, slot));
+        yield return Submenu("Connection", new object[]
+        {
+            Item("Android Address…", () => AndroidAddressDialog.Show(owner, slot)),
+        });
         yield return new Separator();
         yield return Item("Rename…", () => RenameDialog.Show(owner, slot, store));
         yield return Submenu("Troubleshooting", new object[]
         {
             Item("Show Log", () => LogWindow.Show(owner, slot)),
+            Item("Restart Receiver", () => store.Restart(slot)),
+            new Separator(),
             Item("Open Logs Folder", ShowLogsFolder),
             Item("Collect Logs…", CollectLogs),
-            Item("Restart Receiver", () => store.Restart(slot)),
         });
         yield return new Separator();
         yield return Item("Remove Slot", () => store.Remove(slot));
+    }
+}
+
+/// <summary>The steps for connecting a phone to a slot, from "How to connect" on an empty slot.</summary>
+internal static class ConnectHelp
+{
+    public static void Show(Window? owner, string slotName)
+    {
+        string text =
+            $"iPhone: open Control Center, tap Screen Mirroring, then pick “{slotName}”.\n\n" +
+            $"Android: open Mirror Wall Cast and tap “{slotName}”, or scan the slot's QR code.";
+        if (owner != null) MessageBox.Show(owner, text, $"Connect a phone to “{slotName}”", MessageBoxButton.OK, MessageBoxImage.Information);
+        else MessageBox.Show(text, $"Connect a phone to “{slotName}”", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 }
 

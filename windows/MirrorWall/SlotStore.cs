@@ -98,6 +98,7 @@ internal sealed class SlotStore : Observable
     /// <summary>Open to the Stage at launch, with the wall tucked away. Off by default.</summary>
     public bool OpensToStage => settings.OpenToStage;
     public bool ShowsAndroidQr => settings.ShowAndroidQr;
+    public bool EmptySlotsInWall => settings.EmptySlotsInWall;
     /// <summary>Which phones the Stage shows. None at launch by default.</summary>
     public StagePhones StagePhones => settings.StagePhones;
     /// <summary>The Stage's "Live demo" caption bar. Off by default.</summary>
@@ -166,7 +167,7 @@ internal sealed class SlotStore : Observable
         }
     }
 
-    /// <summary>With Settings › Wall › Stage › Phones on the Stage set to every phone, a phone that
+    /// <summary>With Settings › Wall &amp; Stage › Stage › Phones on the Stage set to every phone, a phone that
     /// connects goes on the Stage. It can still be taken off from the Stage's control bar; that holds until the phone
     /// disconnects and connects again.</summary>
     private void PutOnStageIfNew(Slot slot)
@@ -781,6 +782,14 @@ internal sealed class SlotStore : Observable
         settings.ShowAndroidQr = on;
         settings.Save();
         Changed(nameof(ShowsAndroidQr));
+    }
+
+    public void SetEmptySlotsInWall(bool on)
+    {
+        if (on == settings.EmptySlotsInWall) return;
+        settings.EmptySlotsInWall = on;
+        settings.Save();
+        Changed(nameof(EmptySlotsInWall));
     }
 
     public void SetOpensToStage(bool on)

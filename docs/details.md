@@ -10,7 +10,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
 - **Own window (for OBS):** the arrow button in the top right corner of a tile's picture (it points back in while the window is open),
   or the ⋯ menu's **Open in Own Window**, puts that phone in a window of
   its own that shows only the picture, sized to the phone's shape. The tile keeps showing it too.
-  Their size is set in View › Pop-out Window Size (or the window's own right-click menu), so an
+  Their size is set in View › Own Window Size (or the window's own right-click menu), so an
   OBS layout never shifts: Small, Medium or Large, or Custom, where each window keeps a size of
   its own. The presets show phones at their real relative sizes: an iPhone 17 Pro Max's window is
   600, 800 or 1000 points along its longer side, and a smaller phone's is smaller in proportion to
@@ -23,10 +23,10 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   again. If two phones have the same name, the slot number is added (`MacMirror-iPhone-2`); giving
   each phone its own name in Settings › General › About avoids that. The window's buttons appear
   when the pointer is over it. Open windows stay closed when the app next starts, unless
-  Settings › Reopen slots' own windows is on; then they come back where they were. OBS captures the window even behind other windows. It can't capture a minimized
+  Settings › General › Reopen slots' own windows is on; then they come back where they were. OBS captures the window even behind other windows. It can't capture a minimized
   window, so these windows have no minimize button; leave them behind other windows instead.
 - **Send to OBS (Syphon):** a tile's ⋯ menu can also send that slot's picture straight to OBS,
-  remembered per slot. Settings › Send every slot to OBS turns it on for every slot, including
+  remembered per slot. Settings › Saving & OBS › Send every slot to OBS turns it on for every slot, including
   ones added later; a slot's menu can still turn its own off. In OBS add a **Syphon Client** source and pick `[Mirror Wall] MacMirror-<phone
   name>` (the same name as the slot's own window). It gets every frame directly at the stream's
   full size, with no window needing to be open, even with Mirror Wall minimized. While the phone
@@ -35,10 +35,11 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   Xcode's Metal Toolchain: `xcodebuild -downloadComponent MetalToolchain`); without it the menu
   item doesn't appear.
 - **Send a window to OBS (Mac):** File › Send a Window to OBS (Syphon)… (also in the menu bar
-  icon's menu and the wall's right-click menu) opens macOS's own window picker; the window you
+  icon's menu and the wall's right-click menu) opens Mirror Wall's own window list (see below), or
+  macOS's own window picker; the window you
   choose goes to OBS as a Syphon feed named `[Mirror Wall] <app> – <window title>`, the same way a
-  slot's feed does, with no phone frame. The picker is the permission, so nothing needs
-  turning on in System Settings. Windows Sent to OBS (File menu, or Settings › OBS) lists each
+  slot's feed does, with no phone frame. macOS's picker is the permission, so nothing needs
+  turning on in System Settings for it; Mirror Wall's list needs Screen Recording access (below). Windows Sent to OBS (File menu, or Settings › OBS) lists each
   feed with a preview, its status (Live and frames a second, "the window isn't changing", or no
   picture for some seconds), the window's size and whether macOS has it on screen, a Name in OBS
   field (renaming loses an OBS source set to the old name), Show mouse pointer, and Stop
@@ -48,6 +49,19 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   minimized window's feed stops getting pictures (the status and "not on screen" say so): keep
   it open, behind other windows or on another screen. What each feed's pictures did is logged
   in `~/Library/Logs/MirrorWall/window-feeds.log`.
+- **Window list and remembered Stage windows (Mac):** Add › Mac Window… on the Stage, and Send a
+  Window to OBS, open Mirror Wall's own list of open windows (`MacWindowPicker.swift`), each with a
+  picture, its app and its title, and a search box. The Stage remembers each window by its app (bundle
+  ID) and title, and looks for it again each time it opens and every couple of seconds after (and
+  again if the window is closed and reopened). The match (`WindowMatcher` in `MirrorCore`, tested) is
+  the same title, then the same title but for a count or unsaved mark, then one title inside the
+  other, then shared words; an app's only open window is taken even if its title changed, unless two
+  remembered windows want it. Listing windows, their titles and pictures needs Screen Recording access:
+  the list shows a button for it when it's missing, and macOS's own picker (button at the bottom)
+  still works without it, though a window chosen there can only be found again once access is given.
+  Releases are signed with Mirror Wall's own certificate, so macOS keeps that access across updates (a build signed ad hoc, such as `scripts/build-app.sh` without the certificate, is a new app to macOS each time and asks again). A window macOS isn't
+  drawing (minimized, hidden or on another desktop) shows "Minimized or hidden. Restore it to update."
+  on its picture and a warning on its chip. The Windows app is the same: `WindowPickerWindow.cs`.
 - **Slot names:** new slots are named "Mirror Wall 1 · MacBook Air": the Mac's name without its
   owner, shortened to 14 characters at a word, so two Macs' slots can be told apart on the phone
   while staying distinct from the Mac's own AirPlay receiver (which uses the Mac's full name).
@@ -61,7 +75,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
 - **Record button:** the circle button in a tile's footer starts and stops that slot's
   recording, the same as ⋯ › Start Recording.
 - **Screenshots:** the camera button in a tile's footer (or ⋯ › Take Screenshot, or File ›
-  Screenshot All Slots) saves the picture at the stream's full size as a PNG in
+  Screenshot All) saves the picture at the stream's full size as a PNG in
   `~/Documents/MirrorWall/Screenshots`.
 - **Settings** (the gear in the toolbar, or Mirror Wall › Settings):
   - *Who can mirror:* off by default, so any iPhone on the network can mirror. Turned on, only
@@ -72,7 +86,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
     drive, falls back to the default, and Settings says so.
   - *Alerts:* the Dock icon bounces when a mirroring phone drops, until Mirror Wall is clicked.
 - The ⋯ menu also has Restart, Show Log and Remove Slot. Each slot's log is also written to
-  `~/Library/Logs/MirrorWall/slot-N.log` (File › Show Logs in Finder, or Open Logs Folder in the
+  `~/Library/Logs/MirrorWall/slot-N.log` (File › Open Logs Folder, or Open Logs Folder in the
   wall's folder menu), with 30 days of older logs, one file per start or day, in its `History`
   folder.
 - The tile footer shows the phone's name and its state: Waiting, Connecting, Live, Screen off or
@@ -110,11 +124,11 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   (`iPhone18,5`, `iPad14,3`). A model AppleDB doesn't know yet is asked again after a day; a failed
   lookup (offline) is asked again at the next connection, and a phone without a name just shows its
   code. It's off until turned on: the first time a copy with this feature opens (a fresh install
-  or an update), a one-time question asks, with a short note on what it does, and Settings › General ›
+  or an update), a one-time question asks, with a short note on what it does, and Settings › Phones ›
   Phone names changes the answer later. The lookup gives only a name: a newer
   phone is drawn with the Dynamic Island frame and a full-size window until it's added to the
   table, which only matters for phones that look different from their predecessors.
-- **Recording:** a tile's ⋯ menu has Start Recording (File › Record All Slots, ⇧⌘R, does every
+- **Recording:** a tile's ⋯ menu has Start Recording (File › Record All, ⇧⌘R, does every
   slot). Recording starts at once with the picture on screen and writes to `~/Documents/MirrorWall/Recordings`.
   It records the pictures decoded for the tile and compresses them again with the Mac's video
   encoder (HEVC, or H.264 on a Mac that can't encode HEVC), because the phone's own video can

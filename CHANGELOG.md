@@ -5,6 +5,90 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 3, 2026: Choose windows from Mirror Wall's own list, and the Stage remembers them (Mac and Windows)
+
+- Add › Window… on the Stage, and Send a Window to OBS, now open Mirror Wall's own list of open
+  windows instead of the system picker: a card for each window with its picture, its title and its
+  app or program, a search box, and a Refresh button. (On Windows it also lists your screens.)
+- The Stage remembers each window by its app and title, and finds it again after a restart, and
+  again if you close the window and open it later. A browser window whose tab changed is still found
+  when it's that browser's only window. If a window can't be found, its place says it's looking and
+  offers Choose Window… (a window the Stage was already showing before this update has to be chosen
+  once more).
+- A minimized window's picture can't move, so it now says "Restore it to update" on the picture
+  (macOS: "Minimized or hidden. Restore it to update."), with a warning on its chip in the control
+  bar, and Windows Sent to OBS says so too.
+- On the Mac, listing windows needs Screen Recording access. The list asks for it, and macOS's own
+  window picker is still there as a button, but a window chosen in it can only be found again once
+  access is given. Allow Access also opens System Settings, since macOS asks its own question
+  only once.
+- Windows Sent to OBS still end when Mirror Wall quits.
+- The Stage has one way to arrange a scene instead of two: **Edit** and **Done**, the same on Mac and
+  Windows. Done keeps the scene as it is (it shows a small padlock on its button), and Edit lets you
+  change it again. The separate padlock button and the Lock/Unlock menu item are gone, and so is the
+  hint along the bottom while editing. On Windows the Scenes button had no picture and was
+  invisible; it now has one, as on the Mac.
+- A window or camera's chip in the control bar is cut short ("Google Chrome – Credit Card, M…") so a
+  long page title can't stretch the bar, and hovering shows the full name. **Rename…** in the chip's
+  arrow menu (or the picture's right-click menu) gives it a short name of your own, which is kept with
+  it (Use the Window's Own Name goes back). On Windows, buttons that are switched off (Add and Layout
+  while a scene is kept) are now dimmed and still explain themselves on hover, instead of looking like
+  grey boxes.
+- On the Mac the Stage's hover text (the full name on a chip, and what each button does) is now
+  Mirror Wall's own label, shown under the control a moment after the pointer rests on it, instead of
+  the system tooltip, which often didn't appear. It wraps long titles and shows all of them; on Windows
+  the tooltip wraps the same way.
+- A window's picture no longer shows the mouse pointer by default (it ended up in the picture
+  whenever it passed the window's place, even when the window was minimized or hidden): tick Show
+  Mouse Pointer in the window's menu on the Stage, or in its row under Send a Window to OBS, to
+  bring it back for that window. It resets when Mirror Wall restarts.
+- Mac releases are now signed with a certificate of Mirror Wall's own, the same for every build, so
+  macOS keeps the Screen Recording (and Camera) permission across updates instead of asking again
+  and listing an old, useless entry. It isn't Apple's certificate, so the first launch still needs
+  Open Anyway. The first update to a build signed this way asks for Screen Recording once more; if
+  Mirror Wall is listed there switched on but still asks, quit it and run
+  `tccutil reset ScreenCapture com.justfortonks.mirrorwall` in Terminal, then allow it again.
+
+## December 3, 2026: A refreshed wall: everything fits, a status strip, and a Free slots column (Mac and Windows)
+
+- The wall fits its window on the Mac too: phones are sized so every tile, footer included, is
+  in view, as on Windows. Before, a wide window made tall tiles and the wall scrolled.
+- A strip along the top counts the phones by state (live, connecting, screen off, disconnected,
+  with a problem, waiting, recording) and has Record All, Screenshot All and Open Stage, so
+  they're one click away. The toolbar buttons now say what they do: Add Slot, Saved Files,
+  Settings.
+- Slots with no phone move to a narrow Free slots column beside the wall, with their Android QR
+  code and a How to connect link, so the phones that are mirroring get the room. A slot moves
+  onto the wall as a phone connects. With no phone mirroring, every slot stays on the wall.
+  Settings › Wall & Stage › "Keep empty slots in the wall" keeps every slot in place instead.
+- The wall is always dark, like the Stage. A recording phone gets a red outline and a REC timer
+  on its picture (on the wall only; never in recordings, own windows, the Stage or OBS).
+- Status dots mean one thing each: green live, yellow connecting (pulsing) or screen off, orange
+  disconnected, red a problem (including a stuck picture), a gray ring waiting for a phone. The
+  menu bar and tray icon lists match.
+- Tile footers: bigger buttons, the live timer in steady figures, and whether the phone came over
+  Wi-Fi, Direct Connection (Mac) or Mirror Wall Cast (Android). An empty tile says "Waiting for a
+  phone" with a How to connect link instead of a paragraph. The pop-out arrow shows when the
+  mouse is over the picture.
+- The ⋯ menu is shorter: Bezel, Standby Picture and Connection (Direct Connection, Android
+  Address…) submenus; the folder items moved to the toolbar's Saved Files. Names are the same
+  everywhere: Record All, Screenshot All, Open … Folder, Own Window Size, Bezel.
+- Settings are grouped by what they do, in four tabs: General (how Mirror Wall starts and runs,
+  alerts, updates), Wall & Stage (empty slots, phones on the Stage, standby picture, bezels),
+  Phones (who can mirror, Android QR codes and pairing, Direct Connection, phone names) and
+  Saving & OBS (save folders, OBS feeds, any window). "Open to the Stage" and "Reopen slots' own
+  windows" are together under General › When Mirror Wall starts. Each section has a one-line
+  note, with the rest behind "More about this…"; the window can be resized. On Windows each
+  section is a card, as in Windows 11.
+- A Direct Connection slot shows its PIN on the wall while it waits for an iPhone, so it's in
+  front of you when the iPhone asks for it (Mac; only on the wall, never in own windows, the
+  Stage, recordings or OBS). Turning Direct Connection off in a slot's ⋯ menu › Connection
+  now takes the first time.
+- The ⋯ menus open and close right away again (Mac): the connecting dot's pulse kept the
+  window redrawing after the phone had connected.
+- The strip's counts and Screenshot All now follow each phone as it connects (Mac). Long slot
+  names in the Free slots column wrap to a second line.
+
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
 
 - The Stage on Windows now does what the Mac's does. Besides phones it can show a window and a

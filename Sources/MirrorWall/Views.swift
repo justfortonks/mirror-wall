@@ -3,52 +3,60 @@ import AVFoundation
 import MirrorCore
 import SwiftUI
 
+/// The wall: a status strip, then a tile per phone that's mirroring, sized so they all fit the
+/// window, and beside them a narrow Free slots column for slots with no phone. With no phone
+/// mirroring, or with Settings › Wall & Stage › "Keep empty slots in the wall", every slot is a tile.
 struct ContentView: View {
     @EnvironmentObject private var store: SlotStore
+    /// Redraws the wall when any slot changes, so a slot moves between the wall and the Free
+    /// slots column as its phone comes and goes.
+    @StateObject private var watch = SlotsWatch()
     @State private var focusedSlotID: Int?
+    @AppStorage(SlotStore.emptySlotsInWallKey) private var emptySlotsInWall = false
 
     var body: some View {
         Group {
             if store.uxplayURL == nil {
                 SetupView()
             } else {
-                grid
+                VStack(spacing: 0) {
+                    WallStatusStrip(store: store, watch: watch)
+                    Divider()
+                    wall
+                }
             }
         }
-        .frame(minWidth: 480, minHeight: 420)
+        .frame(minWidth: 560, minHeight: 420)
         .background(Color(nsColor: .windowBackgroundColor))
+        // The wall is a video surface, like the Stage: dark in light mode too.
+        .preferredColorScheme(.dark)
+        .onAppear { watch.attach(store) }
         .toolbar {
             ToolbarItem {
                 Button {
                     store.addSlot()
                 } label: {
                     Label("Add Slot", systemImage: "plus")
+                        .labelStyle(.titleAndIcon)
                 }
                 .disabled(!store.canAddSlot || store.uxplayURL == nil)
                 .help("Add a slot another phone can mirror to")
-            }
-            ToolbarItem {
-                Button {
-                    store.showStage()
-                } label: {
-                    Label("Stage", systemImage: "rectangle.inset.filled.on.rectangle")
-                        .labelStyle(.titleAndIcon)
-                }
-                .help("Open the Stage: every phone on it in one window, for sharing in Teams, Zoom or OBS (⌘1)")
             }
             ToolbarItem {
                 Menu {
                     SavedFilesItems(store: store)
                 } label: {
                     Label("Saved Files", systemImage: "folder")
+                        .labelStyle(.titleAndIcon)
                 }
-                .help("Open the folder screenshots or recordings are saved to")
+                .help("Open the folder screenshots, recordings or logs are saved to")
             }
             ToolbarItem {
                 SettingsLink {
                     Label("Settings", systemImage: "gearshape")
+                        .labelStyle(.titleAndIcon)
                 }
-                .help("Choose which phones can mirror, and alerts")
+                .help("Settings: who can mirror, standby pictures, the Stage, OBS and updates")
             }
         }
     }
@@ -58,48 +66,72 @@ struct ContentView: View {
         focusedSlotID.flatMap { id in store.slots.first { $0.id == id } }
     }
 
-    /// One grid for both modes: focusing filters it down to one slot, so that slot's tile stays the
-    /// same view instead of being rebuilt.
-    private var grid: some View {
+    /// Which slots are tiles and which wait in the Free slots column.
+    private var placement: (wall: [Slot], free: [Slot]) {
+        if let focused = focusedSlot { return ([focused], []) }
+        let onWall = store.slots.filter(\.hasPhone)
+        let free = store.slots.filter { !$0.hasPhone }
+        // With no phone mirroring the wall would be empty, so every slot stays a tile.
+        if emptySlotsInWall || onWall.isEmpty || free.isEmpty { return (store.slots, []) }
+        return (onWall, free)
+    }
+
+    private var wall: some View {
         GeometryReader { geometry in
-            let focused = focusedSlot
-            ScrollView {
-                LazyVGrid(
-                    columns: focused == nil
-                        ? [GridItem(.adaptive(minimum: 220), spacing: 16)]
-                        : [GridItem(.flexible())],
-                    spacing: 16
-                ) {
-                    ForEach(focused.map { [$0] } ?? store.slots) { slot in
-                        SlotTile(
-                            slot: slot,
-                            isFocused: focused != nil,
-                            maxVideoHeight: focused != nil ? max(200, geometry.size.height - 90) : nil
-                        ) {
-                            focusedSlotID = focused == nil ? slot.id : nil
+            let placed = placement
+            let onWall = placed.wall
+            let free = placed.free
+            let railWidth: CGFloat = free.isEmpty ? 0 : FreeSlotsRail.width + 16
+            let fit = WallFit.best(
+                count: onWall.count,
+                width: Double(geometry.size.width - 32 - railWidth),
+                height: Double(geometry.size.height - 32),
+                footer: Double(SlotTile.footerHeight)
+            )
+            HStack(alignment: .top, spacing: 16) {
+                ScrollView {
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 16, alignment: .top), count: fit.columns),
+                        spacing: 16
+                    ) {
+                        ForEach(onWall) { slot in
+                            SlotTile(
+                                slot: slot,
+                                isFocused: focusedSlot != nil,
+                                maxVideoHeight: CGFloat(fit.pictureHeight)
+                            ) {
+                                focusedSlotID = focusedSlot == nil ? slot.id : nil
+                            }
                         }
                     }
+                    .padding(.vertical, 16)
+                    // Fills the space, so right-clicking anywhere between or below the tiles offers
+                    // a new slot. Tiles keep their own menus.
+                    .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
+                    .contentShape(Rectangle())
+                    .contextMenu { wallMenu }
                 }
-                .padding()
-                // Fills the window, so right-clicking anywhere between or below the tiles offers a
-                // new slot. Tiles keep their own menus.
-                .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .top)
-                .contentShape(Rectangle())
-                .contextMenu {
-                    Button("Add Slot") { store.addSlot() }
-                        .disabled(!store.canAddSlot)
-                    Button("Show Stage") { store.showStage() }
-                    WindowFeedItems(feeds: .shared)
-                    Divider()
-                    SavedFilesItems(store: store)
+                if !free.isEmpty {
+                    FreeSlotsRail(store: store, slots: free)
+                        .padding(.vertical, 16)
                 }
             }
+            .padding(.horizontal, 16)
         }
+    }
+
+    @ViewBuilder private var wallMenu: some View {
+        Button("Add Slot") { store.addSlot() }
+            .disabled(!store.canAddSlot)
+        Button("Open Stage") { store.showStage() }
+        WindowFeedItems(feeds: .shared)
+        Divider()
+        SavedFilesItems(store: store)
     }
 }
 
-/// Opens the screenshots, recordings or logs folder in Finder: for the toolbar, the wall's and the
-/// tiles' right-click menus, and the menu bar icon.
+/// Opens the screenshots, recordings or logs folder in Finder: for the toolbar, the wall's
+/// right-click menu and the menu bar icon.
 struct SavedFilesItems: View {
     let store: SlotStore
 
@@ -138,39 +170,44 @@ struct SlotTile: View {
     @EnvironmentObject private var store: SlotStore
     @ObservedObject var slot: Slot
     let isFocused: Bool
-    /// In single-slot view, keeps the picture within the window.
+    /// Keeps the picture within the window: the wall sizes tiles so they all fit.
     var maxVideoHeight: CGFloat? = nil
     let toggleFocus: () -> Void
 
+    /// Room the footer takes under the picture, for sizing the wall.
+    static let footerHeight: CGFloat = 52
+
     @State private var showingLog = false
-    @AppStorage(StatsSetting.key) private var showStats = false
-    @AppStorage(SlotStore.androidQRKey) private var showsAndroidQR = true
     @State private var renaming = false
     @State private var newName = ""
+    @State private var hovering = false
+    @AppStorage(StatsSetting.key) private var showStats = false
+    @AppStorage(SlotStore.androidQRKey) private var showsAndroidQR = true
 
     var body: some View {
         VStack(spacing: 8) {
             framedPicture
                 .onTapGesture(count: 2, perform: toggleFocus)
+                .onHover { hovering = $0 }
                 .frame(maxHeight: maxVideoHeight ?? .infinity)
 
             footer
         }
         .contextMenu { menuItems }
-        .sheet(isPresented: $showingLog) { LogView(slot: slot, log: slot.log) }
-        .alert("Rename slot", isPresented: $renaming) {
-            TextField("Name", text: $newName)
-            Button("Rename") { store.rename(slot, to: newName) }
-            Button("Use the Mac's Name") { store.resetName(slot) }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("This is the name iPhones show in Screen Mirroring and Android phones in Mirror Wall Cast, up to \(SlotConfig.maxNameLength) characters. The slot restarts, so a phone mirroring to it will need to reconnect.")
-        }
+        .slotDialogs(slot: slot, showingLog: $showingLog, renaming: $renaming, newName: $newName)
+    }
+
+    private var menuItems: some View {
+        SlotMenuItems(store: store, slot: slot, focus: (isFocused: isFocused, toggle: toggleFocus), showLog: { showingLog = true }, rename: {
+            newName = slot.name
+            renaming = true
+        })
     }
 
     /// The picture and what goes over it, in a phone frame when the slot has one.
     @ViewBuilder
     private var framedPicture: some View {
+        let recording = slot.recordingSince != nil && showsPicture
         let picture = ZStack {
             if !showsPicture, case .image(let fileName) = store.standby(for: slot) {
                 // Shown as the slot's own window shows it; the footer still gives the status.
@@ -191,6 +228,10 @@ struct SlotTile: View {
             }
         }
         .overlay(alignment: .topTrailing) { popOutButton }
+        .overlay(alignment: .top) {
+            // On the wall only: recordings, the Stage, own windows and OBS never show it.
+            if recording { RecordingBadge(slot: slot).padding(8) }
+        }
         if slot.drawsBezel {
             PhoneBezel(geometry: slot.bezel(for: pictureShape), picture: pictureShape) {
                 picture.background(Color.black)
@@ -200,7 +241,10 @@ struct SlotTile: View {
                 .aspectRatio(pictureShape.width / pictureShape.height, contentMode: .fit)
                 .background(Color.black)
                 .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(.quaternary))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(recording ? AnyShapeStyle(Color.red) : AnyShapeStyle(.quaternary), lineWidth: recording ? 2 : 1)
+                )
         }
     }
 
@@ -219,8 +263,8 @@ struct SlotTile: View {
         return false
     }
 
-    /// Opens the slot's own window, or closes it if open. Sits in the picture's top right corner,
-    /// clear of Stats for Nerds in the top left.
+    /// Opens the slot's own window, or closes it if open. Shows while the mouse is over the
+    /// picture, in its top right corner, clear of Stats for Nerds in the top left.
     private var popOutButton: some View {
         let isOpen = store.poppedOutIDs.contains(slot.id)
         return Button {
@@ -235,6 +279,8 @@ struct SlotTile: View {
         }
         .buttonStyle(.plain)
         .padding(8)
+        .opacity(hovering ? 1 : 0)
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .help(isOpen ? "Close this slot's own window" : "Open this slot in its own window, for OBS")
     }
 
@@ -250,16 +296,22 @@ struct SlotTile: View {
         }
     }
 
+    @ViewBuilder
     private var placeholder: some View {
-        VStack(spacing: 10) {
-            Image(systemName: placeholderIcon)
-                .font(.system(size: 28))
-            Text(placeholderText)
-                .font(.callout)
-                .multilineTextAlignment(.center)
+        if slot.state == .waiting {
+            WaitingMessage(slot: slot)
+        } else {
+            VStack(spacing: 10) {
+                Image(systemName: placeholderIcon)
+                    .font(.system(size: 28))
+                Text(placeholderText)
+                    .font(.callout)
+                    .multilineTextAlignment(.center)
+                DirectLinkPIN(slot: slot)
+            }
+            .foregroundStyle(.white.opacity(0.75))
+            .padding()
         }
-        .foregroundStyle(.white.opacity(0.75))
-        .padding()
     }
 
     private var placeholderIcon: String {
@@ -273,21 +325,20 @@ struct SlotTile: View {
 
     private var placeholderText: String {
         switch slot.state {
-        case .waiting, .live, .paused: return "On an iPhone, open Control Center › Screen Mirroring and pick “\(slot.name)”. On an Android phone, pick it in Mirror Wall Cast."
+        case .waiting: return "Waiting for a phone"
+        case .live, .paused: return "Waiting for \(slot.phoneName ?? "the phone")'s picture…"
         case .connecting: return "Connecting to \(slot.phoneName ?? "the phone")…"
         case .disconnected:
-            return "\(slot.phoneName ?? "The phone") stopped mirroring. To reconnect, pick “\(slot.name)” in Screen Mirroring on an iPhone, or in Mirror Wall Cast on an Android phone."
+            return "\(slot.phoneName ?? "The phone") stopped mirroring. To reconnect, pick “\(slot.name)” again in Screen Mirroring or Mirror Wall Cast."
         case .stopped: return "Stopped"
         case .failed(let message): return message
         }
     }
 
     private var footer: some View {
-        VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 1) {
             HStack(spacing: 6) {
-                Circle()
-                    .fill(statusColor)
-                    .frame(width: 8, height: 8)
+                StatusDot(slot: slot)
                 Text(slot.name)
                     .font(.headline)
                     .lineLimit(1)
@@ -297,53 +348,50 @@ struct SlotTile: View {
                         .help("Sending to OBS: add a Syphon Client source and pick \"[Mirror Wall] \(feedName)\"")
                 }
                 Spacer(minLength: 4)
-                Button {
-                    if slot.recordingSince == nil { slot.startRecording() } else { slot.stopRecording() }
-                } label: {
-                    Image(systemName: slot.recordingSince == nil ? "record.circle" : "stop.circle.fill")
-                        .foregroundStyle(slot.recordingSince == nil ? Color.secondary : Color.red)
+                HStack(spacing: 2) {
+                    Button {
+                        if slot.recordingSince == nil { slot.startRecording() } else { slot.stopRecording() }
+                    } label: {
+                        Image(systemName: slot.recordingSince == nil ? "record.circle" : "stop.circle.fill")
+                            .foregroundStyle(slot.recordingSince == nil ? Color.secondary : Color.red)
+                    }
+                    .buttonStyle(TileButtonStyle(isOn: slot.recordingSince != nil))
+                    .help(slot.recordingSince == nil
+                        ? (showsPicture ? "Start recording to \(SaveFolders.recordings.lastPathComponent)" : "Record to \(SaveFolders.recordings.lastPathComponent) when a phone connects")
+                        : "Stop recording")
+                    Button {
+                        slot.takeScreenshot()
+                    } label: {
+                        Image(systemName: "camera")
+                    }
+                    .buttonStyle(TileButtonStyle())
+                    .disabled(!showsPicture)
+                    .help("Save a screenshot to \(SaveFolders.screenshots.lastPathComponent)")
+                    SlotMoreMenu { menuItems }
                 }
-                .buttonStyle(.borderless)
-                .help(slot.recordingSince == nil
-                    ? (showsPicture ? "Start recording to \(SaveFolders.recordings.lastPathComponent)" : "Record to \(SaveFolders.recordings.lastPathComponent) when a phone connects")
-                    : "Stop recording")
-                Button {
-                    slot.takeScreenshot()
-                } label: {
-                    Image(systemName: "camera")
-                }
-                .buttonStyle(.borderless)
-                .disabled(!showsPicture)
-                .help("Save a screenshot to \(SaveFolders.screenshots.lastPathComponent)")
-                Menu {
-                    menuItems
-                } label: {
-                    Image(systemName: "ellipsis.circle")
-                }
-                .menuStyle(.button)
-                .buttonStyle(.borderless)
-                .menuIndicator(.hidden)
-                .fixedSize()
             }
             HStack(spacing: 6) {
                 // The phone's name gives way when space is short; the status never does.
                 Text(slot.state == .disconnected ? "" : slot.phoneName ?? "")
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if slot.hasPhone {
+                    ConnectionBadge(slot: slot)
+                }
                 Spacer(minLength: 4)
                 TimelineView(.periodic(from: .now, by: 1)) { context in
                     HStack(spacing: 6) {
                         if let saved = slot.screenshotSavedAt, context.date.timeIntervalSince(saved) < 2 {
                             Text("Screenshot saved")
                         }
-                        if let since = slot.recordingSince {
-                            // A failed recording says so here, not only in the tooltip: it may not be
-                            // saving until the next file starts.
-                            Text("\(slot.recordingError == nil ? "●" : "⚠︎") REC \(Self.format(context.date.timeIntervalSince(since)))\(slot.recordingError == nil ? "" : " · not saving")")
+                        // The picture's REC badge shows a recording; the footer only speaks up
+                        // when there's no picture to badge, or the recording isn't saving.
+                        if let since = slot.recordingSince, !showsPicture || slot.recordingError != nil {
+                            Text("\(slot.recordingError == nil ? "●" : "⚠︎") REC \(SlotTime.format(context.date.timeIntervalSince(since)))\(slot.recordingError == nil ? "" : " · not saving")")
                                 .foregroundStyle(slot.recordingError == nil ? .red : .orange)
                                 .help(slot.recordingError ?? "Recording to \(SaveFolders.recordings.path)")
                         }
-                        Text(statusText(now: context.date))
+                        SlotStatusText(slot: slot, now: context.date)
                     }
                     .lineLimit(1)
                     .fixedSize()
@@ -353,14 +401,25 @@ struct SlotTile: View {
             .foregroundStyle(.secondary)
             .padding(.leading, 14)
         }
+        .frame(height: Self.footerHeight - 8, alignment: .top)
     }
+}
 
-    /// The slot's own menu, in groups: viewing, capturing, what the picture looks like and
-    /// where it goes, the slot itself. App-wide items (the recordings and screenshots folders,
-    /// Stats for Nerds) live in the menu bar's File and View menus.
-    @ViewBuilder
-    private var menuItems: some View {
-        Button(isFocused ? "Back to All Slots" : "Show Only This Slot", action: toggleFocus)
+/// The slot's own menu, in groups: viewing, capturing, the picture and how phones reach it,
+/// the slot itself. App-wide items (the saved files folders, Stats for Nerds) live in the
+/// toolbar and the menu bar's File and View menus.
+struct SlotMenuItems: View {
+    let store: SlotStore
+    @ObservedObject var slot: Slot
+    /// Whether the wall shows only this slot, and how to switch; nil in the Free slots column.
+    var focus: (isFocused: Bool, toggle: () -> Void)?
+    let showLog: () -> Void
+    let rename: () -> Void
+
+    var body: some View {
+        if let focus {
+            Button(focus.isFocused ? "Back to All Slots" : "Show Only This Slot", action: focus.toggle)
+        }
         if store.poppedOutIDs.contains(slot.id) {
             Button("Close Own Window") { store.closeOwnWindow(slot) }
         } else {
@@ -372,14 +431,13 @@ struct SlotTile: View {
         ))
         Divider()
         Button("Take Screenshot") { slot.takeScreenshot() }
-            .disabled(!showsPicture)
+            .disabled(!slot.showsPicture)
         if slot.recordingSince == nil {
             // With no phone yet, recording starts when one connects.
-            Button(showsPicture ? "Start Recording" : "Record When a Phone Connects") { slot.startRecording() }
+            Button(slot.showsPicture ? "Start Recording" : "Record When a Phone Connects") { slot.startRecording() }
         } else {
             Button("Stop Recording") { slot.stopRecording() }
         }
-        SavedFilesItems(store: store)
         Divider()
         if SyphonFeed.isAvailable {
             Toggle("Send to OBS (Syphon)", isOn: Binding(
@@ -387,7 +445,7 @@ struct SlotTile: View {
                 set: { store.setOBSFeed(slot, on: $0) }
             ))
         }
-        Menu("Phone Bezel") {
+        Menu("Bezel") {
             Toggle("On the Wall and Own Window", isOn: Binding(
                 get: { slot.showsBezel },
                 set: { store.setBezel(slot, on: $0) }
@@ -411,27 +469,29 @@ struct SlotTile: View {
                 DispatchQueue.main.async { store.chooseStandbyImage(for: slot) }
             }
         }
-        Toggle(slot.wantsDirectLink ? "Direct Connection (PIN \(String(format: "%04d", store.directLinkPIN)))" : "Direct Connection (No Shared Network)", isOn: Binding(
-            get: { slot.wantsDirectLink },
-            set: { on in
-                // Once the menu has closed, in case it has to explain AirPlay Receiver.
-                DispatchQueue.main.async { store.setDirectLink(slot, on: on) }
+        Menu("Connection") {
+            Toggle(slot.wantsDirectLink ? "Direct Connection (PIN \(String(format: "%04d", store.directLinkPIN)))" : "Direct Connection (No Shared Network)", isOn: Binding(
+                get: { slot.wantsDirectLink },
+                set: { _ in
+                    // Once the menu has closed, in case it has to explain AirPlay Receiver. Flips
+                    // the slot's setting as it is then, not as the menu last drew it: a menu
+                    // drawn before the setting changed would otherwise turn it on again.
+                    DispatchQueue.main.async { store.setDirectLink(slot, on: !slot.wantsDirectLink) }
+                }
+            ))
+            Button("Android Address…") {
+                // Once the menu has closed: an alert opened from inside it is unreliable.
+                DispatchQueue.main.async { store.showAndroidAddress(for: slot) }
             }
-        ))
-        Button("Android Address…") {
-            // Once the menu has closed: an alert opened from inside it is unreliable.
-            DispatchQueue.main.async { store.showAndroidAddress(for: slot) }
         }
         Divider()
-        Button("Rename…") {
-            newName = slot.name
-            renaming = true
-        }
+        Button("Rename…", action: rename)
         Menu("Troubleshooting") {
-            Button("Show Log") { showingLog = true }
+            Button("Show Log", action: showLog)
+            Button("Restart Receiver") { store.restart(slot) }
+            Divider()
             Button("Open Logs Folder") { SaveFolders.showLogsInFinder() }
             Button("Collect Logs…") { store.collectLogs() }
-            Button("Restart Receiver") { store.restart(slot) }
         }
         Divider()
         Button("Remove Slot", role: .destructive) { store.remove(slot) }
@@ -442,42 +502,33 @@ struct SlotTile: View {
     private func standbyItem(_ title: String, _ choice: StandbyChoice, current: StandbyChoice, action: @escaping () -> Void) -> some View {
         Toggle(title, isOn: Binding(get: { choice == current }, set: { _ in action() }))
     }
+}
 
-    private var statusColor: Color {
-        if slot.isPictureStuck { return .orange }
-        switch slot.state {
-        case .live: return .green
-        case .waiting, .connecting, .paused: return .yellow
-        case .disconnected: return .orange
-        case .stopped: return .gray
-        case .failed: return .red
-        }
+extension View {
+    /// The slot's log sheet and Rename alert, opened from its menu.
+    func slotDialogs(slot: Slot, showingLog: Binding<Bool>, renaming: Binding<Bool>, newName: Binding<String>) -> some View {
+        modifier(SlotDialogs(slot: slot, showingLog: showingLog, renaming: renaming, newName: newName))
     }
+}
 
-    private func statusText(now: Date) -> String {
-        if slot.isPictureStuck, let since = slot.pictureStuckSince {
-            return "Picture stuck \(Self.format(now.timeIntervalSince(since)))"
-        }
-        switch slot.state {
-        case .stopped: return "Stopped"
-        case .failed: return "Error"
-        case .waiting: return "Waiting"
-        case .connecting: return "Connecting"
-        case .disconnected: return "Disconnected"
-        case .paused: return "Screen off \(Self.format(now.timeIntervalSince(slot.stateSince)))"
-        case .live:
-            let link = slot.viaDirectLink ? " · Direct" : ""
-            guard let since = slot.connectedSince else { return "Live" + link }
-            return "Live \(Self.format(now.timeIntervalSince(since)))" + link
-        }
-    }
+private struct SlotDialogs: ViewModifier {
+    @EnvironmentObject private var store: SlotStore
+    let slot: Slot
+    @Binding var showingLog: Bool
+    @Binding var renaming: Bool
+    @Binding var newName: String
 
-    /// "0:42", "12:05" or "1:03:20".
-    private static func format(_ interval: TimeInterval) -> String {
-        let total = max(0, Int(interval))
-        let (hours, minutes, seconds) = (total / 3600, total / 60 % 60, total % 60)
-        let mmss = String(format: "%d:%02d", minutes, seconds)
-        return hours > 0 ? String(format: "%d:%02d:%02d", hours, minutes, seconds) : mmss
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $showingLog) { LogView(slot: slot, log: slot.log) }
+            .alert("Rename slot", isPresented: $renaming) {
+                TextField("Name", text: $newName)
+                Button("Rename") { store.rename(slot, to: newName) }
+                Button("Use the Mac's Name") { store.resetName(slot) }
+                Button("Cancel", role: .cancel) {}
+            } message: {
+                Text("This is the name iPhones show in Screen Mirroring and Android phones in Mirror Wall Cast, up to \(SlotConfig.maxNameLength) characters. The slot restarts, so a phone mirroring to it will need to reconnect.")
+            }
     }
 }
 
