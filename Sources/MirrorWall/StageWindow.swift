@@ -176,6 +176,7 @@ struct StageView: View {
                         .offset(y: proxy.size.height - captionHeight)
                 }
                 StageControlsHost(stage: stage, store: store, inPanel: false)
+                    .environment(\.hoverLabelsEnabled, showsControls)
                     .onHover { inside in
                         overControls = inside
                         if inside { showControls() } else { scheduleHide() }
@@ -378,7 +379,7 @@ private struct StageControls: View {
             HUDLabel(title: "Slot", systemImage: "plus")
         }
         .disabled(!store.canAddSlot)
-        .help("Add a slot another phone can mirror to")
+        .hoverLabel("Add a slot another phone can mirror to")
     }
 
     private var addMenu: some View {
@@ -389,7 +390,7 @@ private struct StageControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(stage.isLocked)
-        .help(stage.isLocked ? "Press Edit to add to this scene" : "Put a Mac window, a camera or a phone on the Stage")
+        .hoverLabel(stage.isLocked ? "Press Edit to add to this scene" : "Put a Mac window, a camera or a phone on the Stage")
     }
 
     private var layoutMenu: some View {
@@ -400,7 +401,7 @@ private struct StageControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(stage.isLocked)
-        .help(stage.isLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged")
+        .hoverLabel(stage.isLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged")
     }
 
     private func scenesMenu(title: String?) -> some View {
@@ -410,14 +411,14 @@ private struct StageControls: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Scenes: setups you can switch between")
+        .hoverLabel("Scenes: setups you can switch between")
     }
 
     private var editButton: some View {
         Button { stage.toggleEditing() } label: {
             HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
         }
-        .help(stage.isEditing ? (stage.currentLayout != nil ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
+        .hoverLabel(stage.isEditing ? (stage.currentLayout != nil ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
               : stage.isLocked ? "Change this scene: Done keeps it as you leave it" : "Drag pictures to move them and their corners to resize them")
     }
 
@@ -425,14 +426,14 @@ private struct StageControls: View {
         Button { store.setBezelsForAllSlots(!store.bezelsForAllSlots) } label: {
             HUDLabel(title: "Bezels", systemImage: "iphone", isOn: store.bezelsForAllSlots)
         }
-        .help("Phone frames around every phone")
+        .hoverLabel("Phone frames around every phone")
     }
 
     private var recordButton: some View {
         Button { recording ? store.stopAllRecordings() : store.startAllRecordings() } label: {
             HUDLabel(title: recording ? "Stop" : "Record", systemImage: recording ? "stop.fill" : "record.circle", fill: theme.red)
         }
-        .help(recording ? "Stop all recordings" : "Record every phone")
+        .hoverLabel(recording ? "Stop all recordings" : "Record every phone")
     }
 
     private var moreMenu: some View {
@@ -617,7 +618,7 @@ private struct StageChip<Label: View, Items: View>: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(.white.opacity(isOn ? 0 : 0.25), style: StrokeStyle(lineWidth: 1, dash: [3, 3])))
         .opacity(isOn ? 1 : 0.6)
         .fixedSize()
-        .help(help)
+        .hoverLabel(help)
     }
 }
 
@@ -1237,7 +1238,7 @@ private struct StageSceneButtons: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(changed ? "Changed for now. Click to put the scene back as you kept it." : current ? (scene.isLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
+            .hoverLabel(changed ? "Changed for now. Click to put the scene back as you kept it." : current ? (scene.isLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
         }
     }
 }

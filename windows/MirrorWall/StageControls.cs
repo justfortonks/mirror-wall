@@ -165,7 +165,7 @@ internal sealed class StageControls
             MinWidth = 0,
             Margin = new Thickness(2, 0, 2, 0),
             IsEnabled = enabled,
-            ToolTip = tip,
+            ToolTip = tip == null ? null : Tip(tip),
         };
         // So "Press Edit to add to this scene" shows on a button that's off.
         ToolTipService.SetShowOnDisabled(button, true);
@@ -294,9 +294,9 @@ internal sealed class StageControls
                 Height = 28,
                 MinWidth = 0,
                 Margin = new Thickness(2, 0, 2, 0),
-                ToolTip = changed ? "Changed for now. Click to put the scene back as you kept it."
+                ToolTip = Tip(changed ? "Changed for now. Click to put the scene back as you kept it."
                     : current ? (scene.IsLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.")
-                    : "Switch to this scene",
+                    : "Switch to this scene"),
             };
             button.Click += (_, _) => menus.ApplyScene(id);
             yield return button;
@@ -418,7 +418,7 @@ internal sealed class StageControls
             Padding = new Thickness(6, 0, 6, 0),
             Height = 28,
             MinWidth = 0,
-            ToolTip = "Options for this picture",
+            ToolTip = Tip("Options for this picture"),
         };
         arrow.Click += (_, _) => OpenMenu(arrow, menu());
         var row = new StackPanel { Orientation = Orientation.Horizontal };
@@ -433,7 +433,14 @@ internal sealed class StageControls
             BorderThickness = new Thickness(1),
             Opacity = isOn ? 1 : 0.6,
             Margin = new Thickness(2, 0, 2, 0),
-            ToolTip = tip,
+            ToolTip = Tip(tip),
         };
     }
+
+    /// <summary>A tooltip that wraps long text (a window's whole title, say) instead of running off the
+    /// screen, and shows all of it, like the Mac's hover label.</summary>
+    private static ToolTip Tip(string text) => new()
+    {
+        Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, MaxWidth = 320 },
+    };
 }

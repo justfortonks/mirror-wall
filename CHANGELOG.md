@@ -34,6 +34,10 @@ if it hasn't been released yet.
   it (Use the Window's Own Name goes back). On Windows, buttons that are switched off (Add and Layout
   while a scene is kept) are now dimmed and still explain themselves on hover, instead of looking like
   grey boxes.
+- On the Mac the Stage's hover text (the full name on a chip, and what each button does) is now
+  Mirror Wall's own label, shown under the control a moment after the pointer rests on it, instead of
+  the system tooltip, which often didn't appear. It wraps long titles and shows all of them; on Windows
+  the tooltip wraps the same way.
 - A window's picture no longer shows the mouse pointer by default (it ended up in the picture
   whenever it passed the window's place, even when the window was minimized or hidden): tick Show
   Mouse Pointer in the window's menu on the Stage, or in its row under Send a Window to OBS, to
