@@ -76,7 +76,7 @@ internal sealed class TrayIcon : IDisposable
         if (store.IsAnyRecording)
             menu.Items.Add("Stop All Recordings", null, (_, _) => Later(store.StopAllRecordings));
         else
-            menu.Items.Add("Record All Slots", null, (_, _) => Later(store.StartAllRecordings));
+            menu.Items.Add("Record All", null, (_, _) => Later(store.StartAllRecordings));
         menu.Items.Add("Open Screenshots Folder", null, (_, _) => Later(() => Native.ShowFolder(SaveFolders.Screenshots)));
         menu.Items.Add("Open Recordings Folder", null, (_, _) => Later(() => Native.ShowFolder(SaveFolders.Recordings)));
         menu.Items.Add("Open Logs Folder", null, (_, _) => Later(Menus.ShowLogsFolder));
@@ -96,14 +96,15 @@ internal sealed class TrayIcon : IDisposable
 
     private static string Dot(SlotState state) => state switch
     {
+        // The same colors as the wall's status dots (Themes.StatusBrush).
         SlotState.Live => "🟢",
-        SlotState.Waiting or SlotState.Connecting or SlotState.Paused => "🟡",
+        SlotState.Connecting or SlotState.Paused => "🟡",
         SlotState.Disconnected => "🟠",
-        SlotState.Stopped => "⚪",
+        SlotState.Waiting or SlotState.Stopped => "⚪",
         _ => "🔴",
     };
 
-    /// <summary>"Live, Tom's iPhone, recording", "Waiting"…</summary>
+    /// <summary>"Live, Alex's iPhone, recording", "Waiting"…</summary>
     private static string Status(Slot slot)
     {
         string phone = slot.PhoneName is string name ? $", {name}" : "";

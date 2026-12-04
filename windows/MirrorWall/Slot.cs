@@ -137,7 +137,20 @@ internal sealed class Slot : Observable
     private string? listingName;
     /// <summary>The Android phone that has the slot, if any. While one does, the slot's uxplay is
     /// stopped so iPhones don't list it.</summary>
-    private CastConnection? castPhone;
+    private CastConnection? castPhone
+    {
+        get => castPhoneField;
+        set
+        {
+            bool before = castPhoneField != null;
+            castPhoneField = value;
+            if (before != (value != null)) Changed(nameof(ViaAndroid));
+        }
+    }
+    private CastConnection? castPhoneField;
+
+    /// <summary>Whether an Android phone (Mirror Wall Cast) has the slot, rather than an iPhone.</summary>
+    public bool ViaAndroid => castPhoneField != null;
     /// <summary>An Android phone pairing, or proving it's paired, before it can have the slot.</summary>
     private CastConnection? castPhoneChecking;
     /// <summary>What the connected Android phone said about itself, for naming the log it sends.</summary>

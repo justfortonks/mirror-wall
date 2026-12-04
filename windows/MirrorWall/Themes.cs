@@ -9,14 +9,35 @@ internal static class Themes
     /// <summary>Recording dots and buttons, and trouble.</summary>
     public static Brush RedBrush() => Brushes.Red;
 
+    /// <summary>A slot's status color, as on the Mac: green live; yellow on the way (connecting)
+    /// or about to drop (screen off); orange gone; red a problem; gray idle (waiting for a phone,
+    /// or stopped). The one place these colors are set, for the wall, the Stage and the strip.</summary>
     public static Brush StatusBrush(SlotState state) => state switch
     {
         SlotState.Live => Brushes.LimeGreen,
-        SlotState.Waiting or SlotState.Connecting or SlotState.Paused => Brushes.Gold,
+        SlotState.Connecting or SlotState.Paused => Brushes.Gold,
         SlotState.Disconnected => Brushes.Orange,
-        SlotState.Stopped => Brushes.Gray,
+        SlotState.Waiting or SlotState.Stopped => Brushes.Gray,
         _ => Brushes.Red,
     };
+
+    /// <summary>Colors a status dot: filled, or a ring while the slot waits for a phone.</summary>
+    public static void PaintStatusDot(System.Windows.Shapes.Ellipse dot, SlotState state)
+    {
+        var brush = StatusBrush(state);
+        if (state == SlotState.Waiting)
+        {
+            dot.Fill = Brushes.Transparent;
+            dot.Stroke = brush;
+            dot.StrokeThickness = 1.6;
+        }
+        else
+        {
+            dot.Fill = brush;
+            dot.Stroke = null;
+            dot.StrokeThickness = 0;
+        }
+    }
 
     // MARK: Stage
 

@@ -45,6 +45,46 @@ if it hasn't been released yet.
   Mirror Wall is listed there switched on but still asks, quit it and run
   `tccutil reset ScreenCapture com.justfortonks.mirrorwall` in Terminal, then allow it again.
 
+## December 3, 2026: A refreshed wall: everything fits, a status strip, and a Free slots column (Mac and Windows)
+
+- The wall fits its window on the Mac too: phones are sized so every tile, footer included, is
+  in view, as on Windows. Before, a wide window made tall tiles and the wall scrolled.
+- A strip along the top counts the phones by state (live, connecting, screen off, disconnected,
+  with a problem, waiting, recording) and has Record All, Screenshot All and Open Stage, so
+  they're one click away. The toolbar buttons now say what they do: Add Slot, Saved Files,
+  Settings.
+- Slots with no phone move to a narrow Free slots column beside the wall, with their Android QR
+  code and a How to connect link, so the phones that are mirroring get the room. A slot moves
+  onto the wall as a phone connects. With no phone mirroring, every slot stays on the wall.
+  Settings › Wall & Stage › "Keep empty slots in the wall" keeps every slot in place instead.
+- The wall is always dark, like the Stage. A recording phone gets a red outline and a REC timer
+  on its picture (on the wall only; never in recordings, own windows, the Stage or OBS).
+- Status dots mean one thing each: green live, yellow connecting (pulsing) or screen off, orange
+  disconnected, red a problem (including a stuck picture), a gray ring waiting for a phone. The
+  menu bar and tray icon lists match.
+- Tile footers: bigger buttons, the live timer in steady figures, and whether the phone came over
+  Wi-Fi, Direct Connection (Mac) or Mirror Wall Cast (Android). An empty tile says "Waiting for a
+  phone" with a How to connect link instead of a paragraph. The pop-out arrow shows when the
+  mouse is over the picture.
+- The ⋯ menu is shorter: Bezel, Standby Picture and Connection (Direct Connection, Android
+  Address…) submenus; the folder items moved to the toolbar's Saved Files. Names are the same
+  everywhere: Record All, Screenshot All, Open … Folder, Own Window Size, Bezel.
+- Settings are grouped by what they do, in four tabs: General (how Mirror Wall starts and runs,
+  alerts, updates), Wall & Stage (empty slots, phones on the Stage, standby picture, bezels),
+  Phones (who can mirror, Android QR codes and pairing, Direct Connection, phone names) and
+  Saving & OBS (save folders, OBS feeds, any window). "Open to the Stage" and "Reopen slots' own
+  windows" are together under General › When Mirror Wall starts. Each section has a one-line
+  note, with the rest behind "More about this…"; the window can be resized. On Windows each
+  section is a card, as in Windows 11.
+- A Direct Connection slot shows its PIN on the wall while it waits for an iPhone, so it's in
+  front of you when the iPhone asks for it (Mac; only on the wall, never in own windows, the
+  Stage, recordings or OBS). Turning Direct Connection off in a slot's ⋯ menu › Connection
+  now takes the first time.
+- The ⋯ menus open and close right away again (Mac): the connecting dot's pulse kept the
+  window redrawing after the phone had connected.
+- The strip's counts and Screenshot All now follow each phone as it connects (Mac). Long slot
+  names in the Free slots column wrap to a second line.
+
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
 
 - The Stage on Windows now does what the Mac's does. Besides phones it can show a window and a

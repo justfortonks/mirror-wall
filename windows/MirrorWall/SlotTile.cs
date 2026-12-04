@@ -71,6 +71,32 @@ internal sealed class SlotTile : UserControl
     private readonly TextBlock statusText = new() { FontSize = 12, Opacity = 0.7 };
     private readonly TextBlock recordingText = new() { FontSize = 12, Foreground = Brushes.Red, Margin = new Thickness(0, 0, 6, 0) };
     private readonly TextBlock savedText = new() { FontSize = 12, Opacity = 0.7, Text = "Screenshot saved", Margin = new Thickness(0, 0, 6, 0) };
+    /// <summary>Wi-Fi or Android: how the phone reached the slot.</summary>
+    private readonly Border connectionBadge = new()
+    {
+        CornerRadius = new CornerRadius(4),
+        Padding = new Thickness(5, 0, 5, 1),
+        Margin = new Thickness(6, 0, 0, 0),
+        VerticalAlignment = VerticalAlignment.Center,
+        Background = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
+        Child = new TextBlock { FontSize = 10, Opacity = 0.8 },
+    };
+    /// <summary>Over a recording tile's picture, on the wall only: REC and how long.</summary>
+    private readonly Border recordingBadge = new()
+    {
+        VerticalAlignment = VerticalAlignment.Top,
+        HorizontalAlignment = HorizontalAlignment.Center,
+        Margin = new Thickness(8),
+        Padding = new Thickness(7, 3, 7, 3),
+        CornerRadius = new CornerRadius(6),
+        Background = new SolidColorBrush(Color.FromArgb(166, 0, 0, 0)),
+        Visibility = Visibility.Collapsed,
+    };
+    private readonly TextBlock recordingBadgeText = new() { Foreground = Brushes.White, FontSize = 11, FontWeight = FontWeights.SemiBold, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+    private readonly Ellipse recordingBadgeDot = new() { Width = 7, Height = 7, Fill = Brushes.Red, Margin = new Thickness(0, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
+    /// <summary>Under an empty slot's message: the full steps, a click away.</summary>
+    private readonly TextBlock howToConnect = new() { FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 8, 0, 0) };
+    private static readonly FontFamily TimerFont = new("Cascadia Mono, Consolas");
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
 
     private static readonly Brush Faint = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255));
@@ -87,7 +113,15 @@ internal sealed class SlotTile : UserControl
         RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.HighQuality);
         placeholder.Children.Add(placeholderIcon);
         placeholder.Children.Add(placeholderText);
+        var howToLink = new System.Windows.Documents.Hyperlink(new System.Windows.Documents.Run("How to connect")) { Foreground = new SolidColorBrush(Color.FromRgb(0x8A, 0xB4, 0xFF)) };
+        howToLink.Click += (_, _) => ConnectHelp.Show(Window.GetWindow(this), slot.Name);
+        howToConnect.Inlines.Add(howToLink);
+        placeholder.Children.Add(howToConnect);
         placeholderIcon.FontFamily = IconFont;
+        var badgeRow = new StackPanel { Orientation = Orientation.Horizontal };
+        badgeRow.Children.Add(recordingBadgeDot);
+        badgeRow.Children.Add(recordingBadgeText);
+        recordingBadge.Child = badgeRow;
 
         popOutButton.Style = (Style)Application.Current.Resources["IconButton"];
         popOutButton.Foreground = Brushes.White;
@@ -100,6 +134,8 @@ internal sealed class SlotTile : UserControl
         {
             if (store.IsPoppedOut(slot)) store.CloseOwnWindow(slot); else store.OpenOwnWindow(slot);
         };
+        // Shows while the mouse is over the picture.
+        popOutButton.Opacity = 0;
 
         var layers = new Grid();
         layers.Children.Add(standby);
@@ -113,6 +149,7 @@ internal sealed class SlotTile : UserControl
         androidQr.Child = qrPanel;
         layers.Children.Add(androidQr);
         layers.Children.Add(stats);
+        layers.Children.Add(recordingBadge);
         layers.Children.Add(popOutButton);
         frame.Child = layers;
         frame.SizeChanged += (_, _) =>
@@ -120,6 +157,8 @@ internal sealed class SlotTile : UserControl
             ClipFrame();
             UpdateAndroidQr(androidQrWanted);
         };
+        frame.MouseEnter += (_, _) => popOutButton.Opacity = 1;
+        frame.MouseLeave += (_, _) => popOutButton.Opacity = 0;
         frame.MouseLeftButtonDown += (_, e) =>
         {
             if (e.ClickCount == 2) toggleFocus(slot);
@@ -160,7 +199,10 @@ internal sealed class SlotTile : UserControl
         status.Children.Add(statusText);
         DockPanel.SetDock(status, Dock.Right);
         bottom.Children.Add(status);
+        DockPanel.SetDock(phoneText, Dock.Left);
         bottom.Children.Add(phoneText);
+        // Stays beside the phone's name, not stretched across.
+        bottom.Children.Add(new Border { HorizontalAlignment = HorizontalAlignment.Left, Child = connectionBadge });
 
         var footer = new StackPanel { Margin = new Thickness(0, 8, 0, 0) };
         footer.Children.Add(top);
@@ -208,11 +250,14 @@ internal sealed class SlotTile : UserControl
         MaxWidth = double.IsInfinity(pictureBox.MaxContentHeight) ? double.PositiveInfinity : Math.Max(160, pictureBox.MaxContentHeight * pictureBox.Ratio);
 
     private IEnumerable<object> MenuItems() =>
-        Menus.SlotItems(slot, store, IsFocusedSlot, () => toggleFocus(slot), Window.GetWindow(this));
+        Menus.SlotItems(slot, store, (IsFocusedSlot, () => toggleFocus(slot)), Window.GetWindow(this));
 
-    private void SetUpButton(Button button, Action action)
+    /// <summary>A footer button: a 28 × 26 target, with a background on hover.</summary>
+    private static void SetUpButton(Button button, Action action)
     {
         button.Style = (Style)Application.Current.Resources["IconButton"];
+        button.Width = 28;
+        button.Height = 26;
         button.Click += (_, _) => action();
     }
 
@@ -292,12 +337,18 @@ internal sealed class SlotTile : UserControl
         };
         placeholderText.Text = slot.State switch
         {
+            SlotState.Waiting => $"Waiting for a phone\nPick “{slot.Name}” in Screen Mirroring or Mirror Wall Cast",
             SlotState.Connecting => $"Connecting to {slot.PhoneName ?? "the phone"}…",
-            SlotState.Disconnected => $"{slot.PhoneName ?? "The phone"} stopped mirroring. To reconnect, pick “{slot.Name}” in Screen Mirroring on an iPhone, or in Mirror Wall Cast on an Android phone.",
+            SlotState.Disconnected => $"{slot.PhoneName ?? "The phone"} stopped mirroring. To reconnect, pick “{slot.Name}” again in Screen Mirroring or Mirror Wall Cast.",
             SlotState.Stopped => "Stopped",
             SlotState.Failed => slot.FailureMessage ?? "Error",
-            _ => $"On an iPhone, open Control Center › Screen Mirroring and pick “{slot.Name}”. On an Android phone, pick it in Mirror Wall Cast.",
+            _ => $"Waiting for {slot.PhoneName ?? "the phone"}'s picture…",
         };
+        bool waiting = slot.State == SlotState.Waiting;
+        howToConnect.Visibility = waiting || slot.State == SlotState.Disconnected ? Visibility.Visible : Visibility.Collapsed;
+        // Up top while waiting, clear of the QR code along the bottom.
+        placeholder.VerticalAlignment = waiting ? VerticalAlignment.Top : VerticalAlignment.Center;
+        placeholder.Margin = new Thickness(14, waiting ? 36 : 14, 14, 14);
         pausedBanner.Visibility = showsPicture && slot.State == SlotState.Paused ? Visibility.Visible : Visibility.Collapsed;
         UpdateAndroidQr(!showsPicture && store.ShowsAndroidQr && slot.State is SlotState.Waiting or SlotState.Disconnected);
         stats.Visibility = store.ShowStats ? Visibility.Visible : Visibility.Collapsed;
@@ -306,14 +357,14 @@ internal sealed class SlotTile : UserControl
         popOutButton.Content = poppedOut ? Glyphs.PopIn : Glyphs.PopOut;
         popOutButton.ToolTip = poppedOut ? "Close this slot's own window" : "Open this slot in its own window, for OBS";
 
-        dot.Fill = slot.State switch
-        {
-            SlotState.Live => Brushes.LimeGreen,
-            SlotState.Waiting or SlotState.Connecting or SlotState.Paused => Brushes.Gold,
-            SlotState.Disconnected => Brushes.Orange,
-            SlotState.Stopped => Brushes.Gray,
-            _ => Brushes.Red,
-        };
+        Themes.PaintStatusDot(dot, slot.State);
+        bool recording = slot.RecordingSince != null && showsPicture;
+        frame.BorderBrush = Brushes.Red;
+        frame.BorderThickness = new Thickness(recording && !slot.DrawsBezel ? 2 : 0);
+        recordingBadge.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
+        connectionBadge.Visibility = slot.CarriesPhoneFrames ? Visibility.Visible : Visibility.Collapsed;
+        ((TextBlock)connectionBadge.Child).Text = slot.ViaAndroid ? "Android" : "Wi-Fi";
+        connectionBadge.ToolTip = slot.ViaAndroid ? "An Android phone, through Mirror Wall Cast" : "An iPhone over the network";
         nameText.Text = slot.Name;
         obsIcon.Visibility = slot.ObsFeedName != null ? Visibility.Visible : Visibility.Collapsed;
         obsIcon.ToolTip = $"Sending to OBS: add a Spout2 Capture source and pick \"{slot.ObsFeedName}\"";
@@ -341,7 +392,15 @@ internal sealed class SlotTile : UserControl
     {
         var now = DateTime.Now;
         savedText.Visibility = slot.ScreenshotSavedAt is DateTime saved && (now - saved).TotalSeconds < 2 ? Visibility.Visible : Visibility.Collapsed;
-        if (slot.RecordingSince is DateTime since)
+        if (slot.RecordingSince is DateTime badgeSince)
+        {
+            recordingBadgeText.Text = $"REC {Format(now - badgeSince)}";
+            recordingBadgeDot.Fill = slot.RecordingError == null ? Brushes.Red : Brushes.Orange;
+            recordingBadge.ToolTip = slot.RecordingError ?? $"Recording to {SaveFolders.Recordings}";
+        }
+        // The picture's REC badge shows a recording; the footer only speaks up when there's no
+        // picture to badge, or the recording isn't saving.
+        if (slot.RecordingSince is DateTime since && (!slot.ShowsPicture || slot.RecordingError != null))
         {
             recordingText.Visibility = Visibility.Visible;
             // A failed recording says so here, not only in the tooltip: it may not be saving until
@@ -355,18 +414,26 @@ internal sealed class SlotTile : UserControl
         {
             recordingText.Visibility = Visibility.Collapsed;
         }
-        statusText.Text = slot.State switch
-        {
-            SlotState.Stopped => "Stopped",
-            SlotState.Failed => "Error",
-            SlotState.Waiting => "Waiting",
-            SlotState.Connecting => "Connecting",
-            SlotState.Disconnected => "Disconnected",
-            SlotState.Paused => $"Screen off {Format(now - slot.StateSince)}",
-            _ => slot.ConnectedSince is DateTime connected ? $"Live {Format(now - connected)}" : "Live",
-        };
+        statusText.Text = StatusText(slot, now);
+        // The live timer stands out, in figures that don't jiggle as they change.
+        bool timer = slot.State == SlotState.Live && slot.ConnectedSince != null;
+        statusText.FontFamily = timer ? TimerFont : SystemFonts.MessageFontFamily;
+        statusText.FontSize = timer ? 13 : 12;
+        statusText.Opacity = timer ? 1 : 0.7;
         if (store.ShowStats) stats.Refresh();
     }
+
+    /// <summary>The status beside a slot's name: the live timer, or the state and how long it's lasted.</summary>
+    public static string StatusText(Slot slot, DateTime now) => slot.State switch
+    {
+        SlotState.Stopped => "Stopped",
+        SlotState.Failed => "Error",
+        SlotState.Waiting => "Waiting",
+        SlotState.Connecting => "Connecting",
+        SlotState.Disconnected => slot.PhoneName is { } phone ? $"{phone} disconnected" : "Disconnected",
+        SlotState.Paused => $"Screen off {Format(now - slot.StateSince)}",
+        _ => slot.ConnectedSince is DateTime connected ? Format(now - connected) : "Live",
+    };
 
     /// <summary>"0:42", "12:05" or "1:03:20".</summary>
     public static string Format(TimeSpan interval)
