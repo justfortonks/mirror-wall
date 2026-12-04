@@ -1,12 +1,20 @@
 # Mirror Wall in detail
 
 The longer notes on how each Mac feature behaves, and on the Android app. The
-[README](../README.md) has the short version; [building-mac.md](building-mac.md) covers building.
+[README](../README.md) has the short version, for the Mac and Windows; [building-mac.md](building-mac.md)
+covers building, and the [Windows guide](../windows/README.md) covers what is particular to that app
+(its menus and wording match the Mac's, apart from Syphon/Spout and the Mac-only items noted below).
 
 ## Using it (Mac)
 
 - Double-click a tile (or use its ⋯ menu) to show only that phone; do it again to go back.
-- Right-click an empty part of the wall to add a slot (or use the + in the toolbar).
+- **The wall:** a strip along the top counts the phones by state (live, connecting, screen off,
+  disconnected, with a problem, waiting, recording) and has Record All, Screenshot All and Open
+  Stage. Phones that are mirroring are sized so every tile fits the window; slots with no phone wait in
+  a narrow Free slots column beside them, with their Android QR code, and move onto the wall when a phone
+  connects. Settings › Wall & Stage › Wall › Keep empty slots in the wall keeps every slot in place.
+  The wall is always dark, like the Stage.
+- Right-click an empty part of the wall to add a slot (or use Add Slot in the toolbar).
 - **Own window (for OBS):** the arrow button in the top right corner of a tile's picture (it points back in while the window is open),
   or the ⋯ menu's **Open in Own Window**, puts that phone in a window of
   its own that shows only the picture, sized to the phone's shape. The tile keeps showing it too.
@@ -21,9 +29,9 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   The window is titled `MacMirror-<phone name>` (the slot's name until a phone has connected),
   and keeps that title after the phone disconnects, so an OBS Window Capture source finds it
   again. If two phones have the same name, the slot number is added (`MacMirror-iPhone-2`); giving
-  each phone its own name in Settings › General › About avoids that. The window's buttons appear
+  each phone its own name avoids that (an iPhone's is under its Settings › General › About › Name). The window's buttons appear
   when the pointer is over it. Open windows stay closed when the app next starts, unless
-  Settings › General › Reopen slots' own windows is on; then they come back where they were. OBS captures the window even behind other windows. It can't capture a minimized
+  Settings › General › When Mirror Wall starts › Reopen slots' own windows is on; then they come back where they were. OBS captures the window even behind other windows. It can't capture a minimized
   window, so these windows have no minimize button; leave them behind other windows instead.
 - **Send to OBS (Syphon):** a tile's ⋯ menu can also send that slot's picture straight to OBS,
   remembered per slot. Settings › Saving & OBS › Send every slot to OBS turns it on for every slot, including
@@ -39,7 +47,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   macOS's own window picker; the window you
   choose goes to OBS as a Syphon feed named `[Mirror Wall] <app> – <window title>`, the same way a
   slot's feed does, with no phone frame. macOS's picker is the permission, so nothing needs
-  turning on in System Settings for it; Mirror Wall's list needs Screen Recording access (below). Windows Sent to OBS (File menu, or Settings › OBS) lists each
+  turning on in System Settings for it; Mirror Wall's list needs Screen Recording access (below). Windows Sent to OBS (File menu, or Settings › Saving & OBS › Any window) lists each
   feed with a preview, its status (Live and frames a second, "the window isn't changing", or no
   picture for some seconds), the window's size and whether macOS has it on screen, a Name in OBS
   field (renaming loses an OBS source set to the old name), Show mouse pointer, and Stop
@@ -61,7 +69,9 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   still works without it, though a window chosen there can only be found again once access is given.
   Releases are signed with Mirror Wall's own certificate, so macOS keeps that access across updates (a build signed ad hoc, such as `scripts/build-app.sh` without the certificate, is a new app to macOS each time and asks again). A window macOS isn't
   drawing (minimized, hidden or on another desktop) shows "Minimized or hidden. Restore it to update."
-  on its picture and a warning on its chip. The Windows app is the same: `WindowPickerWindow.cs`.
+  on its picture and a warning on its chip. A window's picture has no mouse pointer unless Show Mouse
+  Pointer is ticked in its menu on the Stage (it resets when Mirror Wall restarts). The Windows app is
+  the same: `WindowPickerWindow.cs`.
 - **Slot names:** new slots are named "Mirror Wall 1 · MacBook Air": the Mac's name without its
   owner, shortened to 14 characters at a word, so two Macs' slots can be told apart on the phone
   while staying distinct from the Mac's own AirPlay receiver (which uses the Mac's full name).
@@ -77,20 +87,43 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
 - **Screenshots:** the camera button in a tile's footer (or ⋯ › Take Screenshot, or File ›
   Screenshot All) saves the picture at the stream's full size as a PNG in
   `~/Documents/MirrorWall/Screenshots`.
-- **Settings** (the gear in the toolbar, or Mirror Wall › Settings):
-  - *Who can mirror:* off by default, so any iPhone on the network can mirror. Turned on, only
+- **Settings** (the Settings button in the toolbar, or Mirror Wall › Settings…), in four tabs, each
+  section with a one-line note and the rest behind "More about this…":
+  - *General:* When Mirror Wall starts (Open to the Stage instead of the wall; Reopen slots' own
+    windows), While it's running (keep the Mac and its screen awake; show Mirror Wall in the menu
+    bar), Alerts (the Dock icon bounces when a mirroring phone drops, until Mirror Wall is clicked)
+    and Updates (Stable or Beta).
+  - *Wall & Stage:* Wall (Keep empty slots in the wall), Stage (which phones the Stage shows without
+    a scene), Standby picture and Bezels.
+  - *Phones:* Who can mirror: off by default, so any phone on the network can mirror. Turned on, only
     the ticked phones can (uxplay's `-restrict` and `-allow`). Phones are listed once they've
-    mirrored to this Mac. Changing it restarts the slots.
-  - *Save to:* the folders for recordings and screenshots (Documents › MirrorWall › Recordings
-    and Screenshots by default). A chosen folder that can't be reached, such as an unplugged
-    drive, falls back to the default, and Settings says so.
-  - *Alerts:* the Dock icon bounces when a mirroring phone drops, until Mirror Wall is clicked.
-- The ⋯ menu also has Restart, Show Log and Remove Slot. Each slot's log is also written to
-  `~/Library/Logs/MirrorWall/slot-N.log` (File › Open Logs Folder, or Open Logs Folder in the
-  wall's folder menu), with 30 days of older logs, one file per start or day, in its `History`
+    mirrored to this Mac. Changing it restarts the slots. Android phones: Show a QR code on empty
+    slots, and Require pairing with the list of paired phones. Direct connection (iPhone): the PIN.
+    Phone names: the online lookup.
+  - *Saving & OBS:* Save to: the folders for recordings and screenshots (Documents › MirrorWall ›
+    Recordings and Screenshots by default; a chosen folder that can't be reached, such as an unplugged
+    drive, falls back to the default, and Settings says so), OBS feeds (Send every slot to OBS) and
+    Any window (Send a Window to OBS).
+- **Direct Connection (Mac only):** a slot's ⋯ menu › Connection › Direct Connection offers that slot
+  to iPhones over the direct iPhone-to-Mac link AirDrop uses (uxplay's `-p2p`, which it only allows
+  with `-pin`), for Wi-Fi that stops devices seeing each other (guest Wi-Fi). The phone and the Mac
+  keep their own internet connection. It needs Wi-Fi and Bluetooth on and AirPlay Receiver turned on in
+  System Settings; while that is off, Settings › Phones says so, and the slot offers the direct link
+  once it's on. Each iPhone asks once for the PIN (four digits, never 0000; Settings › Phones › Direct
+  connection), which the slot also shows on the wall while it waits for an iPhone (never in own windows,
+  the Stage, recordings or OBS). Changing the PIN restarts the slots using it, and the PIN is kept out
+  of the slot's log.
+- The ⋯ menu's Troubleshooting submenu has Show Log, Restart Receiver, Open Logs Folder and Collect
+  Logs…; Remove Slot is below it. Each slot's log is also written to
+  `~/Library/Logs/MirrorWall/slot-N.log` (File › Open Logs Folder, or Open Logs Folder under the
+  wall's Saved Files button), with 30 days of older logs, one file per start or day, in its `History`
   folder.
+- **Collect Logs…** (File menu, the menu bar icon, the Saved Files button and a slot's Troubleshooting
+  menu) zips the slots' logs, the Android phones' logs (below) and the last week of older ones into
+  one file on the Desktop (or Documents, or the logs folder, if the Desktop can't be written to) and
+  shows it in Finder, ready to attach to a message.
 - The tile footer shows the phone's name and its state: Waiting, Connecting, Live, Screen off or
-  Disconnected. "Picture stuck" (orange) means the phone is still sending video but the Mac
+  Disconnected. "Picture stuck" (red, with how long it has been stuck) means the phone is still sending video but the Mac
   can't decode it; Mirror Wall restarts its decoder, and if that doesn't help, turning Screen
   Mirroring off and on on the phone does. Next to Live is how long the phone has been connected; next to Screen off is
   how long the screen has been off.
@@ -102,7 +135,7 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   the tile says Disconnected once it has gone 10 seconds without checking in.
   After any disconnect the slot restarts its receiver (uxplay sometimes fails to restart its
   video output on its own), so the slot's name disappears from Screen Mirroring for a second or two. To keep a phone on the wall, set Auto-Lock to Never and keep it charging.
-- **Stats for Nerds** (View menu, ⌥⌘I, or a tile's ⋯ menu) puts each stream's numbers over its
+- **Stats for Nerds** (View menu, or ⌥⌘I) puts each stream's numbers over its
   tile in the main window; the slots' own windows stay clean for OBS. It shows the phone model and
   codec, picture size, frames and bitrate per second, latency, network round trip, frame jitter,
   keyframes, losses, and the phone's check-ins. **Lag vs best** compares each frame's arrival
@@ -135,7 +168,9 @@ The longer notes on how each Mac feature behaves, and on the Android app. The
   only be copied from a keyframe, and an iPhone sends one only when mirroring starts, the screen
   wakes or it rotates. The video is a square with black bars, big enough for the phone either way
   up, so rotating doesn't start a new file. Frames are timed from the stream's timestamps where
-  it has them rather than their bursty arrival. The tile shows ● REC and the time. A recording
+  it has them rather than their bursty arrival. The tile shows ● REC and the time (on the wall only,
+  never in recordings, own windows, the Stage or OBS), and "⚠ REC … · not saving" in orange while a
+  problem keeps the file from being written. A recording
   carries on across disconnects and reconnects, starting a new file ("… part 2") each time. Two
   phones with the same name recorded at once get separate files ("… 2"). Video only: the
   receivers run without audio. Quitting the app finishes any recording properly.
@@ -168,12 +203,24 @@ rather than AirPlay. Open the app, tap a slot, and allow Android's "Start record
 prompt (Android asks every time). The phone gets a tile like an iPhone; iPhones and Android
 phones can share at once in different slots. A slot busy with one phone turns the other away.
 
-- Builds come from Actions › Android as `MirrorWallCast`: an APK signed with the repository's test
-  key (`android/test-signing.keystore`), so each build installs over the last. Once the
-  `ANDROID_KEYSTORE_*` secrets hold your own key, builds are signed with it instead and an AAB
-  comes too, for Intune (managed Google Play private app). Switching keys means uninstalling once.
+- Builds come from Actions › Android as `MirrorWallCast`. With the `ANDROID_KEYSTORE_*` secrets set,
+  as they are for releases (since 0.201), the APK is signed with Mirror Wall's own key, so each build
+  installs over the last, and an AAB comes too, for managed Google Play (a private app: update it by
+  uploading the new AAB to the same app). A build made without the secrets, a fork's for example, is
+  signed with the repository's public test key (`android/test-signing.keystore`) and has no AAB. Builds
+  before 0.201 used the test key, and Android won't update across keys, so a phone that has one
+  uninstalls it once.
 - The phone and the Mac must be on the same network with multicast allowed for the slot list;
-  otherwise type the Mac's address in the app (port 7350 for slot 1, 7450 for slot 2, ...).
+  otherwise scan the slot's QR code in the app (⋯ menu › Connection › Android Address…, or the code
+  on an empty slot on the wall) or type the Mac's address (port 7350 for slot 1, 7450 for slot 2, ...).
+  The app remembers the last address typed, and can reach a computer over a Wi-Fi network
+  with no internet (a computer's hotspot, say) while mobile data carries everything else.
+- Pairing is optional and set on the computer (Settings › Phones › Android phones › Require pairing).
+  With it on, a phone pairs once, by scanning the QR code Mirror Wall shows or typing its six-digit
+  code, and from then on connects on its own; each side checks the other every time and the picture is
+  encrypted. A phone that has paired is encrypted whether or not pairing is required. The allow-list
+  doesn't apply to Android phones while pairing is required: being paired is what lets them in. The
+  protocol is in [docs/mirror-wall-cast.md](mirror-wall-cast.md#pairing-and-encryption).
 - Apps that protect their screens (banking, DRM video) show black, and Android 15 hides
   notification contents while sharing. That's Android, by design.
 - Staying alive: sharing runs in a foreground service that keeps the processor and Wi-Fi awake
@@ -181,14 +228,24 @@ phones can share at once in different slots. A slot busy with one phone turns th
   battery limits (Android's "Let app always run in background?"); Intune can allow that for every
   phone instead (on Zebra phones, through Zebra's OEMConfig app). If Android ends the app anyway,
   sharing has to be started again, as Android only allows screen capture after the prompt.
+- Screen off: from Android 15 QPR1 on, Android ends screen sharing when the phone locks, and an app
+  can't prevent it. A phone that locks the moment its screen turns off (the side button on many
+  Samsung phones) stops sharing then; one that doesn't lock keeps sharing. The app's Keep the screen on
+  while sharing switch (on by default) avoids the screen turning off by itself, and a later auto-lock
+  delay on the phone helps. After a stop, sharing has to be started again on the phone, because
+  Android asks for consent every time.
 - Log: Troubleshooting › Show Log / Share Log in the app. It records connections, what the slot
   asked for, encoder changes, the screen turning off and on, and why sharing stopped (up to
-  about 1 MB, kept on the phone).
+  about 1 MB, kept on the phone). Send Log to Computer (also under Troubleshooting, while sharing)
+  and the app itself, each time it connects and just before sharing ends, put the end of that log in
+  Mirror Wall's logs folder as `phone-<name>-<id>.log` (Mac `~/Library/Logs/MirrorWall`, Windows
+  `%LOCALAPPDATA%\Mirror Wall\Logs`), where Collect Logs… picks it up with the slots' logs. Each phone
+  keeps one file, replaced by its next log; up to 50 are kept. That needs this version on both sides.
 - Any version of the app works with any Mirror Wall that has Android support, older or newer;
   the rules that keep it that way are in [docs/mirror-wall-cast.md](mirror-wall-cast.md#compatibility).
 - Mirror Wall for Windows takes Android phones too, the same way (see [windows/README.md](../windows/README.md)).
 
 ## Not done yet
 
-- USB-connected iPhones (planned next, via CoreMediaIO, the way QuickTime does it).
+- USB-connected iPhones (not started; it would use CoreMediaIO, the way QuickTime does it).
 - Audio (deliberately off: `-as 0`).

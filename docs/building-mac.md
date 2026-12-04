@@ -18,9 +18,13 @@ showed the picture freezes for good after a phone sleeps and wakes; without it, 
 
 | Slot | Name shown on the iPhone | AirPlay ports | Video RTP port (localhost) |
 |------|--------------------------|---------------|----------------------------|
-| 1    | Mirror Wall 1            | 7300–7302     | 5600                       |
-| 2    | Mirror Wall 2            | 7400–7402     | 5602                       |
-| n    | Mirror Wall n            | 7200+100n …   | 5598+2n                    |
+| 1    | Mirror Wall 1 · <Mac>    | 7300–7302     | 5600                       |
+| 2    | Mirror Wall 2 · <Mac>    | 7400–7402     | 5602                       |
+| n    | Mirror Wall n · <Mac>    | 7200+100n …   | 5598+2n                    |
+
+`<Mac>` is the Mac's name without its owner, shortened to 14 characters (see Slot names in
+[details.md](details.md)), so two Macs' slots can be told apart; a slot can be renamed. Android phones
+reach a slot on its AirPlay base port + 50 (7350 for slot 1), see [mirror-wall-cast.md](mirror-wall-cast.md).
 
 The Mac's own AirPlay Receiver (port 7000) can stay on; it doesn't conflict.
 

@@ -4,7 +4,9 @@ The Windows version of Mirror Wall: the same tile wall of mirrored iPhones and A
 each slot's own window for OBS, an OBS feed per slot (Spout instead of the Mac's Syphon), and a
 Stage that arranges phones, windows and cameras into scenes.
 It's a separate app from the Mac one, written in C# with WPF, and it uses the same receiver
-(UxPlay with Mirror Wall's patches) built for Windows.
+(UxPlay with Mirror Wall's patches) built for Windows. Its menus, buttons and wording match the
+Mac's (see the [README](../README.md) for using it); what differs is listed under
+[Not on Windows](#not-on-windows).
 
 ## Install
 
@@ -26,6 +28,10 @@ and download **MirrorWall-Setup** from the bottom of the page.
 
 Then on the iPhone: Control Center › Screen Mirroring › **Mirror Wall 1 · &lt;PC name&gt;**.
 
+To update, choose Help › **Check for Update…** (it's also in the notification area icon's menu): it
+downloads the newest release, checks it, runs the installer and reopens Mirror Wall. File › Settings ›
+General › Updates can switch it to Beta, which lists every test build on offer as well.
+
 ## Android phones
 
 Android phones (Android 10 or newer) share their screens with the **Mirror Wall Cast** app (see
@@ -41,7 +47,13 @@ app's list until it's free.
   allowed for the list; otherwise type the PC's address in the app.
 - While an Android phone has a slot, the slot's uxplay is stopped, so iPhones don't list it. When
   the phone leaves, the slot shows Disconnected and starts a fresh uxplay, as after an iPhone.
-- The allow-list in Settings covers Android phones too: one turned away shows up there to tick.
+- The allow-list in Settings › Phones covers Android phones too: one turned away shows up there to
+  tick. With Settings › Phones › Android phones › **Require pairing** on, each Android phone pairs once
+  (a QR code and a six-digit code, shown in a window) and being paired is what lets it in instead.
+- A slot's ⋯ menu › Connection › **Android Address…** shows a QR code and the address to type for
+  phones that can't find the slot (guest Wi-Fi, say); empty slots on the wall show the code too
+  (Settings › Phones › Android phones › Show a QR code on empty slots turns that off).
+- Each phone's own log is saved next to the slots' logs (the last paragraph of this guide).
 - The protocol is in [docs/mirror-wall-cast.md](../docs/mirror-wall-cast.md); the Windows tests
   (`CastProtocolTests`) hold its messages exactly as the first version sent them.
 
@@ -58,30 +70,34 @@ Each slot can feed OBS two ways:
   `MacMirror-<phone>`. While no phone is mirroring, the feed shows the slot's standby picture.
   Mirror Wall looks for the plugin the first time it opens, and again when a feed is turned on,
   and offers its download page if it's missing. To send every slot, including ones added later,
-  tick **Send every slot to OBS (Spout)** in File › Settings; a slot's ⋯ menu can still turn its
-  own feed off or on.
+  tick **Send every slot to OBS (Spout)** in File › Settings › Saving & OBS › OBS feeds; a slot's ⋯
+  menu can still turn its own feed off or on.
 
 - **Any window.** File › Send a Window to OBS (Spout)… sends any window, such as Remote Desktop or a
   browser, to OBS as a Spout feed named `[Mirror Wall] <window name>`. Pick it in Mirror Wall's own
   window list (a picture of each open window) and add a **Spout2 Capture** source in OBS. Windows
-  Sent to OBS lists each feed with its status; what happened is in `window-feeds.log`. Keep the
-  window open, not minimized: Windows sends no pictures for a minimized one.
+  Sent to OBS (File menu, or File › Settings › Saving & OBS › Any window) lists each feed with its
+  status; what happened is in `window-feeds.log`. Keep the window open, not minimized: Windows sends
+  no pictures for a minimized one. These feeds end when Mirror Wall quits.
 
 Slots' own windows that were open when Mirror Wall quit stay closed next time, unless **Reopen
-slots' own windows when Mirror Wall starts** is ticked in File › Settings.
+slots' own windows** is ticked in File › Settings › General › When Mirror Wall starts.
 
 Right-click an empty part of the wall to add a slot.
 
 ## The Stage
 
-**Show Stage** (View menu, the Stage button, or the notification area icon) opens one window,
+**Show Stage** (View menu, the wall's **Open Stage** button, or the notification area icon) opens one window,
 titled `MacMirror-Stage`, with every phone that's on it, and any windows and cameras added with
 **Add**, arranged by one of the layouts or freely. Move the mouse over it for the control bar:
-scenes (setups to switch between; Done keeps one as it is, Edit changes it), a chip per picture, Add, Layout, Edit, bezels, record
-and more. Windows are chosen from Mirror Wall's own window list (`WindowPickerWindow`, `WindowCatalog`) and
+scenes (setups to switch between; Done keeps one as it is, Edit changes it), a chip per picture
+(long titles are cut short, with the full name on hover), Add, Layout, Edit, bezels, record and more.
+Windows are chosen from Mirror Wall's own window list (`WindowPickerWindow`, `WindowCatalog`) and
 cameras from Windows' camera list; both only run while the Stage is open. A window is remembered by
 its program and title (`WindowMatcher` in `MirrorCore`, tested) and found again at the next launch,
-and again if it's closed and reopened; a minimized window says so on its picture. The Stage's rules (layouts, scenes, free placement) are in
+and again if it's closed and reopened; a minimized window says so on its picture. A window's picture
+shows no mouse pointer unless **Show Mouse Pointer** is ticked in its menu (it resets when Mirror Wall
+restarts). The Stage's rules (layouts, scenes, free placement) are in
 `MirrorCore` (`StageModel`), so they're tested without a screen; `StageController`,
 `StageSources`, `StageWindow` and `StageControls` are the Windows parts, and `WindowFeeds` is
 Send a Window to OBS.
@@ -89,8 +105,10 @@ Send a Window to OBS.
 ## How it's built
 
 Releases come from `.github/workflows/release.yml` (Actions › **Release** › Run workflow, with
-Publish ticked), which builds the Mac DMG and, through this workflow, the installer, and attaches
-both to one release.
+Publish ticked), which builds the Mac DMG, the Android APK and, through this workflow, the installer,
+and attaches them to one release. With **Beta** ticked too, it publishes only the Mac and Windows
+builds, as a test build for the Beta update channel. The installer is unsigned (unlike the Mac
+app, nothing here depends on a signature), so SmartScreen may warn on a first download.
 
 `.github/workflows/windows.yml` runs on every change under `windows/` or `patches/`:
 
@@ -114,6 +132,14 @@ numbered 0.&lt;commit count&gt;, like the Mac's; Help › About shows the commit
 | `receiver` | uxplay's Windows build and its Windows patch |
 | `installer` | The Inno Setup script |
 
-Settings are in `%APPDATA%\Mirror Wall\settings.json`. Logs (`slot-N.log`, and `crash.log` if
-something went wrong) are in `%LOCALAPPDATA%\Mirror Wall\Logs` (Help › Open Logs Folder), with a
-month of older slot logs in its `History` folder.
+Settings are in `%APPDATA%\Mirror Wall\settings.json`. Logs (`slot-N.log`, `phone-<name>-<id>.log`
+for Android phones' own logs, `window-feeds.log`, and `crash.log` if something went wrong) are in
+`%LOCALAPPDATA%\Mirror Wall\Logs` (Help › Open Logs Folder), with a month of older slot logs in its
+`History` folder. Help › **Collect Logs…** zips them all, and the last week of older ones, into one
+file on the Desktop, ready to attach to a message.
+
+## Not on Windows
+
+These are about the Mac's own parts, so they have no Windows version: Direct Connection (for guest
+Wi-Fi), "Picture stuck" detection, and HEVC recordings (Windows recordings are H.264, in 2-second
+pieces). The OBS feed is Spout, not Syphon.
