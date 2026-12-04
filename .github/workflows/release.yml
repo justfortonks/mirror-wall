@@ -56,6 +56,15 @@ jobs:
       - name: Install build tools
         run: brew install cmake pkgconf libplist openssl@3 gstreamer
 
+      # With the MAC_SIGNING_P12_BASE64 and MAC_SIGNING_P12_PASSWORD secrets (scripts/make-mac-signing-cert.sh)
+      # the app is signed with Mirror Wall's own certificate, so macOS keeps its permissions across
+      # updates. Without them it's signed ad hoc, as before.
+      - name: Set up Mac code signing
+        env:
+          MAC_SIGNING_P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
+          MAC_SIGNING_P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: scripts/setup-signing-keychain.sh "$RUNNER_TEMP/signing"
+
       - name: Build UxPlay with Mirror Wall's patches
         run: |
           scripts/build-uxplay.sh
