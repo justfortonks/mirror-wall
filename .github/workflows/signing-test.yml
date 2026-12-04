@@ -1,0 +1,101 @@
+# Tries Mirror Wall's Mac signing certificate on a tiny test app, a few ways, and shows which work on a
+# GitHub Mac (a quick stand-in for a whole Release run). Runs when this file or the signing script changes.
+name: Signing test
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/signing-test.yml
+      - scripts/setup-signing-keychain.sh
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sign:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up the keychain
+        env:
+          MAC_SIGNING_P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
+          MAC_SIGNING_P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+        run: scripts/setup-signing-keychain.sh "$RUNNER_TEMP/signing"
+
+      - name: Make a test app
+        run: |
+          mkdir -p Test.app/Contents/MacOS
+          printf '#!/bin/sh\necho hi\n' > Test.app/Contents/MacOS/Test
+          chmod +x Test.app/Contents/MacOS/Test
+          cat > Test.app/Contents/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleIdentifier</key><string>com.justfortonks.signingtest</string>
+            <key>CFBundleExecutable</key><string>Test</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+          </dict></plist>
+          PLIST
+
+      - name: What the Mac says about the identity
+        continue-on-error: true
+        run: |
+          echo "identity: $MIRRORWALL_SIGN_IDENTITY"
+          echo "--- find-identity (all)"; security find-identity -p codesigning "$MIRRORWALL_SIGN_KEYCHAIN" || true
+          echo "--- find-identity -v (valid only)"; security find-identity -v -p codesigning "$MIRRORWALL_SIGN_KEYCHAIN" || true
+          echo "--- search list"; security list-keychains -d user || true
+          echo "--- keychain info"; security show-keychain-info "$MIRRORWALL_SIGN_KEYCHAIN" || true
+          sw_vers
+
+      - name: A, look only in this keychain
+        id: a
+        continue-on-error: true
+        run: |
+          codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
+          codesign -dr - Test.app
+
+      - name: B, put the keychain in the search list
+        id: b
+        continue-on-error: true
+        run: |
+          security list-keychains -d user -s "$MIRRORWALL_SIGN_KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" Test.app
+          codesign -dr - Test.app
+
+      - name: C, unlock again, then look only in this keychain
+        id: c
+        continue-on-error: true
+        run: |
+          echo "(the keychain password isn't kept, so this unlocks nothing new; it shows whether it is still unlocked)"
+          security show-keychain-info "$MIRRORWALL_SIGN_KEYCHAIN" || true
+          codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
+          codesign -dr - Test.app
+
+      - name: D, trust the certificate for code signing (this user), then A again
+        id: d
+        continue-on-error: true
+        run: |
+          security find-certificate -c "Mirror Wall Signing" -p "$MIRRORWALL_SIGN_KEYCHAIN" > "$RUNNER_TEMP/cert.pem"
+          security add-trusted-cert -r trustRoot -p codeSign -k "$MIRRORWALL_SIGN_KEYCHAIN" "$RUNNER_TEMP/cert.pem"
+          security find-identity -v -p codesigning "$MIRRORWALL_SIGN_KEYCHAIN" || true
+          codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
+          codesign -dr - Test.app
+
+      - name: E, trust it for the whole Mac, then A again
+        id: e
+        continue-on-error: true
+        run: |
+          sudo security add-trusted-cert -d -r trustRoot -p codeSign -k /Library/Keychains/System.keychain "$RUNNER_TEMP/cert.pem"
+          security find-identity -v -p codesigning "$MIRRORWALL_SIGN_KEYCHAIN" || true
+          codesign --force --sign "$MIRRORWALL_SIGN_IDENTITY" --keychain "$MIRRORWALL_SIGN_KEYCHAIN" Test.app
+          codesign -dr - Test.app
+
+      - name: Which ways worked
+        run: |
+          echo "A look only in this keychain:   ${{ steps.a.outcome }}"
+          echo "B keychain in the search list:  ${{ steps.b.outcome }}"
+          echo "C as A, after the listings:     ${{ steps.c.outcome }}"
+          echo "D trusted for this user:        ${{ steps.d.outcome }}"
+          echo "E trusted for the whole Mac:    ${{ steps.e.outcome }}"
