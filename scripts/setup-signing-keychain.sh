@@ -6,7 +6,8 @@
 # says so and does nothing, and the app is signed ad hoc as before. With them it sets
 # MIRRORWALL_SIGN_IDENTITY (the certificate's SHA-1) and MIRRORWALL_SIGN_KEYCHAIN, in $GITHUB_ENV
 # when that exists (the Release workflow), otherwise as `export` lines on standard output.
-# Pass the folder to keep the keychain in as $1 (default: a new temporary folder).
+# Pass the folder to keep the keychain in as $1 (default: a new temporary folder). Under GitHub Actions the
+# keychain is also put on the search list, which codesign needs to find the certificate.
 set -euo pipefail
 
 if [ -z "${MAC_SIGNING_P12_BASE64:-}" ]; then
@@ -29,6 +30,14 @@ security import "$DIR/signing.p12" -k "$KEYCHAIN" -P "$MAC_SIGNING_P12_PASSWORD"
 # Lets codesign use the key without a dialog no one is there to click.
 security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
 rm -f "$DIR/signing.p12"
+
+# codesign only finds a self-made certificate in a keychain that's on the search list (tried on a GitHub
+# Mac: looking only in this keychain said "no identity found"). On a build machine that's fine to do;
+# on someone's own Mac it would change their keychain list, so it's left alone there.
+if [ -n "${GITHUB_ENV:-}" ]; then
+    # shellcheck disable=SC2046
+    security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+fi
 
 # Not "find-identity -v": that lists only certificates macOS trusts, and this one is self-made.
 IDENTITY="$(security find-identity -p codesigning "$KEYCHAIN" | awk '/^ *1\)/ {print $2; exit}')"
