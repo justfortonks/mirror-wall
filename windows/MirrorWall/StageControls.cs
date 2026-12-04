@@ -169,6 +169,7 @@ internal sealed class StageControls
         };
         // So "Press Edit to add to this scene" shows on a button that's off.
         ToolTipService.SetShowOnDisabled(button, true);
+        TipTiming(button);
         button.Click += (_, _) => action();
         return button;
     }
@@ -298,6 +299,7 @@ internal sealed class StageControls
                     : current ? (scene.IsLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.")
                     : "Switch to this scene"),
             };
+            TipTiming(button);
             button.Click += (_, _) => menus.ApplyScene(id);
             yield return button;
         }
@@ -420,11 +422,12 @@ internal sealed class StageControls
             MinWidth = 0,
             ToolTip = Tip("Options for this picture"),
         };
+        TipTiming(arrow);
         arrow.Click += (_, _) => OpenMenu(arrow, menu());
         var row = new StackPanel { Orientation = Orientation.Horizontal };
         row.Children.Add(main);
         row.Children.Add(arrow);
-        return new Border
+        var chip = new Border
         {
             Child = row,
             CornerRadius = new CornerRadius(8),
@@ -435,6 +438,16 @@ internal sealed class StageControls
             Margin = new Thickness(2, 0, 2, 0),
             ToolTip = Tip(tip),
         };
+        TipTiming(chip);
+        return chip;
+    }
+
+    /// <summary>When the bar's tooltips appear and for how long: the same 0.4 seconds as the Mac's hover label, and
+    /// until the pointer leaves it (Windows' default is half a second, then gone after five).</summary>
+    private static void TipTiming(FrameworkElement element)
+    {
+        ToolTipService.SetInitialShowDelay(element, 400);
+        ToolTipService.SetShowDuration(element, int.MaxValue);
     }
 
     /// <summary>A tooltip that wraps long text (a window's whole title, say) instead of running off the
