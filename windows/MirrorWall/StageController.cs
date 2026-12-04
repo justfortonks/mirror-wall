@@ -449,9 +449,19 @@ internal sealed class StageController : IStageHost
     {
         string suggestion = Model.UniqueSceneName($"Scene {Model.Scenes.Count + 1}");
         string message = Model.Scenes.Count == 0
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
-            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way.";
+            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
+            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way.";
         if (StageDialogs.Ask(owner, "New scene", message, suggestion, "Create") is { } name) Model.CreateScene(name);
+    }
+
+    /// <summary>Asks for a name for a window or camera on the Stage, to show on its chip and its place.</summary>
+    public void PromptRenameItem(Window owner, StageItem item)
+    {
+        string what = item.Kind == StageSourceKind.Camera ? "camera" : "window";
+        if (StageDialogs.Ask(owner, $"Rename this {what}", "A short name for its chip and its place on the Stage.", item.DisplayName, "Rename") is { } name)
+        {
+            Model.RenameItem(item.Id, name);
+        }
     }
 
     public void PromptRename(Window owner)

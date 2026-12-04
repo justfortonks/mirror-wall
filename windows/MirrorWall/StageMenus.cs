@@ -139,12 +139,16 @@ internal sealed class StageMenus
                     if (source != null) source.ShowsPointer = !source.ShowsPointer;
                 }, isChecked: source?.ShowsPointer ?? false, enabled: source != null);
                 yield return Menus.Item("Choose Another Window…", () => Stage.ChooseWindow(item, owner()), enabled: StageWindowSource.IsSupported);
+                yield return Menus.Item("Rename…", () => Stage.PromptRenameItem(owner(), item), enabled: !Model.IsLocked);
+                if (item.Name != null) yield return Menus.Item("Use the Window's Own Name", () => Model.RenameItem(item.Id, null), enabled: !Model.IsLocked);
                 yield return new Separator();
                 break;
             case StageSourceKind.Camera:
                 var cameras = Stage.Cameras.Select(device => (object)Menus.Item(device.Name, () => Stage.ChooseCamera(device, item), isChecked: device.Id == item.Key)).ToList();
                 if (cameras.Count == 0) cameras.Add(Menus.Item("No cameras found", () => { }, enabled: false));
                 yield return Menus.Submenu("Choose Another Camera", cameras);
+                yield return Menus.Item("Rename…", () => Stage.PromptRenameItem(owner(), item), enabled: !Model.IsLocked);
+                if (item.Name != null) yield return Menus.Item("Use the Camera's Own Name", () => Model.RenameItem(item.Id, null), enabled: !Model.IsLocked);
                 yield return new Separator();
                 break;
         }

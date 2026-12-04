@@ -547,6 +547,20 @@ final class StageController: ObservableObject {
         persist()
     }
 
+    /// Gives a window or camera on the Stage a name of its own, or (nil) takes it back to its own.
+    func rename(_ item: StageItem, to name: String?) {
+        guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
+        let given = name?.trimmingCharacters(in: .whitespacesAndNewlines)
+        arrangement.items[index].name = (given?.isEmpty ?? true) ? nil : given
+        persist()
+    }
+
+    func promptRename(_ item: StageItem) {
+        let what = item.kind == .camera ? "camera" : "window"
+        guard let name = StagePrompt.ask(title: "Rename this \(what)", message: "A short name for its chip and its place on the Stage.", initial: item.displayName, button: "Rename") else { return }
+        rename(item, to: name)
+    }
+
     /// Takes an item off the Stage. A phone's slot stays; it's just off the Stage.
     func remove(_ item: StageItem) {
         if item.kind == .phone, let phone = slot(for: item) {
@@ -759,8 +773,8 @@ final class StageController: ObservableObject {
     func promptNewScene() {
         let suggestion = uniqueName("Scene \(savedLayouts.count + 1)")
         let message = savedLayouts.isEmpty
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
-            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, lock it with the lock button to keep it that way."
+            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
+            : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
         guard let name = StagePrompt.ask(title: "New scene", message: message, initial: suggestion, button: "Create") else { return }
         var copy = arrangement
         // A background the scene showing has for itself stays with that scene.

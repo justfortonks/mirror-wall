@@ -451,6 +451,17 @@ public sealed class StageModel
         Persist();
     }
 
+    /// <summary>Gives a window or camera on the Stage a name of its own, or (null) takes it back to its own.</summary>
+    public void RenameItem(Guid id, string? name)
+    {
+        int index = IndexOf(id);
+        if (index < 0) return;
+        var items = arrangement.Items.ToList();
+        items[index] = items[index] with { Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
+        arrangement = arrangement with { Items = items };
+        Persist();
+    }
+
     /// <summary>Takes an item off the Stage. A phone's slot stays; it's just off the Stage.</summary>
     public void Remove(Guid id)
     {

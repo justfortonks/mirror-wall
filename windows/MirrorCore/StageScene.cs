@@ -27,8 +27,29 @@ public enum StageSourceKind
 /// camera mounted on its side. Null for none.</param>
 /// <param name="Hidden">Kept in the scene but not shown for now (its chip in the control bar is off).
 /// Null for shown.</param>
-public sealed record StageItem(Guid Id, StageSourceKind Kind, string Key, string Label, StageRect? Frame = null, int? Turns = null, bool? Hidden = null)
+/// <param name="Name">A name the person gave it (Rename… in its menu), used instead of
+/// <paramref name="Label"/> where it's shown.</param>
+public sealed record StageItem(Guid Id, StageSourceKind Kind, string Key, string Label, StageRect? Frame = null, int? Turns = null, bool? Hidden = null, string? Name = null)
 {
+    /// <summary>The most characters of a name a chip in the control bar shows before its "…".</summary>
+    public const int ChipNameLimit = 28;
+
+    /// <summary>What to call it: the name it was given, or else its label.</summary>
+    [JsonIgnore]
+    public string DisplayName => string.IsNullOrWhiteSpace(Name) ? Label : Name.Trim();
+
+    /// <summary>Its name as the control bar's chip shows it: a long title is cut short (the full name is in
+    /// the chip's tooltip), so one window can't stretch the bar.</summary>
+    [JsonIgnore]
+    public string ChipName
+    {
+        get
+        {
+            string text = DisplayName.Trim();
+            return text.Length > ChipNameLimit ? text[..(ChipNameLimit - 1)].TrimEnd() + "…" : text;
+        }
+    }
+
     public static StageItem Create(StageSourceKind kind, string key, string label, StageRect? frame = null) =>
         new(Guid.NewGuid(), kind, key, label, frame);
 

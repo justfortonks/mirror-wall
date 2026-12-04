@@ -28,6 +28,12 @@ if it hasn't been released yet.
   change it again. The separate padlock button and the Lock/Unlock menu item are gone, and so is the
   hint along the bottom while editing. On Windows the Scenes button had no picture and was
   invisible; it now has one, as on the Mac.
+- A window or camera's chip in the control bar is cut short ("Google Chrome – Credit Card, M…") so a
+  long page title can't stretch the bar, and hovering shows the full name. **Rename…** in the chip's
+  arrow menu (or the picture's right-click menu) gives it a short name of your own, which is kept with
+  it (Use the Window's Own Name goes back). On Windows, buttons that are switched off (Add and Layout
+  while a scene is kept) are now dimmed and still explain themselves on hover, instead of looking like
+  grey boxes.
 - A window's picture no longer shows the mouse pointer by default (it ended up in the picture
   whenever it passed the window's place, even when the window was minimized or hidden): tick Show
   Mouse Pointer in the window's menu on the Stage, or in its row under Send a Window to OBS, to

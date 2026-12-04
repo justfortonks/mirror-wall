@@ -20,6 +20,20 @@ public class StageSceneTests
     }
 
     [Fact]
+    public void ALongTitleIsCutShortOnItsChipAndANameWins()
+    {
+        var window = StageItem.Create(StageSourceKind.Window, "k", "Google Chrome – Credit Card, Mortgage, Banking, Auto | Chase Online");
+        Assert.Equal(StageItem.ChipNameLimit, window.ChipName.Length);
+        Assert.EndsWith("…", window.ChipName);
+        Assert.StartsWith(window.ChipName[..^1], window.Label);
+        var named = window with { Name = "  Bank  " };
+        Assert.Equal("Bank", named.DisplayName);
+        Assert.Equal("Bank", named.ChipName);
+        Assert.Equal(window.Label, (window with { Name = "   " }).DisplayName);
+        Assert.Equal("Cam", StageItem.Create(StageSourceKind.Camera, "c", "Cam").ChipName);
+    }
+
+    [Fact]
     public void SourceSizes()
     {
         Assert.Equal(1.2, Stage.SourceSize(2).Width, 4);

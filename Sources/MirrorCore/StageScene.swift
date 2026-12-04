@@ -28,8 +28,10 @@ public struct StageItem: Codable, Equatable, Identifiable {
     public var turns: Int?
     /// Kept in the scene but not shown for now (its chip in the control bar is off). Nil for shown.
     public var hidden: Bool?
+    /// A name the person gave it (Rename… in its menu), used instead of `label` where it's shown.
+    public var name: String?
 
-    public init(id: UUID = UUID(), kind: StageSourceKind, key: String, label: String, frame: StageRect? = nil, turns: Int? = nil, hidden: Bool? = nil) {
+    public init(id: UUID = UUID(), kind: StageSourceKind, key: String, label: String, frame: StageRect? = nil, turns: Int? = nil, hidden: Bool? = nil, name: String? = nil) {
         self.id = id
         self.kind = kind
         self.key = key
@@ -37,6 +39,24 @@ public struct StageItem: Codable, Equatable, Identifiable {
         self.frame = frame
         self.turns = turns
         self.hidden = hidden
+        self.name = name
+    }
+
+    /// What to call it: the name it was given, or else its label.
+    public var displayName: String {
+        let given = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return given.isEmpty ? label : given
+    }
+
+    /// The most characters of a name a chip in the control bar shows before its "…".
+    public static let chipNameLimit = 28
+
+    /// Its name as the control bar's chip shows it: a long title is cut short (the full name is in
+    /// the chip's tooltip), so one window can't stretch the bar.
+    public var chipName: String {
+        let text = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard text.count > Self.chipNameLimit else { return text }
+        return String(text.prefix(Self.chipNameLimit - 1)).trimmingCharacters(in: .whitespaces) + "…"
     }
 
     /// Quarter turns clockwise, 0 to 3.

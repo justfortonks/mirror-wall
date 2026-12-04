@@ -633,7 +633,7 @@ private struct StageSourceChip: View {
         } label: {
             HStack(spacing: 6) {
                 Image(systemName: item.kind == .camera ? "video.fill" : "macwindow")
-                Text(item.label).lineLimit(1)
+                Text(item.chipName).lineLimit(1)
                 if hidden {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
                 }
@@ -643,9 +643,12 @@ private struct StageSourceChip: View {
         }
     }
 
+    /// The full name first, since the chip may have cut it short.
     private var helpText: String {
-        if hidden { return "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is stuck. Restore it to update." }
-        return item.isHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options."
+        let status: String
+        if hidden { status = "macOS isn't drawing this window (it's minimized, hidden or on another desktop), so its picture is stuck. Restore it to update." }
+        else { status = item.isHidden ? "Hidden. Click to show it on the Stage again." : "On the Stage. Click to hide it; the arrow has its options." }
+        return item.label + "\n" + status
     }
 
     /// A window macOS isn't drawing, so its picture is stuck.
@@ -666,12 +669,24 @@ struct StageItemMenuItems: View {
                 StagePointerToggle(source: source)
             }
             Button("Choose Another Window…") { stage.chooseWindow(for: item) }
+            Button("Rename…") { stage.promptRename(item) }
+                .disabled(stage.isLocked)
+            if item.name != nil {
+                Button("Use the Window's Own Name") { stage.rename(item, to: nil) }
+                    .disabled(stage.isLocked)
+            }
             Divider()
         case .camera:
             Menu("Choose Another Camera") {
                 ForEach(stage.cameraDevices, id: \.uniqueID) { device in
                     Button(device.localizedName) { stage.chooseCamera(device, for: item) }
                 }
+            }
+            Button("Rename…") { stage.promptRename(item) }
+                .disabled(stage.isLocked)
+            if item.name != nil {
+                Button("Use the Camera's Own Name") { stage.rename(item, to: nil) }
+                    .disabled(stage.isLocked)
             }
             Divider()
         case .phone:
@@ -747,7 +762,7 @@ private struct StageItemContent: View {
             if entry.hasPicture, let slot = stage.slot(for: item) {
                 StagePhone(slot: slot)
             } else {
-                StagePlaceholder(systemImage: "iphone", title: item.label, detail: "Waiting for a phone to mirror to it")
+                StagePlaceholder(systemImage: "iphone", title: item.displayName, detail: "Waiting for a phone to mirror to it")
             }
         case .window:
             if let source = stage.windowSource(for: item) {
@@ -756,7 +771,7 @@ private struct StageItemContent: View {
                 if MacWindowCatalog.hasAccess {
                     StagePlaceholder(
                         systemImage: "macwindow",
-                        title: item.label,
+                        title: item.displayName,
                         detail: "Looking for this window. When \(remembered.programName ?? remembered.program) has one like it open, it comes back here by itself.",
                         buttonTitle: "Choose Window…",
                         action: { stage.chooseWindow(for: item) }
@@ -764,7 +779,7 @@ private struct StageItemContent: View {
                 } else {
                     StagePlaceholder(
                         systemImage: "macwindow",
-                        title: item.label,
+                        title: item.displayName,
                         detail: "To bring this window back after a restart, Mirror Wall needs Screen Recording access. macOS may ask again after Mirror Wall updates.",
                         buttonTitle: "Allow Access…",
                         action: { stage.requestWindowAccess() },
@@ -773,7 +788,7 @@ private struct StageItemContent: View {
                     )
                 }
             } else {
-                StagePlaceholder(systemImage: "macwindow", title: item.label, detail: "Choose the window to show here.", buttonTitle: "Choose Window…", action: {
+                StagePlaceholder(systemImage: "macwindow", title: item.displayName, detail: "Choose the window to show here.", buttonTitle: "Choose Window…", action: {
                     stage.chooseWindow(for: item)
                 })
             }
@@ -781,7 +796,7 @@ private struct StageItemContent: View {
             if let source = stage.cameraSource(for: item) {
                 StageCameraTile(source: source, turns: item.quarterTurns)
             } else {
-                StagePlaceholder(systemImage: "video", title: item.label, detail: "Starting…")
+                StagePlaceholder(systemImage: "video", title: item.displayName, detail: "Starting…")
             }
         }
     }
@@ -795,7 +810,7 @@ private struct StageWindowTile: View {
 
     var body: some View {
         if case .stopped(let reason) = source.status {
-            StagePlaceholder(systemImage: "macwindow", title: item.label, detail: reason, buttonTitle: "Choose Another Window…", action: {
+            StagePlaceholder(systemImage: "macwindow", title: item.displayName, detail: reason, buttonTitle: "Choose Another Window…", action: {
                 stage.chooseWindow(for: item)
             })
         } else {
@@ -948,7 +963,7 @@ private struct StageEditItem: View {
                 )
             )
             .overlay(alignment: .topLeading) {
-                Text(entry.item.label)
+                Text(entry.item.chipName)
                     .font(.system(size: 11, weight: .semibold))
                     .lineLimit(1)
                     .foregroundStyle(.white)

@@ -155,6 +155,7 @@ internal sealed class StageControls
         }
         var button = new Button
         {
+            Template = HudTemplate,
             Content = label,
             Foreground = fill != null || isOn ? Brushes.White : Themes.ControlText(),
             Background = fill ?? (isOn ? White(36) : Brushes.Transparent),
@@ -166,8 +167,40 @@ internal sealed class StageControls
             IsEnabled = enabled,
             ToolTip = tip,
         };
+        // So "Press Edit to add to this scene" shows on a button that's off.
+        ToolTipService.SetShowOnDisabled(button, true);
         button.Click += (_, _) => action();
         return button;
+    }
+
+    /// <summary>A flat button for the bar, like the Mac's: no box of Windows' own, which drew a button that's
+    /// off as a grey box that looks clickable. One that's off is dimmed; one under the pointer lightens.</summary>
+    private static readonly ControlTemplate HudTemplate = BuildHudTemplate();
+
+    private static ControlTemplate BuildHudTemplate()
+    {
+        var template = new ControlTemplate(typeof(Button));
+        var chrome = new FrameworkElementFactory(typeof(Border), "Chrome");
+        chrome.SetValue(Border.BackgroundProperty, new TemplateBindingExtension(Control.BackgroundProperty));
+        chrome.SetValue(Border.CornerRadiusProperty, new CornerRadius(8));
+        chrome.SetValue(Border.PaddingProperty, new TemplateBindingExtension(Control.PaddingProperty));
+        var content = new FrameworkElementFactory(typeof(ContentPresenter));
+        content.SetValue(FrameworkElement.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+        content.SetValue(FrameworkElement.VerticalAlignmentProperty, VerticalAlignment.Center);
+        content.SetValue(System.Windows.Documents.TextElement.ForegroundProperty, new TemplateBindingExtension(Control.ForegroundProperty));
+        chrome.AppendChild(content);
+        template.VisualTree = chrome;
+
+        var hover = new MultiTrigger();
+        hover.Conditions.Add(new Condition(UIElement.IsMouseOverProperty, true));
+        hover.Conditions.Add(new Condition(UIElement.IsEnabledProperty, true));
+        hover.Setters.Add(new Setter(Border.BackgroundProperty, White(46), "Chrome"));
+        template.Triggers.Add(hover);
+
+        var off = new Trigger { Property = UIElement.IsEnabledProperty, Value = false };
+        off.Setters.Add(new Setter(UIElement.OpacityProperty, 0.4));
+        template.Triggers.Add(off);
+        return template;
     }
 
     private Button HudMenuButton(string? title, string? glyph, Func<IEnumerable<object>> items, bool enabled = true, string? tip = null)
@@ -336,7 +369,7 @@ internal sealed class StageControls
             Margin = new Thickness(0, 0, 6, 0),
             VerticalAlignment = VerticalAlignment.Center,
         });
-        label.Children.Add(new TextBlock { Text = item.Label, FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
+        label.Children.Add(new TextBlock { Text = item.ChipName, FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
         // A minimized window isn't drawn by Windows, so its picture is stuck.
         bool minimized = item.Kind == StageSourceKind.Window && Stage.WindowSource(item) is { IsMinimized: true };
         if (minimized)
@@ -352,9 +385,10 @@ internal sealed class StageControls
             });
         }
         var id = item.Id;
-        string tip = minimized ? "This window is minimized, so its picture is stuck. Restore it to update."
+        // The full name first, since the chip may have cut it short.
+        string tip = item.Label + "\n" + (minimized ? "This window is minimized, so its picture is stuck. Restore it to update."
             : item.IsHidden ? "Hidden. Click to show it on the Stage again."
-            : "On the Stage. Click to hide it; the arrow has its options.";
+            : "On the Stage. Click to hide it; the arrow has its options.");
         return Chip(!item.IsHidden, tip, label,
             () => Model.SetHidden(id, !item.IsHidden),
             () => menus.Item(item));

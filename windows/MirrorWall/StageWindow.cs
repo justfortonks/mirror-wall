@@ -502,7 +502,7 @@ internal sealed class StageWindow : Window
         string.Join(";", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.ShowsPicture},{slot.RecordingSince != null},{Model.PhoneIsShown(slot.Id.ToString())}")),
         string.Join(";", Model.Scenes.Select(scene => $"{scene.Id},{scene.Name},{scene.IsLocked}")),
         $"{Model.CurrentSceneId},{Model.DiffersFromLockedScene}",
-        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.Label},{item.IsHidden}")),
+        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden}")),
         $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut}");
 
     private void RebuildControls()
@@ -625,7 +625,7 @@ internal sealed class StageWindow : Window
         {
             if (Controller.SlotFor(item) is not { } phone)
             {
-                Show($"phone-missing:{item.Label}", () => Placeholder(Glyphs.Phone, item.Label, "Waiting for a phone to mirror to it"));
+                Show($"phone-missing:{item.DisplayName}", () => Placeholder(Glyphs.Phone, item.DisplayName, "Waiting for a phone to mirror to it"));
                 return;
             }
             if (mode != $"phone:{phone.Id}")
@@ -675,12 +675,12 @@ internal sealed class StageWindow : Window
                     string what = remembered.Program == RememberedWindow.ScreenProgram
                         ? "Looking for this screen. It comes back here by itself when it's connected."
                         : $"Looking for this window. When {remembered.ProgramName ?? remembered.Program} has one like it open, it comes back here by itself.";
-                    Show($"window-looking:{item.Label}", () => Placeholder(Glyphs.Window, item.Label, what, "Choose Window…",
+                    Show($"window-looking:{item.DisplayName}", () => Placeholder(Glyphs.Window, item.DisplayName, what, "Choose Window…",
                         () => Controller.ChooseWindow(item, stage)));
                 }
                 else
                 {
-                    Show($"window-missing:{item.Label}", () => Placeholder(Glyphs.Window, item.Label,
+                    Show($"window-missing:{item.DisplayName}", () => Placeholder(Glyphs.Window, item.DisplayName,
                         "Choose the window to show here.", "Choose Window…",
                         () => Controller.ChooseWindow(item, stage)));
                 }
@@ -688,7 +688,7 @@ internal sealed class StageWindow : Window
             else if (source.State == StageSourceState.Stopped)
             {
                 string reason = source.StoppedReason ?? "This window isn't being captured any more.";
-                Show($"window-stopped:{item.Label}:{reason}", () => Placeholder(Glyphs.Window, item.Label, reason, "Choose Another Window…",
+                Show($"window-stopped:{item.DisplayName}:{reason}", () => Placeholder(Glyphs.Window, item.DisplayName, reason, "Choose Another Window…",
                     () => Controller.ChooseWindow(item, stage)));
             }
             else
@@ -704,7 +704,7 @@ internal sealed class StageWindow : Window
             var source = Controller.CameraSource(item);
             if (source == null)
             {
-                Show($"camera-starting:{item.Label}", () => Placeholder(Glyphs.Video, item.Label, "Starting…"));
+                Show($"camera-starting:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName, "Starting…"));
                 return;
             }
             switch (source.State)
@@ -713,15 +713,15 @@ internal sealed class StageWindow : Window
                     ShowPicture("camera", source);
                     break;
                 case StageSourceState.Starting:
-                    Show($"camera-starting:{item.Label}", () => Placeholder(Glyphs.Video, item.Label, "Starting the camera…"));
+                    Show($"camera-starting:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName, "Starting the camera…"));
                     break;
                 case StageSourceState.NoPermission:
-                    Show($"camera-permission:{item.Label}", () => Placeholder(Glyphs.Video, item.Label,
+                    Show($"camera-permission:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName,
                         "Camera access is off for Mirror Wall. Turn it on in Settings › Privacy & security › Camera, under “Let desktop apps access your camera”.",
                         "Open Camera Settings", OpenCameraSettings));
                     break;
                 default:
-                    Show($"camera-missing:{item.Label}", () => Placeholder(Glyphs.Video, item.Label, "This camera isn't plugged in, or another app has it."));
+                    Show($"camera-missing:{item.DisplayName}", () => Placeholder(Glyphs.Video, item.DisplayName, "This camera isn't plugged in, or another app has it."));
                     break;
             }
         }
@@ -925,7 +925,7 @@ internal sealed class StageWindow : Window
 
         private StageModel Model => stage.Model;
 
-        public void Update(StageItem item) => label.Text = item.Label;
+        public void Update(StageItem item) => label.Text = item.ChipName;
 
         public void Place(StageRect newRect)
         {
