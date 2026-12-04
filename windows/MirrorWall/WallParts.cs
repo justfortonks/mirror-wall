@@ -64,7 +64,6 @@ internal sealed class WallStrip : DockPanel
             BorderThickness = new Thickness(0),
             FontWeight = FontWeights.SemiBold,
             Focusable = false,
-            ToolTip = "The wall (this window)",
         };
         var stage = new Button
         {

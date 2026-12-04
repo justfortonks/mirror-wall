@@ -93,6 +93,7 @@ internal sealed class SettingsWindow : Window
         Note("It keeps flashing until you click Mirror Wall.", "Windows doesn't flash it while Mirror Wall is the app in front.");
 
         Header("Updates");
+        content.Children.Add(new TextBlock { Text = "Check for Update offers", Margin = new Thickness(0, 0, 0, 4) });
         var channel = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
         channel.Items.Add("Releases (Stable)");
         channel.Items.Add("Releases and test builds (Beta)");
@@ -103,7 +104,7 @@ internal sealed class SettingsWindow : Window
             Settings.Current.Save();
         };
         content.Children.Add(channel);
-        Note("Mirror Wall only checks when you choose Help › Check for Update.", "With Beta it lists every test build on offer and the newest release, to install whichever you choose. To go back, pick the release from that list, or choose Stable, then Check for Update and go back to the release.");
+        Note("Mirror Wall only checks when you choose Help › Check for Update.", "With Beta, Check for Update lists every test build on offer and the newest release, to install whichever you choose. To go back, choose Stable, then Check for Update and go back to the release, or pick the release from the Beta list.");
 
         Tab("Wall & Stage");
         Header("Wall");
@@ -128,6 +129,7 @@ internal sealed class SettingsWindow : Window
         Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
         Header("Standby picture");
+        content.Children.Add(new TextBlock { Text = "Show", Margin = new Thickness(0, 0, 0, 4) });
         var choices = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };
         choices.Items.Add("Waiting message");
         choices.Items.Add("Blank");

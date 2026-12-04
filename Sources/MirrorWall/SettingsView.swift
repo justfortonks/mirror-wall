@@ -84,7 +84,7 @@ struct SettingsView: View {
             } header: {
                 Text("Updates")
             } footer: {
-                SettingNote("Mirror Wall only checks when you choose Mirror Wall › Check for Update.", more: "With Beta, Check for Update lists every test build on offer and the newest release, to install whichever you choose. To go back, choose Stable, then Check for Update › Go Back, or pick the release from the Beta list.")
+                SettingNote("Mirror Wall only checks when you choose Mirror Wall › Check for Update.", more: "With Beta, Check for Update lists every test build on offer and the newest release, to install whichever you choose. To go back, choose Stable, then Check for Update and go back to the release, or pick the release from the Beta list.")
             }
         }
         .formStyle(.grouped)
