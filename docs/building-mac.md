@@ -66,7 +66,7 @@ The Mac's own AirPlay Receiver (port 7000) can stay on; it doesn't conflict.
 ```sh
 swift test                 # unit tests for RTP parsing and H.264 reassembly
 swift run MirrorWall       # run straight from the checkout, using the uxplay on this Mac
-scripts/build-app.sh       # build MirrorWall.app (ad-hoc signed) with uxplay and GStreamer inside
+scripts/build-app.sh       # build MirrorWall.app (ad-hoc signed unless MIRRORWALL_SIGN_IDENTITY is set) with uxplay and GStreamer inside
 scripts/make-dmg.sh        # the same, packed into MirrorWall.dmg for another Mac
 ```
 
@@ -76,6 +76,26 @@ load paths so they find each other there instead of in Homebrew. Three of the pl
 playback, autodetect) are there only because uxplay won't start without them. The app runs that
 uxplay with GStreamer pointed at those plugins alone. It also copies each bundled library's
 licence files into `receiver/licenses`.
+
+### Signing
+
+macOS remembers what an app may do (Screen Recording, Camera…) by its signature. A build signed ad
+hoc has a different signature every time, so each update is a new app to macOS: the old entry stays in
+System Settings, switched on, but no longer matches. Releases are therefore signed with a certificate
+of Mirror Wall's own, the same for every build. It's self-made and free (macOS doesn't vouch for it,
+so the first launch still needs **Open Anyway**), and it's made once:
+
+1. On a Mac, run `scripts/make-mac-signing-cert.sh`. It writes a folder on the Desktop with the
+   certificate (`mirror-wall-signing.p12`, keep a copy somewhere safe) and two text files.
+2. Add them as repository secrets (Settings › Secrets and variables › Actions):
+   `MAC_SIGNING_P12_BASE64` and `MAC_SIGNING_P12_PASSWORD`. Then delete the two text files.
+3. The Release workflow runs `scripts/setup-signing-keychain.sh` to put the certificate in a keychain
+   of its own, and `scripts/build-app.sh` signs with it and checks that the signature names the
+   certificate. Without the secrets, the build is signed ad hoc as before.
+
+Losing the certificate isn't a disaster: the next one is a new identity, so macOS asks for the
+permissions once more. If an app is listed under Screen Recording, switched on, yet still asks, its
+entry belongs to an older signature: quit it and run `tccutil reset ScreenCapture com.justfortonks.mirrorwall`.
 
 Each build of MirrorWall.app is numbered by the commits it was built from (0.61, 0.62…), and
 Mirror Wall › About Mirror Wall also shows the commit (linked) and when it was built, so two Macs'

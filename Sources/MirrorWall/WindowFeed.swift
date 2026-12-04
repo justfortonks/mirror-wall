@@ -237,7 +237,8 @@ final class WindowFeed: ObservableObject, Identifiable {
     @Published private(set) var windowOnScreen: Bool?
     /// What macOS sent in the last second, by kind, for working out why a picture isn't moving.
     @Published private(set) var counts = ""
-    @Published var showsPointer = true {
+    /// Off by default: the pointer would be in the picture whenever it passes the window's place.
+    @Published var showsPointer = false {
         didSet { if showsPointer != oldValue { applyConfiguration() } }
     }
 

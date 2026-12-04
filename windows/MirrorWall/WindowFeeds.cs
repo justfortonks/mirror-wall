@@ -96,7 +96,7 @@ internal sealed class WindowFeed : Observable
     private WindowFeedKind kind = WindowFeedKind.Starting;
     private string statusText = "Starting…";
     private (int Width, int Height) pixelSize;
-    private bool showsPointer = true;
+    private bool showsPointer;
     private bool closed;
     private long lastTick = Stopwatch.GetTimestamp();
     private long lastActivity = Stopwatch.GetTimestamp();

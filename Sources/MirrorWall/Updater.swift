@@ -8,7 +8,7 @@ import MirrorCore
 ///
 /// Nothing needs signing for this: macOS only asks "Open Anyway" about apps that arrive marked
 /// as downloaded from the internet, and that mark comes from browsers, not from a download the
-/// app makes itself. The copy is ad-hoc signed like every build, and checked before it's used:
+/// app makes itself. The copy is signed like every build, and checked before it's used:
 /// the download must match the SHA-256 GitHub recorded for it, and the app inside must be an
 /// intact Mirror Wall.
 @MainActor

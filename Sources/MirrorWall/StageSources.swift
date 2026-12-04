@@ -239,10 +239,11 @@ final class StageWindowSource: ObservableObject {
     /// Whether macOS has the window on screen: not when it's minimized, hidden or on another
     /// desktop, when its picture stops moving. Nil when this macOS doesn't say which window it is.
     @Published private(set) var onScreen: Bool?
-    /// Whether the mouse pointer is drawn in the picture, when it's over the window. On by default,
-    /// and never while macOS isn't drawing the window: macOS still puts the pointer where a
-    /// minimized or hidden window was.
-    @Published var showsPointer = true {
+    /// Whether the mouse pointer is drawn in the picture, when it's over the window. Off by default
+    /// (the pointer ends up in the picture whenever it passes the window's place), and never while
+    /// macOS isn't drawing the window: macOS still puts the pointer where a minimized or hidden
+    /// window was.
+    @Published var showsPointer = false {
         didSet { if showsPointer != oldValue { applyPointer() } }
     }
 

@@ -297,7 +297,7 @@ internal sealed class StageWindowSource : StagePictureSource
     /// <summary>The window is gone: closed, or its program quit. The capture has ended.</summary>
     public event Action? WindowClosed;
 
-    /// <summary>Whether the mouse pointer is drawn in the picture, when it's over the window. On by default.</summary>
+    /// <summary>Whether the mouse pointer is drawn in the picture, when it's over the window. Off by default: it would be in the picture whenever it passes the window's place.</summary>
     public bool ShowsPointer
     {
         get => showsPointer;
@@ -308,7 +308,7 @@ internal sealed class StageWindowSource : StagePictureSource
         }
     }
 
-    private bool showsPointer = true;
+    private bool showsPointer;
 
     /// <summary>What this capture's lines in window-feeds.log start with, to tell the Stage's from the feeds'.</summary>
     public string LogPrefix { get; init; } = "stage: ";

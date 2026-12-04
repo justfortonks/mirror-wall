@@ -20,9 +20,19 @@ if it hasn't been released yet.
   bar, and Windows Sent to OBS says so too.
 - On the Mac, listing windows needs Screen Recording access. The list asks for it, and macOS's own
   window picker is still there as a button, but a window chosen in it can only be found again once
-  access is given. Mirror Wall is signed ad hoc, so macOS may ask again after an update. Allow
-  Access also opens System Settings, since macOS asks its own question only once.
+  access is given. Allow Access also opens System Settings, since macOS asks its own question
+  only once.
 - Windows Sent to OBS still end when Mirror Wall quits.
+- A window's picture no longer shows the mouse pointer by default (it ended up in the picture
+  whenever it passed the window's place, even when the window was minimized or hidden): tick Show
+  Mouse Pointer in the window's menu on the Stage, or in its row under Send a Window to OBS, to
+  bring it back for that window. It resets when Mirror Wall restarts.
+- Mac releases are now signed with a certificate of Mirror Wall's own, the same for every build, so
+  macOS keeps the Screen Recording (and Camera) permission across updates instead of asking again
+  and listing an old, useless entry. It isn't Apple's certificate, so the first launch still needs
+  Open Anyway. The first update to a build signed this way asks for Screen Recording once more; if
+  Mirror Wall is listed there switched on but still asks, quit it and run
+  `tccutil reset ScreenCapture com.justfortonks.mirrorwall` in Terminal, then allow it again.
 
 ## December 3, 2026: Windows gets the Stage's layouts, scenes, windows and cameras, and can send any window to OBS (Windows)
 

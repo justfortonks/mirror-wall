@@ -14,7 +14,7 @@ iPhones connect through built-in AirPlay Screen Mirroring. Android phones use th
 
 These requirements apply to the packaged releases.
 
-**Mac:** Open the DMG and drag Mirror Wall to Applications. The app is ad-hoc signed and not notarized. If macOS blocks opening it, use System Settings → Privacy & Security → **Open Anyway**. Allow local-network access when prompted.
+**Mac:** Open the DMG and drag Mirror Wall to Applications. The app is signed with Mirror Wall's own certificate (not Apple's) and not notarized. If macOS blocks opening it, use System Settings → Privacy & Security → **Open Anyway**. Allow local-network access when prompted.
 
 **Windows:** Run the installer. It is unsigned, so SmartScreen may show a warning. Installation requires administrator access to add firewall rules. It works on Private and Public networks. See the [Windows guide](windows/README.md) for details.
 
