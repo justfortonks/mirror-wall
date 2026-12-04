@@ -77,7 +77,7 @@ Right-click an empty part of the wall to add a slot.
 **Show Stage** (View menu, the Stage button, or the notification area icon) opens one window,
 titled `MacMirror-Stage`, with every phone that's on it, and any windows and cameras added with
 **Add**, arranged by one of the layouts or freely. Move the mouse over it for the control bar:
-scenes (setups to switch between, lockable), a chip per picture, Add, Layout, Edit, bezels, record
+scenes (setups to switch between; Done keeps one as it is, Edit changes it), a chip per picture, Add, Layout, Edit, bezels, record
 and more. Windows are chosen from Mirror Wall's own window list (`WindowPickerWindow`, `WindowCatalog`) and
 cameras from Windows' camera list; both only run while the Stage is open. A window is remembered by
 its program and title (`WindowMatcher` in `MirrorCore`, tested) and found again at the next launch,

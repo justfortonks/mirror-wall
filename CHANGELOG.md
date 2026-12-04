@@ -23,6 +23,11 @@ if it hasn't been released yet.
   access is given. Allow Access also opens System Settings, since macOS asks its own question
   only once.
 - Windows Sent to OBS still end when Mirror Wall quits.
+- The Stage has one way to arrange a scene instead of two: **Edit** and **Done**, the same on Mac and
+  Windows. Done keeps the scene as it is (it shows a small padlock on its button), and Edit lets you
+  change it again. The separate padlock button and the Lock/Unlock menu item are gone, and so is the
+  hint along the bottom while editing. On Windows the Scenes button had no picture and was
+  invisible; it now has one, as on the Mac.
 - A window's picture no longer shows the mouse pointer by default (it ended up in the picture
   whenever it passed the window's place, even when the window was minimized or hidden): tick Show
   Mouse Pointer in the window's menu on the Stage, or in its row under Send a Window to OBS, to

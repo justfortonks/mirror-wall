@@ -398,11 +398,26 @@ public class StageModelTests
         model.Apply(model.CurrentScene!);
         Assert.False(model.DiffersFromLockedScene);
         Assert.False(model.PhoneItem("2")!.IsHidden);
-        // A locked scene can't be edited, an unlocked one can.
+        // Edit unlocks a locked scene and starts editing; Done locks it again, as it is now.
+        model.ToggleEditing();
+        Assert.False(model.IsLocked);
+        Assert.True(model.IsEditing);
+        model.AddPhone("1");
+        model.ToggleEditing();
+        Assert.True(model.IsLocked);
+        Assert.False(model.IsEditing);
+    }
+
+    [Fact]
+    public void EditAndDoneWorkWithoutAScene()
+    {
+        var model = NewModel(new FakeStageHost("1"));
+        Assert.False(model.IsEditing);
+        model.ToggleEditing();
+        Assert.True(model.IsEditing);
         model.ToggleEditing();
         Assert.False(model.IsEditing);
-        model.SetLocked(false);
-        Assert.True(model.IsEditing);
+        Assert.False(model.IsLocked);
     }
 
     [Fact]

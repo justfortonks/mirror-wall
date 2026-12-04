@@ -169,9 +169,6 @@ struct StageView: View {
                     .frame(width: proxy.size.width, height: 28)
                 if stage.isEditing {
                     StageEditLayer(stage: stage, placed: placed, area: area)
-                    StageEditHint()
-                        .frame(width: area.width)
-                        .offset(y: max(0, area.height - 46))
                 }
                 if showsCaption {
                     StageCaption(phones: placed.compactMap { stage.slot(for: $0.item) }, height: captionHeight)
@@ -212,7 +209,6 @@ struct StageView: View {
                 StageBackgroundItems(stage: stage)
             }
             Button(stage.isEditing ? "Done Editing" : "Edit Layout") { stage.toggleEditing() }
-                .disabled(stage.isLocked && !stage.isEditing)
             Toggle("Show Caption Bar", isOn: $showsCaption)
             Toggle("Controls in Their Own Window", isOn: Binding(
                 get: { stage.controlsPoppedOut },
@@ -285,7 +281,6 @@ private struct StageControls: View {
         HStack(spacing: 4) {
             if !stage.savedLayouts.isEmpty {
                 StageSceneButtons(stage: stage)
-                lockButton
                 divider
             }
             chips
@@ -319,7 +314,6 @@ private struct StageControls: View {
                             .foregroundStyle(.white.opacity(0.6))
                     } else {
                         StageSceneButtons(stage: stage, wraps: true)
-                        lockButton
                     }
                     scenesMenu(title: stage.savedLayouts.isEmpty ? "New Scene" : nil)
                 }
@@ -379,16 +373,6 @@ private struct StageControls: View {
         }
     }
 
-    @ViewBuilder private var lockButton: some View {
-        if stage.currentLayout != nil {
-            let locked = stage.isLocked
-            Button { stage.setLocked(!locked) } label: {
-                HUDLabel(title: inPanel ? (locked ? "Locked" : "Lock") : nil, systemImage: locked ? "lock.fill" : "lock.open", isOn: locked)
-            }
-            .help(locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.")
-        }
-    }
-
     private var addSlotButton: some View {
         Button { store.addSlot() } label: {
             HUDLabel(title: "Slot", systemImage: "plus")
@@ -405,7 +389,7 @@ private struct StageControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(stage.isLocked)
-        .help(stage.isLocked ? "Unlock the scene to add to it" : "Put a Mac window, a camera or a phone on the Stage")
+        .help(stage.isLocked ? "Press Edit to add to this scene" : "Put a Mac window, a camera or a phone on the Stage")
     }
 
     private var layoutMenu: some View {
@@ -416,7 +400,7 @@ private struct StageControls: View {
         .menuIndicator(.hidden)
         .fixedSize()
         .disabled(stage.isLocked)
-        .help(stage.isLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged")
+        .help(stage.isLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged")
     }
 
     private func scenesMenu(title: String?) -> some View {
@@ -433,8 +417,8 @@ private struct StageControls: View {
         Button { stage.toggleEditing() } label: {
             HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
         }
-        .disabled(stage.isLocked && !stage.isEditing)
-        .help(stage.isLocked ? "Unlock the scene to rearrange it" : stage.isEditing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them")
+        .help(stage.isEditing ? (stage.currentLayout != nil ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
+              : stage.isLocked ? "Change this scene: Done keeps it as you leave it" : "Drag pictures to move them and their corners to resize them")
     }
 
     private var bezelsButton: some View {
@@ -1059,20 +1043,6 @@ private struct StageEditItem: View {
     }
 }
 
-/// What to do while editing, along the bottom.
-private struct StageEditHint: View {
-    var body: some View {
-        Text("Drag a picture to move it, or a corner to resize it. Right-click a picture for more.")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(.white.opacity(0.85))
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Color.black.opacity(0.6), in: Capsule())
-            .frame(maxWidth: .infinity)
-            .allowsHitTesting(false)
-    }
-}
-
 // MARK: - Empty state and caption
 
 /// The Stage before anything is on it: how to connect a phone, slot by slot, and what else can go
@@ -1206,7 +1176,6 @@ struct StageSceneItems: View {
         if !stage.savedLayouts.isEmpty { Divider() }
         Button(stage.savedLayouts.isEmpty ? "Make a Scene of This Setup…" : "New Scene…") { stage.promptNewScene() }
         if let current = stage.currentLayout {
-            Button(current.isLocked ? "Unlock “\(current.name)”" : "Lock “\(current.name)”") { stage.setLocked(!current.isLocked) }
             Button("Rename “\(current.name)”…") { stage.promptRename() }
             Button("Move “\(current.name)” Left") { stage.moveCurrentScene(by: -1) }
                 .disabled(stage.savedLayouts.first?.id == current.id)
@@ -1253,7 +1222,7 @@ private struct StageSceneButtons: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help(changed ? "Changed for now. Click to put the scene back as it was locked." : current ? (scene.isLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
+            .help(changed ? "Changed for now. Click to put the scene back as you kept it." : current ? (scene.isLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
         }
     }
 }

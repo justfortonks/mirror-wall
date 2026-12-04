@@ -270,11 +270,29 @@ public sealed class StageModel
         Persist();
     }
 
+    /// <summary>Edit and Done, the Stage's one way to arrange it. Done also locks the scene showing, which
+    /// keeps its arrangement as it is now; Edit on a locked scene unlocks it, and starts editing.</summary>
     public void ToggleEditing()
     {
-        if (!IsEditing && IsLocked) return;
-        IsEditing = !IsEditing;
-        if (!IsEditing) SelectedId = null;
+        if (IsEditing)
+        {
+            if (CurrentScene is { IsLocked: false })
+            {
+                SetLocked(true);
+                return;
+            }
+            IsEditing = false;
+            SelectedId = null;
+        }
+        else if (IsLocked)
+        {
+            SetLocked(false);
+            return;
+        }
+        else
+        {
+            IsEditing = true;
+        }
         Changed?.Invoke();
     }
 

@@ -43,7 +43,6 @@ internal sealed class StageWindow : Window
     private readonly Canvas editLayer = new() { ClipToBounds = true, Background = Brushes.Transparent, Visibility = Visibility.Collapsed };
     /// <summary>Before anything is on the Stage: how to connect each slot's phone.</summary>
     private readonly Border empty = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Visibility = Visibility.Collapsed };
-    private readonly Border editHint = new();
     /// <summary>The "Live demo" strip along the bottom.</summary>
     private readonly Border caption = new() { Background = new SolidColorBrush(Color.FromArgb(46, 0, 0, 0)) };
     private readonly RowDefinition captionRow = new() { Height = new GridLength(0) };
@@ -103,22 +102,6 @@ internal sealed class StageWindow : Window
         RenderOptions.SetBitmapScalingMode(backdropImage, BitmapScalingMode.HighQuality);
         backdrop.Child = backdropImage;
 
-        editHint.Child = new TextBlock
-        {
-            Text = "Drag a picture to move it, or a corner to resize it. Right-click a picture for more.",
-            FontSize = 12,
-            FontWeight = FontWeights.Medium,
-            Foreground = new SolidColorBrush(Color.FromArgb(217, 255, 255, 255)),
-        };
-        editHint.Background = new SolidColorBrush(Color.FromArgb(153, 0, 0, 0));
-        editHint.CornerRadius = new CornerRadius(14);
-        editHint.Padding = new Thickness(12, 6, 12, 6);
-        editHint.HorizontalAlignment = HorizontalAlignment.Center;
-        editHint.VerticalAlignment = VerticalAlignment.Bottom;
-        editHint.Margin = new Thickness(0, 0, 0, 14);
-        editHint.IsHitTestVisible = false;
-        editHint.Visibility = Visibility.Collapsed;
-
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(captionRow);
         Grid.SetRowSpan(backdrop, 2);
@@ -126,7 +109,6 @@ internal sealed class StageWindow : Window
         area.Children.Add(canvas);
         area.Children.Add(editLayer);
         area.Children.Add(empty);
-        area.Children.Add(editHint);
         Grid.SetRowSpan(titleStrip, 2);
         Grid.SetRowSpan(controlsHost, 2);
         Grid.SetRowSpan(closeButton, 2);
@@ -349,7 +331,6 @@ internal sealed class StageWindow : Window
     {
         bool editing = Model.IsEditing;
         editLayer.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
-        editHint.Visibility = editing ? Visibility.Visible : Visibility.Collapsed;
         if (!editing)
         {
             if (edits.Count > 0)
@@ -567,7 +548,7 @@ internal sealed class StageWindow : Window
         yield return Disabled(Menus.Submenu("Layout", menus.Layout()), locked);
         yield return Menus.Submenu("Scenes", menus.Scenes());
         yield return Menus.Submenu("Background", menus.Background());
-        yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing, enabled: !locked || Model.IsEditing);
+        yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing);
         yield return Menus.Item("Show Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption);
         yield return Menus.Item("Controls in Their Own Window", () => Controller.SetControlsPoppedOut(!Controller.ControlsPoppedOut), isChecked: Controller.ControlsPoppedOut);
         yield return new Separator();

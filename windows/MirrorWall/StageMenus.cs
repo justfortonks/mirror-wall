@@ -61,7 +61,6 @@ internal sealed class StageMenus
         yield return Menus.Item(Model.Scenes.Count == 0 ? "Make a Scene of This Setup…" : "New Scene…", () => Stage.PromptNewScene(owner()));
         if (Model.CurrentScene is { } current)
         {
-            yield return Menus.Item(current.IsLocked ? $"Unlock “{current.Name}”" : $"Lock “{current.Name}”", () => Model.SetLocked(!current.IsLocked));
             yield return Menus.Item($"Rename “{current.Name}”…", () => Stage.PromptRename(owner()));
             yield return Menus.Item($"Move “{current.Name}” Left", () => Model.MoveCurrentScene(-1), enabled: Model.Scenes[0].Id != current.Id);
             yield return Menus.Item($"Move “{current.Name}” Right", () => Model.MoveCurrentScene(1), enabled: Model.Scenes[^1].Id != current.Id);

@@ -298,10 +298,21 @@ final class StageController: ObservableObject {
         persist()
     }
 
+    /// Edit and Done, the Stage's one way to arrange it. Done also locks the scene showing, which
+    /// keeps its arrangement as it is now; Edit on a locked scene unlocks it, and starts editing.
     func toggleEditing() {
-        guard isEditing || !isLocked else { return }
-        isEditing.toggle()
-        if !isEditing { selectedID = nil }
+        if isEditing {
+            if let current = currentLayout, !current.isLocked {
+                setLocked(true)
+                return
+            }
+            isEditing = false
+            selectedID = nil
+        } else if isLocked {
+            setLocked(false)
+        } else {
+            isEditing = true
+        }
     }
 
     /// Whether the scene showing is locked, so its arrangement can't be changed.

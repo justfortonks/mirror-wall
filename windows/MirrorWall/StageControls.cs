@@ -45,7 +45,6 @@ internal sealed class StageControls
         if (Model.Scenes.Count > 0)
         {
             foreach (var button in SceneButtons()) row.Children.Add(button);
-            if (LockButton(withTitle: false) is { } lockButton) row.Children.Add(lockButton);
             row.Children.Add(Divider());
         }
         var chips = Chips();
@@ -87,7 +86,6 @@ internal sealed class StageControls
         else
         {
             foreach (var button in SceneButtons()) scenes.Children.Add(button);
-            if (LockButton(withTitle: true) is { } lockButton) scenes.Children.Add(lockButton);
         }
         scenes.Children.Add(ScenesMenu(Model.Scenes.Count == 0 ? "New Scene" : null));
         stack.Children.Add(Section("Scenes", scenes, first: true));
@@ -199,21 +197,21 @@ internal sealed class StageControls
 
     private UIElement AddMenu() =>
         HudMenuButton("Add", Glyphs.Add, () => menus.Add(), enabled: !Model.IsLocked,
-            tip: Model.IsLocked ? "Unlock the scene to add to it" : "Put a window, a camera or a phone on the Stage");
+            tip: Model.IsLocked ? "Press Edit to add to this scene" : "Put a window, a camera or a phone on the Stage");
 
     private UIElement LayoutMenu() =>
         HudMenuButton("Layout", Glyphs.Layout, () => menus.Layout(), enabled: !Model.IsLocked,
-            tip: Model.IsLocked ? "Unlock the scene to change how it's arranged" : "How the pictures are arranged");
+            tip: Model.IsLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged");
 
     private UIElement ScenesMenu(string? title) =>
-        HudMenuButton(title, title == "New Scene" ? Glyphs.Add : null, () => menus.Scenes(), tip: "Scenes: setups you can switch between");
+        HudMenuButton(title, title == "New Scene" ? Glyphs.Add : Glyphs.Scenes, () => menus.Scenes(), tip: "Scenes: setups you can switch between");
 
     private UIElement EditButton()
     {
         bool editing = Model.IsEditing;
         return HudButton(editing ? "Done" : "Edit", editing ? Glyphs.Done : Glyphs.Edit, Model.ToggleEditing, isOn: editing,
-            enabled: !Model.IsLocked || editing,
-            tip: Model.IsLocked ? "Unlock the scene to rearrange it" : editing ? "Finish arranging" : "Drag pictures to move them and their corners to resize them");
+            tip: editing ? (Model.CurrentScene != null ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
+                : Model.IsLocked ? "Change this scene: Done keeps it as you leave it" : "Drag pictures to move them and their corners to resize them");
     }
 
     private UIElement BezelsButton() =>
@@ -263,8 +261,8 @@ internal sealed class StageControls
                 Height = 28,
                 MinWidth = 0,
                 Margin = new Thickness(2, 0, 2, 0),
-                ToolTip = changed ? "Changed for now. Click to put the scene back as it was locked."
-                    : current ? (scene.IsLocked ? "Showing this scene. It's locked, so its arrangement is kept." : "Showing this scene. Changes you make are kept in it.")
+                ToolTip = changed ? "Changed for now. Click to put the scene back as you kept it."
+                    : current ? (scene.IsLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.")
                     : "Switch to this scene",
             };
             button.Click += (_, _) => menus.ApplyScene(id);
@@ -280,15 +278,6 @@ internal sealed class StageControls
         Margin = new Thickness(5, 0, 0, 0),
         VerticalAlignment = VerticalAlignment.Center,
     };
-
-    /// <summary>Locks or unlocks the scene showing; nothing when no scene is.</summary>
-    private UIElement? LockButton(bool withTitle)
-    {
-        if (Model.CurrentScene is not { } current) return null;
-        bool locked = current.IsLocked;
-        return HudButton(withTitle ? (locked ? "Locked" : "Lock") : null, locked ? Glyphs.Lock : Glyphs.Unlock, () => Model.SetLocked(!locked), isOn: locked,
-            tip: locked ? "This scene is locked: its arrangement is kept. Click to unlock it and change it." : "This scene keeps every change you make. Click to lock it as it is now.");
-    }
 
     // MARK: Chips
 
