@@ -5,6 +5,20 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 8, 2026: The Stage as a camera for Teams and Zoom (Windows 11 for now)
+
+- **Stage as Camera** (View menu, the Stage's right-click menu and its More menu) adds a camera called
+  **Mirror Wall Stage** to Windows. Choose it as the camera in Teams, Zoom or any other app, and they
+  get the Stage as it is: the scene showing, its layout and background, phones, windows and cameras.
+  Switch scenes on the Stage and the camera follows. Video from a camera is sent by Teams the way a
+  person's face is, so it gets through a poor connection better than a shared screen does.
+- The picture is always 16:9 (1280 × 720), whatever size the Stage window is, and leaves out the control
+  bar, edit handles and "Choose Window…" boxes. The Stage window doesn't have to be open.
+- It only works on Windows 11, and the installer adds the camera to Windows (it asks for administrator
+  permission, as it already does for the firewall rules). Help › Collect Logs… includes the camera's log.
+- Not on the Mac yet: macOS only lets an app add a camera if it is signed through Apple's paid
+  Developer Program.
+
 ## December 3, 2026: Choose windows from Mirror Wall's own list, and the Stage remembers them (Mac and Windows)
 
 - Add › Window… on the Stage, and Send a Window to OBS, now open Mirror Wall's own list of open

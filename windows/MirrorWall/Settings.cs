@@ -106,6 +106,9 @@ internal sealed class Settings
     public StagePhones StagePhones { get; set; } = StagePhones.None;
     /// <summary>Whether the Stage shows its "Live demo" caption bar. Off until changed.</summary>
     public bool StageCaptionStandard { get; set; }
+    /// <summary>Whether the Stage is offered to Teams, Zoom and other apps as a camera ("Stage as Camera").
+    /// Off until turned on.</summary>
+    public bool StageAsCamera { get; set; }
     /// <summary>A random number made once per PC that goes into every slot's AirPlay device ID (see
     /// <see cref="SlotConfig.DeviceIdOn"/>), so slots on two computers on the same network never
     /// claim the same identity. 0 until first needed.</summary>

@@ -38,7 +38,15 @@ Name: "desktopicon"; Description: "Put Mirror Wall on the desktop"; GroupDescrip
 Name: "publicnetworks"; Description: "Also allow phones on Public networks (devices on the same Wi-Fi only)"; GroupDescription: "Network:"
 
 [Files]
-Source: "..\dist\MirrorWall\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\dist\MirrorWall\*"; DestDir: "{app}"; Excludes: "MirrorCamera.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
+; The Stage as a camera (Teams, Zoom): Windows' camera service loads this DLL, so it is registered
+; with Windows. It can be busy while an app has the camera open; then the new one replaces it at the
+; next restart.
+Source: "..\dist\MirrorWall\MirrorCamera.dll"; DestDir: "{app}"; Flags: ignoreversion regserver restartreplace uninsrestartdelete
+
+[Dirs]
+; The camera runs as a Windows service, which writes its log here for the user's app to collect.
+Name: "{commonappdata}\Mirror Wall"; Permissions: everyone-modify
 
 [Icons]
 Name: "{group}\Mirror Wall"; Filename: "{app}\MirrorWall.exe"

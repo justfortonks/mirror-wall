@@ -265,11 +265,13 @@ internal sealed class StageControls
             Menus.Item("Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption),
             Menus.Submenu("Background", menus.Background()),
             Menus.Item("Controls in Their Own Window", () => Stage.SetControlsPoppedOut(!Stage.ControlsPoppedOut), isChecked: Stage.ControlsPoppedOut),
+        }.Concat(Menus.StageCameraItems(store, owner())).Concat(new object[]
+        {
             Menus.Item("Screenshot All Phones", store.ScreenshotAll, enabled: store.Slots.Any(slot => slot.ShowsPicture)),
             new Separator(),
             Menus.Item("Show Wall", MainWindow.ShowMain),
             Menus.Item("Settings…", () => SettingsWindow.Show(owner(), store)),
-        });
+        }));
 
     // MARK: Scenes
 
