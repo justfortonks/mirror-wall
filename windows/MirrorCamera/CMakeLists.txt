@@ -22,4 +22,4 @@ target_link_libraries(MirrorCamera PRIVATE mfplat mf mfuuid advapi32 shell32 ole
 add_executable(MirrorCameraTest Test.cpp)
 target_compile_definitions(MirrorCameraTest PRIVATE _CRT_SECURE_NO_WARNINGS WIN32_LEAN_AND_MEAN NOMINMAX WINVER=0x0A00 _WIN32_WINNT=0x0A00 UNICODE _UNICODE)
 target_compile_options(MirrorCameraTest PRIVATE /W3 /utf-8)
-target_link_libraries(MirrorCameraTest PRIVATE mfplat mf mfuuid ole32 uuid)
+target_link_libraries(MirrorCameraTest PRIVATE mfplat mf mfreadwrite mfuuid ole32 uuid)

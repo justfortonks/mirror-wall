@@ -10,6 +10,7 @@
 #include <mfapi.h>
 #include <mferror.h>
 #include <mfidl.h>
+#include <mfreadwrite.h>
 #include <propidl.h>
 #include <atomic>
 #include <cstdio>
@@ -144,6 +145,131 @@ static int ExpectRedSample(IMFMediaStream *stream, bool yuy2) {
     return 1;
 }
 
+
+// Phase two, which only says what happened (a Windows without virtual cameras can't do it, and even one
+// with them may not let a build agent use them): adds the camera to Windows' list for real, finds it
+// the way Teams does, opens it through Frame Server and looks at a picture.
+static DWORD WINAPI Watchdog(LPVOID) {
+    Sleep(90000);
+    printf("VIRTUAL: gave up after 90 seconds\n");
+    fflush(stdout);
+    ExitProcess(0);
+}
+
+static void RunVirtualPhase(HMODULE dll) {
+    typedef int (*IntFn)();
+    auto supported = reinterpret_cast<IntFn>(GetProcAddress(dll, "mw_camera_supported"));
+    auto registered = reinterpret_cast<IntFn>(GetProcAddress(dll, "mw_camera_registered"));
+    auto start = reinterpret_cast<IntFn>(GetProcAddress(dll, "mw_camera_start"));
+    auto stop = reinterpret_cast<StopFn>(GetProcAddress(dll, "mw_camera_stop"));
+    auto send = reinterpret_cast<SendFn>(GetProcAddress(dll, "mw_camera_send"));
+    printf("VIRTUAL: supported=%d registered=%d\n", supported(), registered());
+    if (!supported()) {
+        printf("VIRTUAL: this Windows has no virtual cameras\n");
+        return;
+    }
+    CreateThread(nullptr, 0, Watchdog, nullptr, 0, nullptr);
+    int hr = start();
+    printf("VIRTUAL: mw_camera_start returned 0x%08x\n", static_cast<unsigned>(hr));
+    fflush(stdout);
+    if (hr != 0) return;
+
+    g_sending = true;
+    HANDLE sender = CreateThread(nullptr, 0, SendRed, reinterpret_cast<LPVOID>(send), 0, nullptr);
+
+    IMFActivate *found = nullptr;
+    for (int attempt = 0; attempt < 20 && !found; attempt++) {
+        IMFAttributes *query = nullptr;
+        MFCreateAttributes(&query, 1);
+        query->SetGUID(MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE, MF_DEVSOURCE_ATTRIBUTE_SOURCE_TYPE_VIDCAP_GUID);
+        IMFActivate **devices = nullptr;
+        UINT32 count = 0;
+        HRESULT enumerated = MFEnumDeviceSources(query, &devices, &count);
+        if (attempt == 0) printf("VIRTUAL: %u cameras listed (0x%08lx)\n", count, static_cast<unsigned long>(enumerated));
+        for (UINT32 i = 0; SUCCEEDED(enumerated) && i < count; i++) {
+            WCHAR *name = nullptr;
+            UINT32 length = 0;
+            if (SUCCEEDED(devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length))) {
+                if (attempt == 0) printf("VIRTUAL:   %ls\n", name);
+                if (!found && wcscmp(name, L"Mirror Wall Stage") == 0) {
+                    found = devices[i];
+                    found->AddRef();
+                }
+                CoTaskMemFree(name);
+            }
+            devices[i]->Release();
+        }
+        CoTaskMemFree(devices);
+        query->Release();
+        if (!found) Sleep(500);
+    }
+    if (!found) {
+        printf("VIRTUAL: the camera never appeared in the list\n");
+    } else {
+        printf("VIRTUAL: found Mirror Wall Stage in the camera list\n");
+        fflush(stdout);
+        IMFMediaSource *source = nullptr;
+        HRESULT hr2 = found->ActivateObject(__uuidof(IMFMediaSource), reinterpret_cast<void **>(&source));
+        printf("VIRTUAL: opening it returned 0x%08lx\n", static_cast<unsigned long>(hr2));
+        fflush(stdout);
+        if (SUCCEEDED(hr2)) {
+            IMFAttributes *options = nullptr;
+            MFCreateAttributes(&options, 1);
+            options->SetUINT32(MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, TRUE);
+            IMFSourceReader *reader = nullptr;
+            HRESULT hr3 = MFCreateSourceReaderFromMediaSource(source, options, &reader);
+            printf("VIRTUAL: source reader 0x%08lx\n", static_cast<unsigned long>(hr3));
+            if (SUCCEEDED(hr3)) {
+                IMFMediaType *rgb = nullptr;
+                MFCreateMediaType(&rgb);
+                rgb->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Video);
+                rgb->SetGUID(MF_MT_SUBTYPE, MFVideoFormat_RGB32);
+                HRESULT hr4 = reader->SetCurrentMediaType(MF_SOURCE_READER_FIRST_VIDEO_STREAM, nullptr, rgb);
+                printf("VIRTUAL: asked for RGB32: 0x%08lx\n", static_cast<unsigned long>(hr4));
+                rgb->Release();
+                bool sawRed = false;
+                DWORD start = GetTickCount();
+                int samples = 0;
+                while (GetTickCount() - start < 20000 && !sawRed) {
+                    DWORD flags = 0;
+                    IMFSample *sample = nullptr;
+                    HRESULT hr5 = reader->ReadSample(MF_SOURCE_READER_FIRST_VIDEO_STREAM, 0, nullptr, &flags, nullptr, &sample);
+                    if (FAILED(hr5)) {
+                        printf("VIRTUAL: ReadSample failed 0x%08lx\n", static_cast<unsigned long>(hr5));
+                        break;
+                    }
+                    if (!sample) continue;
+                    samples++;
+                    IMFMediaBuffer *buffer = nullptr;
+                    sample->ConvertToContiguousBuffer(&buffer);
+                    BYTE *data = nullptr;
+                    DWORD length = 0;
+                    if (buffer && SUCCEEDED(buffer->Lock(&data, nullptr, &length)) && length >= 4) {
+                        // Bottom-up or top-down, the middle of the picture is red.
+                        size_t middle = (static_cast<size_t>(length) / 2 / 4) * 4;
+                        printf("VIRTUAL: sample %d: pixel B=%d G=%d R=%d\n", samples, data[middle], data[middle + 1], data[middle + 2]);
+                        if (data[middle + 2] > 200 && data[middle] < 60) sawRed = true;
+                        buffer->Unlock();
+                    }
+                    if (buffer) buffer->Release();
+                    sample->Release();
+                }
+                printf(sawRed ? "VIRTUAL: Frame Server gave a red picture: the camera works\n" : "VIRTUAL: no red picture came through\n");
+                reader->Release();
+            }
+            if (options) options->Release();
+            found->ShutdownObject();
+            source->Shutdown();
+            source->Release();
+        }
+        found->Release();
+    }
+    g_sending = false;
+    WaitForSingleObject(sender, 3000);
+    stop();
+    printf("VIRTUAL: done\n");
+}
+
 int wmain(int argc, wchar_t **argv) {
     if (argc < 2) {
         printf("usage: MirrorCameraTest <MirrorCamera.dll>\n");
@@ -256,7 +382,9 @@ int wmain(int argc, wchar_t **argv) {
     g_sending = false;
     WaitForSingleObject(sender, 3000);
     stopAll();
-    MFShutdown();
     printf("OK\n");
+    fflush(stdout);
+    RunVirtualPhase(dll);
+    MFShutdown();
     return g_failures;
 }
