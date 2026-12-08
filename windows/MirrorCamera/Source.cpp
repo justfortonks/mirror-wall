@@ -619,6 +619,70 @@ STDMETHODIMP MediaSource::GetService(REFGUID, REFIID, LPVOID *object) {
     return MF_E_UNSUPPORTED_SERVICE;
 }
 
+// MARK: Activator
+
+Activator::Activator() {
+    InterlockedIncrement(&g_objectCount);
+}
+
+Activator::~Activator() {
+    InterlockedDecrement(&g_objectCount);
+}
+
+HRESULT Activator::Initialize() { return MFCreateAttributes(store_.Put(), 8); }
+
+STDMETHODIMP Activator::QueryInterface(REFIID riid, void **object) {
+    if (!object) return E_POINTER;
+    *object = nullptr;
+    if (IsEqualIID(riid, IID_IUnknown) || IsEqualIID(riid, __uuidof(IMFAttributes)) || IsEqualIID(riid, __uuidof(IMFActivate))) {
+        *object = static_cast<IMFActivate *>(this);
+        AddRef();
+        return S_OK;
+    }
+    wchar_t text[40];
+    GuidText(riid, text);
+    Log(L"Activator: asked for %s, which it doesn't have", text);
+    return E_NOINTERFACE;
+}
+
+STDMETHODIMP_(ULONG) Activator::AddRef() { return static_cast<ULONG>(InterlockedIncrement(&refs_)); }
+
+STDMETHODIMP_(ULONG) Activator::Release() {
+    LONG count = InterlockedDecrement(&refs_);
+    if (count == 0) delete this;
+    return static_cast<ULONG>(count);
+}
+
+// A new source each time. What Windows set on the activator (the camera's symbolic link and so on)
+// is added to the source's own attributes, as Microsoft's notes for custom media sources say.
+STDMETHODIMP Activator::ActivateObject(REFIID riid, void **object) {
+    if (!object) return E_POINTER;
+    *object = nullptr;
+    MediaSource *source = new (std::nothrow) MediaSource();
+    if (!source) return E_OUTOFMEMORY;
+    HRESULT hr = source->Initialize();
+    if (SUCCEEDED(hr)) {
+        Com<IMFAttributes> sourceAttributes;
+        if (SUCCEEDED(source->GetSourceAttributes(sourceAttributes.Put()))) {
+            UINT32 count = 0;
+            store_->GetCount(&count);
+            for (UINT32 index = 0; index < count; index++) {
+                GUID key = {};
+                PROPVARIANT value;
+                PropVariantInit(&value);
+                if (SUCCEEDED(store_->GetItemByIndex(index, &key, &value))) sourceAttributes->SetItem(key, value);
+                PropVariantClear(&value);
+            }
+        }
+        hr = source->QueryInterface(riid, object);
+    }
+    source->Release();
+    wchar_t text[40];
+    GuidText(riid, text);
+    Log(L"Activator: made the camera for %s (0x%08x)", text, static_cast<unsigned>(hr));
+    return hr;
+}
+
 // MARK: Class factory
 
 STDMETHODIMP CameraFactory::QueryInterface(REFIID riid, void **object) {
@@ -640,13 +704,24 @@ STDMETHODIMP CameraFactory::CreateInstance(IUnknown *outer, REFIID riid, void **
     if (!started) {
         started = SUCCEEDED(MFStartup(MF_VERSION, MFSTARTUP_LITE));
     }
+    wchar_t text[40];
+    GuidText(riid, text);
+    // Windows asks for the activator, which makes the source when it wants it. A caller that already
+    // knows it wants the source itself can have that.
+    if (IsEqualIID(riid, __uuidof(IMFActivate)) || IsEqualIID(riid, __uuidof(IMFAttributes)) || IsEqualIID(riid, IID_IUnknown)) {
+        Activator *activator = new (std::nothrow) Activator();
+        if (!activator) return E_OUTOFMEMORY;
+        HRESULT hr = activator->Initialize();
+        if (SUCCEEDED(hr)) hr = activator->QueryInterface(riid, object);
+        activator->Release();
+        Log(L"Factory: created the activator for %s (0x%08x)", text, static_cast<unsigned>(hr));
+        return hr;
+    }
     MediaSource *source = new (std::nothrow) MediaSource();
     if (!source) return E_OUTOFMEMORY;
     HRESULT hr = source->Initialize();
     if (SUCCEEDED(hr)) hr = source->QueryInterface(riid, object);
     source->Release();
-    wchar_t text[40];
-    GuidText(riid, text);
     Log(L"Factory: created the camera for %s (0x%08x)", text, static_cast<unsigned>(hr));
     return hr;
 }

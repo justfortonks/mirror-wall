@@ -296,10 +296,25 @@ int wmain(int argc, wchar_t **argv) {
 
     IClassFactory *factory = nullptr;
     CHECK(SUCCEEDED(getClassObject(kClsid, IID_IClassFactory, reinterpret_cast<void **>(&factory))), "no class factory");
+    // As Windows' Start() does: asks the class for an activator, which makes the camera.
+    static const GUID kTestKey = {0x5d6b1f3a, 0x2c47, 0x4a0e, {0x9b, 0x11, 0x77, 0x0a, 0x13, 0x5e, 0x9c, 0x42}};
+    IMFActivate *activate = nullptr;
+    hr = factory->CreateInstance(nullptr, __uuidof(IMFActivate), reinterpret_cast<void **>(&activate));
+    CHECK(SUCCEEDED(hr), "no activator: 0x%08lx", static_cast<unsigned long>(hr));
+    activate->SetUINT32(kTestKey, 42);
     IMFMediaSource *source = nullptr;
-    hr = factory->CreateInstance(nullptr, __uuidof(IMFMediaSource), reinterpret_cast<void **>(&source));
-    CHECK(SUCCEEDED(hr), "CreateInstance failed: 0x%08lx", static_cast<unsigned long>(hr));
+    hr = activate->ActivateObject(__uuidof(IMFMediaSource), reinterpret_cast<void **>(&source));
+    CHECK(SUCCEEDED(hr), "ActivateObject failed: 0x%08lx", static_cast<unsigned long>(hr));
+    CHECK(activate->ShutdownObject() == E_NOTIMPL && activate->DetachObject() == E_NOTIMPL, "ShutdownObject and DetachObject must say E_NOTIMPL");
+    Release(activate);
     printf("camera created\n");
+
+    // A caller that asks for the source itself gets it too.
+    IMFMediaSource *direct = nullptr;
+    hr = factory->CreateInstance(nullptr, __uuidof(IMFMediaSource), reinterpret_cast<void **>(&direct));
+    CHECK(SUCCEEDED(hr), "no direct source: 0x%08lx", static_cast<unsigned long>(hr));
+    direct->Shutdown();
+    Release(direct);
 
     IMFMediaSourceEx *sourceEx = nullptr;
     IUnknown *ks = nullptr;
@@ -318,6 +333,8 @@ int wmain(int argc, wchar_t **argv) {
 
     IMFAttributes *attributes = nullptr;
     CHECK(SUCCEEDED(sourceEx->GetSourceAttributes(&attributes)), "no source attributes");
+    UINT32 passedOn = 0;
+    CHECK(SUCCEEDED(attributes->GetUINT32(kTestKey, &passedOn)) && passedOn == 42, "what was set on the activator didn't reach the source");
     Release(attributes);
 
     for (int round = 0; round < 2; round++) {
