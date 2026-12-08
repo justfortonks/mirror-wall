@@ -20,7 +20,8 @@ void FrameFeed::Acquire() {
     Locked guard(lock_);
     if (users_++ > 0) return;
     stop_ = CreateEventW(nullptr, TRUE, FALSE, nullptr);
-    thread_ = CreateThread(nullptr, 0, ThreadMain, this, 0, nullptr);
+    // The thread keeps its own copy of the stop event: the members change as it is stopped and started.
+    thread_ = CreateThread(nullptr, 0, ThreadMain, new ThreadArgs{this, stop_}, 0, nullptr);
     Log(L"Feed: started");
 }
 
@@ -61,8 +62,10 @@ bool FrameFeed::Connected() {
     return connected_;
 }
 
-DWORD WINAPI FrameFeed::ThreadMain(LPVOID self) {
-    static_cast<FrameFeed *>(self)->Run();
+DWORD WINAPI FrameFeed::ThreadMain(LPVOID parameter) {
+    ThreadArgs args = *static_cast<ThreadArgs *>(parameter);
+    delete static_cast<ThreadArgs *>(parameter);
+    args.feed->Run(args.stop);
     return 0;
 }
 
@@ -78,7 +81,7 @@ HANDLE FrameFeed::Connect() {
     return pipe;
 }
 
-bool FrameFeed::ReadExact(HANDLE pipe, uint8_t *destination, DWORD size) {
+bool FrameFeed::ReadExact(HANDLE pipe, HANDLE stop, uint8_t *destination, DWORD size) {
     DWORD done = 0;
     while (done < size) {
         OVERLAPPED overlapped = {};
@@ -87,7 +90,7 @@ bool FrameFeed::ReadExact(HANDLE pipe, uint8_t *destination, DWORD size) {
         DWORD got = 0;
         if (!ReadFile(pipe, destination + done, size - done, &got, &overlapped)) {
             if (GetLastError() != ERROR_IO_PENDING) return false;
-            HANDLE waits[2] = {readEvent_, stop_};
+            HANDLE waits[2] = {readEvent_, stop};
             DWORD result = WaitForMultipleObjects(2, waits, FALSE, INFINITE);
             if (result != WAIT_OBJECT_0) {
                 CancelIoEx(pipe, &overlapped);
@@ -102,26 +105,26 @@ bool FrameFeed::ReadExact(HANDLE pipe, uint8_t *destination, DWORD size) {
     return true;
 }
 
-void FrameFeed::Run() {
+void FrameFeed::Run(HANDLE stop) {
     bool loggedWaiting = false;
-    while (WaitForSingleObject(stop_, 0) != WAIT_OBJECT_0) {
+    while (WaitForSingleObject(stop, 0) != WAIT_OBJECT_0) {
         HANDLE pipe = Connect();
         if (pipe == INVALID_HANDLE_VALUE) {
             if (!loggedWaiting) {
                 Log(L"Feed: waiting for Mirror Wall's pipe (error %lu)", GetLastError());
                 loggedWaiting = true;
             }
-            WaitForSingleObject(stop_, 250);
+            WaitForSingleObject(stop, 250);
             continue;
         }
         loggedWaiting = false;
         Header header = {};
-        if (!ReadExact(pipe, reinterpret_cast<uint8_t *>(&header), sizeof(header)) || header.magic != kMagic ||
+        if (!ReadExact(pipe, stop, reinterpret_cast<uint8_t *>(&header), sizeof(header)) || header.magic != kMagic ||
             header.version != kVersion || header.width != kWidth || header.height != kHeight) {
             Log(L"Feed: the app sent a header this camera can't use (magic %08x, version %u, %ux%u)", header.magic, header.version,
                 header.width, header.height);
             CloseHandle(pipe);
-            WaitForSingleObject(stop_, 1000);
+            WaitForSingleObject(stop, 1000);
             continue;
         }
         {
@@ -129,7 +132,7 @@ void FrameFeed::Run() {
             connected_ = true;
         }
         Log(L"Feed: connected to Mirror Wall (%ux%u)", header.width, header.height);
-        while (ReadExact(pipe, incoming_, kFrameBytes)) {
+        while (ReadExact(pipe, stop, incoming_, kFrameBytes)) {
             Locked guard(lock_);
             uint8_t *older = latest_;
             latest_ = incoming_;

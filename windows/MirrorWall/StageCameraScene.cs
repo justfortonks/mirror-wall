@@ -52,7 +52,9 @@ internal sealed class StageCameraScene
     public void Render(byte[] pixels)
     {
         Update();
-        host.UpdateLayout();
+        // Not in a window, so nothing else lays it out: the pictures have moved or changed size.
+        host.Measure(new Size(Width, Height));
+        host.Arrange(new Rect(0, 0, Width, Height));
         target.Clear();
         target.Render(host);
         target.CopyPixels(pixels, Width * 4, 0);

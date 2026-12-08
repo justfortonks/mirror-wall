@@ -24,10 +24,14 @@ public:
 
 private:
     FrameFeed();
-    static DWORD WINAPI ThreadMain(LPVOID self);
-    void Run();
+    struct ThreadArgs {
+        FrameFeed *feed;
+        HANDLE stop;
+    };
+    static DWORD WINAPI ThreadMain(LPVOID args);
+    void Run(HANDLE stop);
     HANDLE Connect();
-    bool ReadExact(HANDLE pipe, uint8_t *destination, DWORD size);
+    bool ReadExact(HANDLE pipe, HANDLE stop, uint8_t *destination, DWORD size);
 
     Lock lock_;
     int users_ = 0;
