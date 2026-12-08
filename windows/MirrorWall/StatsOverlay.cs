@@ -76,6 +76,7 @@ internal sealed class StatsOverlay : Border
             yield return ("Bitrate", Bitrate(stream.BitsPerSecond));
         }
         yield return ("Lag vs best", stats.Lag is double lag ? "+" + Milliseconds(lag) : "not reported");
+        if (stats.Decoder is { } decoder) yield return ("Decoder", decoder);
         yield return ("Decode", stream?.DecodeTime is double decode ? Milliseconds(decode) : "–");
         yield return ("Round trip", stats.RoundTrip is double trip ? Milliseconds(trip) : "–");
         if (stream != null)

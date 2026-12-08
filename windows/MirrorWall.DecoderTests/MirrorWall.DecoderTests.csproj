@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Tries the app's video decoder (VideoDecoder.cs, compiled in here) against real FFmpeg libraries:
+       software decoding, asking for the graphics card on a PC that may have none, and the fall back from a
+       card that stops working. Needs FFmpeg 9's libraries: set MIRRORWALL_FFMPEG_DIR to the folder holding
+       them (the receiver folder in CI). Not part of `dotnet test windows/MirrorCore.Tests`. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>MirrorWall.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.4" />
+    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MirrorCore\MirrorCore.csproj" />
+    <Compile Include="..\MirrorWall\VideoDecoder.cs" />
+    <Compile Include="..\MirrorWall\GpuAdapter.cs" />
+    <None Include="streams\*" CopyToOutputDirectory="PreserveNewest" LinkBase="streams" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+</Project>

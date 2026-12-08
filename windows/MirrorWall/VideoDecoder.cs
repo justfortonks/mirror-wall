@@ -47,37 +47,161 @@ public sealed class Picture
     }
 }
 
+/// <summary>What a test makes the decoder act as if the PC had, since the tests' machines may have no graphics card.</summary>
+internal enum GpuPretence
+{
+    /// <summary>The real thing: a Direct3D 11 device if there is one.</summary>
+    None,
+    /// <summary>A card that decodes: the processor's pictures count as the card's.</summary>
+    Works,
+    /// <summary>A card with no decoder for this video: the context has a card, but FFmpeg decodes on the processor.</summary>
+    Declined,
+}
+
 /// <summary>
-/// Decodes one slot's H.264 or H.265 frames with FFmpeg and converts each picture to BGRA.
-/// Created per codec: the slot makes a new one when the stream switches.
+/// Decodes one slot's H.264 or H.265 frames with FFmpeg and converts each picture to BGRA, on the
+/// graphics card where Windows lets it (Direct3D 11 video decoding) and on the processor where it
+/// doesn't. Created per codec: the slot makes a new one when the stream switches.
 ///
 /// Frames are decoded the moment they arrive, one at a time, with no reordering delay (iPhones
 /// don't use B-frames), which keeps the picture as current as the Mac's.
+///
+/// The graphics card does the decoding itself, which is the heavy part; the picture is then copied
+/// back to the computer's memory (everything else in the app, from the tile to the OBS feed and the
+/// recording, takes BGRA pixels from there) and turned into BGRA by the processor, as before.
+///
+/// It falls back to the processor by itself, so a PC where the GPU can't do this never loses its
+/// picture: when the card has no decoder for the video, FFmpeg just decodes it on the processor; and
+/// when the card's decoder fails (see <see cref="HardwareDecodeWatch"/>), a new processor decoder
+/// takes over, caught up on the frames since the last keyframe (<see cref="FrameReplay"/>).
 /// </summary>
 internal sealed unsafe class VideoDecoder : IDisposable
 {
     public VideoCodec Codec { get; }
+    /// <summary>Whether the pictures are coming from the graphics card now.</summary>
+    public bool OnGpu { get; private set; }
+    /// <summary>"GPU (D3D11)" or "CPU": where the pictures are decoded, for Stats for Nerds.</summary>
+    public string Description => OnGpu ? "GPU (D3D11)" : "CPU";
+
     private AVCodecContext* context;
     private AVFrame* frame;
+    /// <summary>The picture copied back from the graphics card, kept to reuse its memory.</summary>
+    private AVFrame* downloaded;
     private AVPacket* packet;
     private SwsContext* scaler;
     private (int Width, int Height, AVPixelFormat Format, AVColorSpace Space, AVColorRange Range) scalerInput;
     private bool waitingForKeyframe = true;
 
-    public VideoDecoder(VideoCodec codec)
+    private readonly Action<string>? notice;
+    /// <summary>For tests, which have no graphics card (see <see cref="GpuPretence"/>).</summary>
+    private GpuPretence pretence;
+    /// <summary>For tests: makes the pretend card produce nothing, as a failed one would.</summary>
+    internal bool PretendGpuBroken { get; set; }
+    /// <summary>Only while the context has a graphics card to decode on (it may still end up decoding on
+    /// the processor, if the card has no decoder for this video: see <see cref="NoteDecoder"/>).</summary>
+    private HardwareDecodeWatch? watch;
+    private FrameReplay? replay;
+    private bool announced;
+
+    /// <param name="useGpu">Try the graphics card first.</param>
+    /// <param name="notice">Told in a sentence, on the decoding thread, which decoder is in use and when it changes.</param>
+    /// <param name="pretence">Only for tests.</param>
+    internal VideoDecoder(VideoCodec codec, bool useGpu, Action<string>? notice = null, GpuPretence pretence = GpuPretence.None)
     {
         Codec = codec;
-        FFmpegLibraries.Load();
-        AVCodec* decoder = ffmpeg.avcodec_find_decoder(codec == VideoCodec.Hevc ? AVCodecID.AV_CODEC_ID_HEVC : AVCodecID.AV_CODEC_ID_H264);
-        if (decoder == null) throw new InvalidOperationException($"FFmpeg has no {codec} decoder");
-        context = ffmpeg.avcodec_alloc_context3(decoder);
-        context->flags |= ffmpeg.AV_CODEC_FLAG_LOW_DELAY;
-        // One thread: frame threading would hold each picture back a frame per extra thread.
-        context->thread_count = 1;
-        int status = ffmpeg.avcodec_open2(context, decoder, null);
-        if (status < 0) throw new InvalidOperationException($"couldn't open the {codec} decoder ({FFmpegLibraries.Describe(status)})");
+        this.notice = notice;
+        this.pretence = useGpu ? pretence : GpuPretence.None;
         frame = ffmpeg.av_frame_alloc();
+        downloaded = ffmpeg.av_frame_alloc();
         packet = ffmpeg.av_packet_alloc();
+        context = Open(useGpu, out string? gpuProblem, out bool hasDevice);
+        if (hasDevice)
+        {
+            watch = new HardwareDecodeWatch();
+            replay = new FrameReplay();
+        }
+        else if (useGpu)
+        {
+            notice?.Invoke($"Can't decode on the GPU ({gpuProblem}); decoding on the CPU instead.");
+            announced = true;
+        }
+    }
+
+    /// <summary>
+    /// Opens a decoder: with a Direct3D 11 device if asked and one can be made, else without. A failure
+    /// to open with the device is not an error: it is tried again without.
+    /// </summary>
+    private AVCodecContext* Open(bool useGpu, out string? gpuProblem, out bool hasDevice)
+    {
+        gpuProblem = null;
+        hasDevice = false;
+        AVCodec* decoder = ffmpeg.avcodec_find_decoder(Codec == VideoCodec.Hevc ? AVCodecID.AV_CODEC_ID_HEVC : AVCodecID.AV_CODEC_ID_H264);
+        if (decoder == null) throw new InvalidOperationException($"FFmpeg has no {Codec} decoder");
+        for (bool withDevice = useGpu; ; withDevice = false)
+        {
+            AVCodecContext* opened = ffmpeg.avcodec_alloc_context3(decoder);
+            opened->flags |= ffmpeg.AV_CODEC_FLAG_LOW_DELAY;
+            // One thread: frame threading would hold each picture back a frame per extra thread.
+            opened->thread_count = 1;
+            if (withDevice)
+            {
+                if (pretence == GpuPretence.None)
+                {
+                    AVBufferRef* device = null;
+                    int deviceStatus = ffmpeg.av_hwdevice_ctx_create(&device, AVHWDeviceType.AV_HWDEVICE_TYPE_D3D11VA, null, null, 0);
+                    if (deviceStatus < 0)
+                    {
+                        gpuProblem = FFmpegLibraries.Describe(deviceStatus);
+                        ffmpeg.avcodec_free_context(&opened);
+                        continue;
+                    }
+                    // The context takes the device (and frees it with itself).
+                    opened->hw_device_ctx = device;
+                }
+                // FFmpeg offers its choice of picture format to ChooseFormat, which takes Direct3D 11 when
+                // the card can decode this video.
+                opened->get_format = new AVCodecContext_get_format_func { Pointer = ChooseFormatPointer };
+            }
+            int status = ffmpeg.avcodec_open2(opened, decoder, null);
+            if (status < 0)
+            {
+                ffmpeg.avcodec_free_context(&opened);
+                if (!withDevice) throw new InvalidOperationException($"couldn't open the {Codec} decoder ({FFmpegLibraries.Describe(status)})");
+                gpuProblem = FFmpegLibraries.Describe(status);
+                continue;
+            }
+            hasDevice = withDevice;
+            return opened;
+        }
+    }
+
+    private static readonly AVCodecContext_get_format ChooseFormatCallback = ChooseFormat;
+    private static readonly IntPtr ChooseFormatPointer = Marshal.GetFunctionPointerForDelegate(ChooseFormatCallback);
+
+    /// <summary>
+    /// FFmpeg asks which picture format to decode to, offering the ones this video can use, best first.
+    /// Direct3D 11 means the graphics card; if it isn't offered (or was offered and then couldn't be
+    /// set up, which FFmpeg answers by asking again without it), the first ordinary format is taken,
+    /// which makes FFmpeg decode on the processor, as without a card.
+    /// </summary>
+    internal static AVPixelFormat ChooseFormat(AVCodecContext* context, AVPixelFormat* formats)
+    {
+        var firstOrdinary = AVPixelFormat.AV_PIX_FMT_NONE;
+        try
+        {
+            for (var format = formats; *format != AVPixelFormat.AV_PIX_FMT_NONE; format++)
+            {
+                if (*format == AVPixelFormat.AV_PIX_FMT_D3D11) return *format;
+                var description = ffmpeg.av_pix_fmt_desc_get(*format);
+                if (firstOrdinary == AVPixelFormat.AV_PIX_FMT_NONE && description != null && (description->flags & ffmpeg.AV_PIX_FMT_FLAG_HWACCEL) == 0)
+                    firstOrdinary = *format;
+            }
+        }
+        catch
+        {
+            // An exception can't cross back into FFmpeg; none is expected.
+        }
+        return firstOrdinary;
     }
 
     /// <summary>
@@ -86,37 +210,155 @@ internal sealed unsafe class VideoDecoder : IDisposable
     /// </summary>
     public Picture? Decode(VideoFrame videoFrame)
     {
+        bool isKeyframe = videoFrame.IsKeyframe;
         if (waitingForKeyframe)
         {
-            if (!videoFrame.IsKeyframe) return null;
+            if (!isKeyframe) return null;
             waitingForKeyframe = false;
         }
         // Access unit delimiters carry nothing the decoder needs.
         byte[] data = videoFrame.ToAnnexB(nal => !IsDelimiter(nal));
         if (data.Length == 0) return null;
 
+        replay?.Add(data, videoFrame.Timestamp, isKeyframe);
+        var picture = DecodeBytes(data, videoFrame.Timestamp, out bool failed);
+        if (watch != null)
+        {
+            watch.Record(picture != null, failed);
+            if (watch.Verdict is { } verdict)
+            {
+                picture?.Release();
+                return FallBackToCpu(verdict, videoFrame.Timestamp);
+            }
+        }
+        return picture;
+    }
+
+    private Picture? DecodeBytes(byte[] data, uint timestamp, out bool failed)
+    {
+        failed = false;
+        if (pretence == GpuPretence.Works && PretendGpuBroken)
+        {
+            failed = true;
+            return null;
+        }
         Picture? picture = null;
         fixed (byte* bytes = data)
         {
             packet->data = bytes;
             packet->size = data.Length;
-            packet->pts = videoFrame.Timestamp;
+            packet->pts = timestamp;
             int status = ffmpeg.avcodec_send_packet(context, packet);
             packet->data = null;
             packet->size = 0;
             // A damaged frame is dropped and decoding carries on: an iPhone may not send another
             // keyframe for a long time, so waiting for one could freeze a still screen.
-            if (status < 0 && status != ffmpeg.AVERROR(ffmpeg.EAGAIN)) return null;
+            if (status < 0 && status != ffmpeg.AVERROR(ffmpeg.EAGAIN))
+            {
+                failed = true;
+                return null;
+            }
         }
         while (true)
         {
             int status = ffmpeg.avcodec_receive_frame(context, frame);
-            if (status < 0) break; // EAGAIN: needs more data
+            if (status < 0)
+            {
+                // EAGAIN: it needs more data. Anything else is an error.
+                if (status != ffmpeg.AVERROR(ffmpeg.EAGAIN)) failed = true;
+                break;
+            }
             picture?.Release();
-            picture = Convert(frame, videoFrame.Timestamp);
+            picture = ConvertDecoded(frame, timestamp, ref failed);
             ffmpeg.av_frame_unref(frame);
         }
         return picture;
+    }
+
+    /// <summary>Takes a decoded frame, from the card or the processor, to a picture.</summary>
+    private Picture? ConvertDecoded(AVFrame* decoded, uint timestamp, ref bool failed)
+    {
+        bool onGpu = decoded->format == (int)AVPixelFormat.AV_PIX_FMT_D3D11;
+        if (pretence == GpuPretence.Works)
+        {
+            NoteDecoder(true);
+            return Convert(decoded, timestamp);
+        }
+        if (!onGpu)
+        {
+            NoteDecoder(false);
+            return Convert(decoded, timestamp);
+        }
+        // Copy the picture back from the card (an NV12 picture, usually). The destination is kept
+        // from one frame to the next while the size stays the same, so its memory is reused.
+        if (downloaded->buf[0] != null && (downloaded->width != decoded->width || downloaded->height != decoded->height))
+            ffmpeg.av_frame_unref(downloaded);
+        if (ffmpeg.av_hwframe_transfer_data(downloaded, decoded, 0) < 0)
+        {
+            ffmpeg.av_frame_unref(downloaded);
+            failed = true;
+            return null;
+        }
+        // The transfer carries the pixels only: the colour tags come from the decoded frame.
+        ffmpeg.av_frame_copy_props(downloaded, decoded);
+        NoteDecoder(true);
+        return Convert(downloaded, timestamp);
+    }
+
+    /// <summary>Says which decoder the pictures are coming from, the first time and whenever it changes.</summary>
+    private void NoteDecoder(bool onGpu)
+    {
+        if (announced && onGpu == OnGpu) return;
+        bool wasAnnounced = announced;
+        announced = true;
+        OnGpu = onGpu;
+        if (onGpu)
+        {
+            string adapter = GpuAdapter.DefaultName() is { } name ? $" ({name})" : "";
+            notice?.Invoke($"Decoding on the GPU{adapter}.");
+        }
+        else if (watch != null)
+        {
+            // The context has a card but FFmpeg is decoding on the processor: the card has no decoder for
+            // this video. Nothing to watch then.
+            notice?.Invoke(wasAnnounced ? "The GPU can't decode this video any more; decoding on the CPU instead."
+                                        : "The GPU can't decode this video; decoding on the CPU instead.");
+            watch = null;
+            replay = null;
+        }
+    }
+
+    /// <summary>
+    /// The graphics card's decoder isn't working: opens a decoder without it and catches it up on the
+    /// frames since the last keyframe, if they were all kept, and returns the picture they end on.
+    /// Otherwise it waits for the next keyframe.
+    /// </summary>
+    private Picture? FallBackToCpu(string reason, uint timestamp)
+    {
+        notice?.Invoke($"The GPU stopped decoding this video ({reason}); decoding on the CPU instead.");
+        var kept = replay;
+        watch = null;
+        replay = null;
+        var old = context;
+        ffmpeg.avcodec_free_context(&old);
+        pretence = GpuPretence.None;
+        context = Open(false, out _, out _);
+        OnGpu = false;
+        announced = true;
+        if (kept == null || !kept.CanReplay)
+        {
+            waitingForKeyframe = true;
+            return null;
+        }
+        Picture? last = null;
+        foreach (var replayed in kept.Frames)
+        {
+            var picture = DecodeBytes(replayed.Data, replayed.Timestamp, out _);
+            if (picture == null) continue;
+            last?.Release();
+            last = picture;
+        }
+        return last;
     }
 
     private bool IsDelimiter(byte[] nal) => Codec == VideoCodec.Hevc
@@ -164,43 +406,14 @@ internal sealed unsafe class VideoDecoder : IDisposable
         var frameToFree = frame;
         ffmpeg.av_frame_free(&frameToFree);
         frame = null;
+        var downloadedToFree = downloaded;
+        ffmpeg.av_frame_free(&downloadedToFree);
+        downloaded = null;
         var packetToFree = packet;
         ffmpeg.av_packet_free(&packetToFree);
         packet = null;
         var contextToFree = context;
         ffmpeg.avcodec_free_context(&contextToFree);
         context = null;
-    }
-}
-
-/// <summary>Finds FFmpeg's libraries, which ship in the app's "ffmpeg" folder.</summary>
-internal static class FFmpegLibraries
-{
-    private static bool loaded;
-
-    /// <summary>Uses the FFmpeg that comes with the receiver (MSYS2's build), or the one beside a
-    /// uxplay picked by hand.</summary>
-    public static void Load()
-    {
-        if (loaded) return;
-        var folders = new List<string> { Path.Combine(AppPaths.App, "receiver"), Path.Combine(AppPaths.App, "ffmpeg") };
-        if (Path.GetDirectoryName(SlotStore.LocateUxPlay(Settings.Current.UxPlayPath)) is { } uxplayFolder) folders.Add(uxplayFolder);
-        string folder = folders.FirstOrDefault(candidate => Directory.Exists(candidate) && Directory.EnumerateFiles(candidate, "avcodec-*.dll").Any())
-            ?? AppPaths.App;
-        ffmpeg.RootPath = folder;
-        // So the libraries FFmpeg's own libraries load are found in the same folder.
-        SetDllDirectory(folder);
-        loaded = true;
-    }
-
-    [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
-    private static extern bool SetDllDirectory(string path);
-
-    public static unsafe string Describe(int status)
-    {
-        const int size = 256;
-        byte* buffer = stackalloc byte[size];
-        ffmpeg.av_strerror(status, buffer, size);
-        return Marshal.PtrToStringUTF8((IntPtr)buffer) ?? status.ToString();
     }
 }

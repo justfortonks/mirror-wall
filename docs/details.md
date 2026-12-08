@@ -142,7 +142,9 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   with the phone's timestamp for it, relative to the best this connection has seen: it reads
   about +0 ms and rises if the stream falls behind. The absolute phone-to-Mac delay can't be read
   from the timestamps, which run ahead of the Mac's clock by a fixed amount that differs per
-  phone (60–100 ms in testing). **Decode** is the Mac's time from a frame arriving to it going on
+  phone (60–100 ms in testing). **Decoder** says where the video is decoded (the Mac's graphics
+  hardware, or on Windows the PC's graphics card, or its processor when the card can't).
+  **Decode** is the Mac's time from a frame arriving to it going on
   screen. iOS only sends frames when the screen
   changes, so a still screen shows few frames per second. Losses are packets dropped between
   uxplay and the app; the phone's own connection to the Mac is TCP and doesn't lose any.

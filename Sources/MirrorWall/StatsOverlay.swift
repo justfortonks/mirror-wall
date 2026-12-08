@@ -100,6 +100,10 @@ struct StatsOverlay: View {
             rows.append(Row(label: "Bitrate", value: Self.bitrate(stream.bitsPerSecond)))
         }
         rows.append(Row(label: "Lag vs best", value: stats.lag.map { "+" + Self.milliseconds($0) } ?? "not reported"))
+        if stats.codec != nil {
+            // VideoToolbox decodes on the Mac's graphics hardware (the Windows app shows "GPU (D3D11)", or "CPU" when it can't).
+            rows.append(Row(label: "Decoder", value: "GPU (VideoToolbox)"))
+        }
         rows.append(Row(label: "Decode", value: stream?.macTime.map(Self.milliseconds) ?? "–"))
         rows.append(Row(label: "Round trip", value: stats.roundTrip.map(Self.milliseconds) ?? "–"))
         if let stream {
