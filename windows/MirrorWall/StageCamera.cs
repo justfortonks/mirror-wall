@@ -20,7 +20,8 @@ internal sealed class StageCamera
     /// <summary>What apps call the camera. The Stage's own camera list leaves it out.</summary>
     public const string CameraName = "Mirror Wall Stage";
 
-    public static bool IsOwnCamera(string name) => string.Equals(name, CameraName, StringComparison.OrdinalIgnoreCase);
+    // Windows may add its own suffix, e.g. "Mirror Wall Stage (Windows Virtual Camera)".
+    public static bool IsOwnCamera(string name) => name.StartsWith(CameraName, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>False before Windows 11, or if the app was built without MirrorCamera.dll: the menu item is hidden.</summary>
     public static bool IsAvailable { get; } = DetectAvailability();

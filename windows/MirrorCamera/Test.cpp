@@ -191,7 +191,7 @@ static void RunVirtualPhase(HMODULE dll) {
             UINT32 length = 0;
             if (SUCCEEDED(devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length))) {
                 if (attempt == 0) printf("VIRTUAL:   %ls\n", name);
-                if (!found && wcscmp(name, L"Mirror Wall Stage") == 0) {
+                if (!found && wcsstr(name, L"Mirror Wall Stage") != nullptr) {
                     found = devices[i];
                     found->AddRef();
                 }
