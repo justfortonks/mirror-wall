@@ -166,7 +166,9 @@ public sealed unsafe class DecoderTests
         var processor = Decode(frames, useGpu: false);
         var run = Decode(frames, useGpu: true, GpuPretence.Works);
         Assert.Equal(Hashes(processor), Hashes(run));
-        Assert.Equal(new[] { "Decoding on the GPU." }, run.Notices);
+        // The adapter's name comes after it on Windows ("Decoding on the GPU (Intel(R) UHD Graphics)."), and not elsewhere.
+        var notice = Assert.Single(run.Notices);
+        Assert.StartsWith("Decoding on the GPU", notice);
         Assert.Equal("GPU (D3D11)", run.Description);
     }
 

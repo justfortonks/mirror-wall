@@ -99,7 +99,7 @@ jobs:
         shell: pwsh
         env:
           MIRRORWALL_FFMPEG_DIR: ${{ github.workspace }}\windows\dist\MirrorWall\receiver
-        run: dotnet test windows/MirrorWall.DecoderTests
+        run: dotnet test windows/MirrorWall.DecoderTests --logger "console;verbosity=detailed"
 
       - name: Build the app
         shell: pwsh
