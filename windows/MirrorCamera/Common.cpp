@@ -76,6 +76,12 @@ void Log(const wchar_t *format, ...) {
     ReleaseSRWLockExclusive(&g_logLock);
 }
 
+void GuidText(const GUID &guid, wchar_t *text) {
+    _snwprintf(text, 40, L"{%08lX-%04X-%04X-%02X%02X-%02X%02X%02X%02X%02X%02X}", guid.Data1, guid.Data2, guid.Data3, guid.Data4[0], guid.Data4[1],
+               guid.Data4[2], guid.Data4[3], guid.Data4[4], guid.Data4[5], guid.Data4[6], guid.Data4[7]);
+    text[39] = 0;
+}
+
 // MARK: Pixel formats
 
 static inline uint8_t Clamp(int value) { return static_cast<uint8_t>(value < 0 ? 0 : (value > 255 ? 255 : value)); }

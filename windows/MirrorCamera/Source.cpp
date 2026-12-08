@@ -89,6 +89,9 @@ STDMETHODIMP MediaStream::QueryInterface(REFIID riid, void **object) {
         AddRef();
         return S_OK;
     }
+    wchar_t text[40];
+    GuidText(riid, text);
+    Log(L"Stream: asked for %s, which it doesn't have", text);
     return E_NOINTERFACE;
 }
 
@@ -414,6 +417,9 @@ STDMETHODIMP MediaSource::QueryInterface(REFIID riid, void **object) {
     } else if (IsEqualIID(riid, __uuidof(IMFGetService))) {
         *object = static_cast<IMFGetService *>(this);
     } else {
+        wchar_t text[40];
+        GuidText(riid, text);
+        Log(L"Source: asked for %s, which it doesn't have", text);
         return E_NOINTERFACE;
     }
     AddRef();
@@ -639,7 +645,9 @@ STDMETHODIMP CameraFactory::CreateInstance(IUnknown *outer, REFIID riid, void **
     HRESULT hr = source->Initialize();
     if (SUCCEEDED(hr)) hr = source->QueryInterface(riid, object);
     source->Release();
-    Log(L"Factory: created the camera (0x%08x)", static_cast<unsigned>(hr));
+    wchar_t text[40];
+    GuidText(riid, text);
+    Log(L"Factory: created the camera for %s (0x%08x)", text, static_cast<unsigned>(hr));
     return hr;
 }
 

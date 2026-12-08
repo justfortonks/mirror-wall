@@ -41,6 +41,9 @@ struct Header {
 // Service where nothing else can be seen, so this is how its problems get found.
 void Log(const wchar_t *format, ...);
 
+// "{xxxxxxxx-...}" for the log; `text` takes at least 40 characters.
+void GuidText(const GUID &guid, wchar_t *text);
+
 // Pixel formats.
 void BgraToNv12(const uint8_t *bgra, int stride, int width, int height, uint8_t *nv12);
 void Nv12ToYuy2(const uint8_t *nv12, int width, int height, uint8_t *yuy2, int yuy2Pitch);
