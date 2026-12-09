@@ -151,7 +151,7 @@ final class StageCamera: ObservableObject {
         let alert = NSAlert()
         alert.alertStyle = .warning
         alert.messageText = "Stage as Camera"
-        alert.informativeText = StageCameraInstaller.explain(error) + "\n\nHelp › Collect Logs… saves what happened."
+        alert.informativeText = StageCameraInstaller.explain(error) + "\n\nFile › Collect Logs… saves what happened."
         alert.addButton(withTitle: "OK")
         alert.runModal()
     }
@@ -662,7 +662,7 @@ final class StageCameraPool: @unchecked Sendable {
 
 // MARK: - Log
 
-/// ~/Library/Logs/MirrorWall/camera.log: what the camera did, collected by Help › Collect Logs….
+/// ~/Library/Logs/MirrorWall/camera.log: what the camera did, collected by File › Collect Logs….
 final class StageCameraLog {
     static let shared = StageCameraLog()
 
