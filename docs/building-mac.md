@@ -118,8 +118,9 @@ Set up once, on the Mac that holds the key:
 3. In App Store Connect › Users and Access › Integrations › App Store Connect API, make a team key with
    the Developer role. Download its `AuthKey_XXXX.p8` (once only) and note the Key ID and the Issuer ID.
 4. `scripts/make-developer-id-secrets.sh --certificate … --profile … --notary-key …` writes the secrets
-   as text files. Add them as repository secrets: `MAC_SIGNING_P12_BASE64`, `MAC_SIGNING_P12_PASSWORD`
-   (replacing the self-made certificate's), `MAC_PROVISIONING_PROFILE_BASE64`, `MAC_NOTARY_KEY_BASE64`,
+   as text files. Add them as repository secrets: `MAC_DEVELOPER_ID_P12_BASE64`, `MAC_DEVELOPER_ID_P12_PASSWORD`
+   (kept apart from the self-made certificate's, so branches that expect that one still build),
+   `MAC_PROVISIONING_PROFILE_BASE64`, `MAC_NOTARY_KEY_BASE64`,
    `MAC_NOTARY_KEY_ID` and `MAC_NOTARY_ISSUER_ID`. Then delete the text files.
 
 The Release workflow then signs everything with the hardened runtime, builds the camera in, has Apple

@@ -58,13 +58,15 @@ jobs:
 
       # With the MAC_SIGNING_P12_BASE64 and MAC_SIGNING_P12_PASSWORD secrets the app is signed with a
       # certificate, so macOS keeps its permissions across updates; without them it's signed ad hoc, as
-      # before. A Developer ID Application certificate (scripts/make-developer-id-secrets.sh) plus
+      # before. A Developer ID Application certificate (MAC_DEVELOPER_ID_P12_*, scripts/make-developer-id-secrets.sh) plus
       # MAC_PROVISIONING_PROFILE_BASE64 also gives the app the Stage camera, and plus the MAC_NOTARY_*
       # secrets has Apple notarize the DMG (not on pull requests: that takes minutes and Apple counts them).
       - name: Set up Mac code signing
         env:
           MAC_SIGNING_P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
           MAC_SIGNING_P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+          MAC_DEVELOPER_ID_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
+          MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
           MAC_PROVISIONING_PROFILE_BASE64: ${{ secrets.MAC_PROVISIONING_PROFILE_BASE64 }}
           MAC_NOTARY_KEY_BASE64: ${{ github.event_name != 'pull_request' && secrets.MAC_NOTARY_KEY_BASE64 || '' }}
           MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}

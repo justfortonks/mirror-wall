@@ -270,7 +270,8 @@ if [ "$SIGN_IDENTITY" != "-" ]; then
         fi
         echo "Signed for distribution (Developer ID, team $TEAM) with certificate $SIGN_IDENTITY"
     else
-        if ! grep -q 'certificate leaf = H"' <<<"$REQUIREMENT"; then
+        # (A Developer ID certificate without a profile, no camera: its requirement names Apple's chain.)
+        if ! grep -q 'certificate leaf = H"' <<<"$REQUIREMENT" && ! grep -q 'anchor apple generic' <<<"$REQUIREMENT"; then
             echo "error: the app was signed, but not in a way that names the certificate:" >&2
             echo "$REQUIREMENT" >&2
             exit 1

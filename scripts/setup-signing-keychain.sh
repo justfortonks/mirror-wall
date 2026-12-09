@@ -8,7 +8,8 @@
 # when that exists (the Release workflow), otherwise as `export` lines on standard output.
 #
 # With a Developer ID Application certificate (a paid Apple Developer account: the Stage camera needs
-# one) it also sets up what the camera and Apple's notarization need, from more secrets:
+# one; its secrets are MAC_DEVELOPER_ID_P12_BASE64 and MAC_DEVELOPER_ID_P12_PASSWORD, used instead of
+# the two above when they exist) it also sets up what the camera and Apple's notarization need, from more secrets:
 #   MAC_PROVISIONING_PROFILE_BASE64   the Developer ID provisioning profile (base64 of the .provisionprofile)
 #   MAC_NOTARY_KEY_BASE64             the App Store Connect API key (base64 of AuthKey_XXXX.p8)
 #   MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER_ID
@@ -18,6 +19,12 @@
 # keychain is also put on the search list, which codesign needs to find the certificate.
 set -euo pipefail
 
+# A Developer ID certificate has secrets of its own, so branches that still expect the self-made one
+# keep working with theirs; where both exist, this one wins.
+if [ -n "${MAC_DEVELOPER_ID_P12_BASE64:-}" ]; then
+    MAC_SIGNING_P12_BASE64="$MAC_DEVELOPER_ID_P12_BASE64"
+    MAC_SIGNING_P12_PASSWORD="${MAC_DEVELOPER_ID_P12_PASSWORD:-}"
+fi
 if [ -z "${MAC_SIGNING_P12_BASE64:-}" ]; then
     echo "note: no MAC_SIGNING_P12_BASE64, so this build is signed ad hoc (macOS will ask for permissions again after updating)." >&2
     exit 0

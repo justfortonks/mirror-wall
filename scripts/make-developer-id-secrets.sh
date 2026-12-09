@@ -60,12 +60,12 @@ PASSWORD="$("$OPENSSL" rand -hex 16)"
 "$OPENSSL" pkcs12 -export -name "Mirror Wall Developer ID" -inkey "$OUT/developer-id.key" -in "$WORK/cert.pem" \
     -certfile "$WORK/ca.pem" -out "$OUT/developer-id.p12" -passout "pass:$PASSWORD"
 
-base64 -i "$OUT/developer-id.p12" | tr -d '\n' > "$OUT/MAC_SIGNING_P12_BASE64.txt"
-printf '%s' "$PASSWORD" > "$OUT/MAC_SIGNING_P12_PASSWORD.txt"
+base64 -i "$OUT/developer-id.p12" | tr -d '\n' > "$OUT/MAC_DEVELOPER_ID_P12_BASE64.txt"
+printf '%s' "$PASSWORD" > "$OUT/MAC_DEVELOPER_ID_P12_PASSWORD.txt"
 base64 -i "$PROFILE" | tr -d '\n' > "$OUT/MAC_PROVISIONING_PROFILE_BASE64.txt"
 base64 -i "$NOTARY_KEY" | tr -d '\n' > "$OUT/MAC_NOTARY_KEY_BASE64.txt"
 chmod 600 "$OUT"/*
-if command -v pbcopy >/dev/null; then pbcopy < "$OUT/MAC_SIGNING_P12_BASE64.txt"; fi
+if command -v pbcopy >/dev/null; then pbcopy < "$OUT/MAC_DEVELOPER_ID_P12_BASE64.txt"; fi
 
 # What the profile says, so a wrong one is found now and not in a build.
 security cms -D -i "$PROFILE" > "$WORK/profile.plist"
@@ -77,4 +77,4 @@ echo "Team: $TEAM"
 echo "Profile is for: $APPID (should be $TEAM.com.justfortonks.mirrorwall)"
 echo "Profile allows system extensions: $SYSEXT (should be true)"
 echo "Certificate: $SUBJECT"
-echo "Secrets to add: MAC_SIGNING_P12_BASE64, MAC_SIGNING_P12_PASSWORD, MAC_PROVISIONING_PROFILE_BASE64, MAC_NOTARY_KEY_BASE64, plus MAC_NOTARY_KEY_ID and MAC_NOTARY_ISSUER_ID typed in by hand."
+echo "Secrets to add: MAC_DEVELOPER_ID_P12_BASE64, MAC_DEVELOPER_ID_P12_PASSWORD, MAC_PROVISIONING_PROFILE_BASE64, MAC_NOTARY_KEY_BASE64, plus MAC_NOTARY_KEY_ID and MAC_NOTARY_ISSUER_ID typed in by hand."
