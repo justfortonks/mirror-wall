@@ -543,7 +543,7 @@ final class StageCameraSource: ObservableObject {
 }
 
 /// Keeps the newest picture a camera sends.
-final class CameraFrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate {
+final class CameraFrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
     let output = AVCaptureVideoDataOutput()
     private let lock = NSLock()
     private var newest: CVPixelBuffer?

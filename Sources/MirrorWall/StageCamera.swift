@@ -22,7 +22,7 @@ import SystemExtensions
 @MainActor
 final class StageCamera: ObservableObject {
     /// What apps list the camera as, on both computers.
-    static let cameraName = "Mirror Wall Stage"
+    nonisolated static let cameraName = "Mirror Wall Stage"
     static let extensionIdentifier = "com.justfortonks.mirrorwall.camera-extension"
     private static let wantedKey = "stageAsCamera"
 
@@ -325,7 +325,7 @@ final class StageCameraInstaller: NSObject, OSSystemExtensionRequestDelegate {
 
 /// The connection to the camera's sink stream, through Core Media I/O: pictures put into its queue
 /// come out of the camera. Used from one queue only.
-final class StageCameraSink {
+final class StageCameraSink: @unchecked Sendable {
     enum SendResult {
         case sent
         /// Nobody is taking pictures out: no app has the camera open.
@@ -489,9 +489,9 @@ struct StageCameraScene {
 /// (StageController.placedItems), so the camera shows what the Stage shows, minus the controls.
 @MainActor
 final class StageCameraCompositor {
-    static let width = 1280
-    static let height = 720
-    private static let canvas = CGRect(x: 0, y: 0, width: width, height: height)
+    nonisolated static let width = 1280
+    nonisolated static let height = 720
+    private nonisolated static let canvas = CGRect(x: 0, y: 0, width: width, height: height)
 
     private var backdropKey: String?
     private var backdrop: CIImage?
