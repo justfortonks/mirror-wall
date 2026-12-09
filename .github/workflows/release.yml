@@ -56,13 +56,19 @@ jobs:
       - name: Install build tools
         run: brew install cmake pkgconf libplist openssl@3 gstreamer
 
-      # With the MAC_SIGNING_P12_BASE64 and MAC_SIGNING_P12_PASSWORD secrets (scripts/make-mac-signing-cert.sh)
-      # the app is signed with Mirror Wall's own certificate, so macOS keeps its permissions across
-      # updates. Without them it's signed ad hoc, as before.
+      # With the MAC_SIGNING_P12_BASE64 and MAC_SIGNING_P12_PASSWORD secrets the app is signed with a
+      # certificate, so macOS keeps its permissions across updates; without them it's signed ad hoc, as
+      # before. A Developer ID Application certificate (scripts/make-developer-id-secrets.sh) plus
+      # MAC_PROVISIONING_PROFILE_BASE64 also gives the app the Stage camera, and plus the MAC_NOTARY_*
+      # secrets has Apple notarize the DMG (not on pull requests: that takes minutes and Apple counts them).
       - name: Set up Mac code signing
         env:
           MAC_SIGNING_P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
           MAC_SIGNING_P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
+          MAC_PROVISIONING_PROFILE_BASE64: ${{ secrets.MAC_PROVISIONING_PROFILE_BASE64 }}
+          MAC_NOTARY_KEY_BASE64: ${{ github.event_name != 'pull_request' && secrets.MAC_NOTARY_KEY_BASE64 || '' }}
+          MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
+          MAC_NOTARY_ISSUER_ID: ${{ secrets.MAC_NOTARY_ISSUER_ID }}
         run: scripts/setup-signing-keychain.sh "$RUNNER_TEMP/signing"
 
       - name: Build UxPlay with Mirror Wall's patches
@@ -85,12 +91,43 @@ jobs:
           test -d MirrorWall.app/Contents/Frameworks/Syphon.framework
           cat MirrorWall.app/Contents/Resources/receiver/licenses/README.txt
 
+      # A Developer ID build: what Apple and macOS will look at, in the log, and whether the signed app starts.
+      - name: Check the signed app
+        if: env.MIRRORWALL_PROVISIONING_PROFILE != ''
+        run: |
+          codesign --verify --deep --strict --verbose=2 MirrorWall.app
+          codesign -dvv MirrorWall.app 2>&1 | grep -E "Identifier|Authority|TeamIdentifier|flags|Timestamp"
+          codesign -d --entitlements - MirrorWall.app 2>&1
+          EXT=MirrorWall.app/Contents/Library/SystemExtensions/com.justfortonks.mirrorwall.camera-extension.systemextension
+          test -d "$EXT"
+          codesign -dvv "$EXT" 2>&1 | grep -E "Identifier|Authority|TeamIdentifier|flags"
+          codesign -d --entitlements - "$EXT" 2>&1
+          plutil -p "$EXT/Contents/Info.plist"
+          if [ -n "${MIRRORWALL_NOTARY_KEY:-}" ]; then
+            spctl --assess --type execute --verbose=4 MirrorWall.app
+            xcrun stapler validate MirrorWall.app
+            xcrun stapler validate MirrorWall.dmg
+            echo notarized > notarized.txt
+          fi
+          # A provisioning profile that doesn't match the certificate makes macOS kill the app at once.
+          MirrorWall.app/Contents/MacOS/MirrorWall > launch.log 2>&1 &
+          PID=$!
+          sleep 10
+          if kill -0 "$PID" 2>/dev/null; then
+            echo "The signed app started and kept running."
+            kill "$PID" || true
+          else
+            echo "::warning::The signed app didn't keep running; its output follows."
+            cat launch.log
+          fi
+
       - uses: actions/upload-artifact@v4
         with:
           name: MirrorWall
           path: |
             MirrorWall.dmg
             build/UxPlay-source-*.tar.gz
+            notarized.txt
 
   windows:
     if: startsWith(github.ref, 'refs/tags/') || inputs.publish
@@ -172,7 +209,7 @@ jobs:
 
           **Download [MirrorWall.dmg](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWall.dmg)**, open it and drag Mirror Wall to Applications.
 
-          The app isn't signed by a registered Apple developer, so the first time you open it macOS blocks it: go to System Settings › Privacy & Security, find the message about Mirror Wall and click **Open Anyway**. This is needed once per Mac. When it asks to find devices on your local network, allow it.
+          @@MACNOTE@@
 
           Needs an Apple Silicon Mac with macOS 26 or later. Then on each iPhone (same Wi-Fi): Control Center › Screen Mirroring › pick "Mirror Wall 1" or another slot.
 
@@ -195,6 +232,12 @@ jobs:
           Mirror Wall is free software under the GNU GPL v3. Its receiver is UxPlay; the exact UxPlay source it was built from, with Mirror Wall's patches, is attached below. See "Licenses and Source Code.txt" in the DMG or the Windows install folder.
           NOTES
           sed -i "s/TAG/$TAG/g" notes.md
+          if [[ -f notarized.txt ]]; then
+            MAC_NOTE="Mirror Wall is signed by its developer and checked by Apple, so it opens normally. When it asks to find devices on your local network, allow it. Keep it in the Applications folder: Stage as Camera (View menu) needs that to add its camera, and macOS asks for your OK once."
+          else
+            MAC_NOTE="The app isn't signed by a registered Apple developer, so the first time you open it macOS blocks it: go to System Settings › Privacy & Security, find the message about Mirror Wall and click **Open Anyway**. This is needed once per Mac. When it asks to find devices on your local network, allow it."
+          fi
+          MAC_NOTE="$MAC_NOTE" python3 -c 'import os; t = open("notes.md").read().replace("@@MACNOTE@@", os.environ["MAC_NOTE"]); open("notes.md", "w").write(t)'
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz --clobber
           else

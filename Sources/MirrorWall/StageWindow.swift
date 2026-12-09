@@ -219,6 +219,7 @@ struct StageView: View {
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
             }
+            StageCameraItems(camera: store.camera)
             Divider()
             Button("Show Wall") { MainWindow.show() }
             Button("Close Stage", action: onClose)
@@ -444,6 +445,7 @@ private struct StageControls: View {
                 get: { stage.controlsPoppedOut },
                 set: { stage.setControlsPoppedOut($0) }
             ))
+            StageCameraItems(camera: store.camera)
             Button("Screenshot All Phones") { store.screenshotAll() }
             Divider()
             Button("Show Wall") { MainWindow.show() }
@@ -1101,7 +1103,7 @@ private struct StageEmptyState: View {
 }
 
 /// The strip along the stage's bottom: "Live demo · Demo iPhone & Scanner", by slot name.
-private struct StageCaption: View {
+struct StageCaption: View {
     @CurrentTheme private var theme
     let phones: [Slot]
     let height: CGFloat
@@ -1287,6 +1289,7 @@ struct StageCommands: Commands {
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
             }
+            StageCameraItems(camera: store.camera)
         }
     }
 }

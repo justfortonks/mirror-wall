@@ -71,6 +71,8 @@ final class SlotStore: ObservableObject {
     @Published private(set) var keepsMacAwake: Bool
     /// What's on the Stage window and where: phones, Mac windows and cameras, and saved layouts.
     let stage: StageController
+    /// The Stage as a camera for Teams, Zoom and other apps (StageCamera.swift).
+    lazy var camera = StageCamera(stage: stage)
 
     private let defaults = UserDefaults.standard
     private let slotsKey = "slots"
@@ -788,6 +790,7 @@ final class SlotStore: ObservableObject {
 
     func prepareForTermination() {
         terminating = true
+        camera.shutdown()
     }
 
     private var windowTitles: [Int: String] {
