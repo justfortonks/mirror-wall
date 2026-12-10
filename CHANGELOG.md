@@ -5,6 +5,14 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 10, 2026: The Stage's controls stack down the left side (Mac and Windows)
+
+- Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top
+  to bottom in the same sections as the controls' own window (Scenes, On the Stage, Arrange, Phones), and
+  they fade out again when the mouse leaves. Every button is labelled, including More and Stage as Camera.
+  In a short Stage window the card scrolls. The one bar along the top is gone. **Controls in Their Own
+  Window** (More menu, right-click) still moves them out of the Stage altogether.
+
 ## December 8, 2026: The Stage as a camera for Teams and Zoom (Mac and Windows 11), and Mac builds Apple has checked
 
 - **Stage as Camera** (View menu, the Stage's right-click menu and its More menu) adds a camera called

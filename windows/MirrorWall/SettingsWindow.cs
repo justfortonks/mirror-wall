@@ -126,7 +126,7 @@ internal sealed class SettingsWindow : Window
             Dispatcher.BeginInvoke(() => store.SetStagePhones(chosen));
         };
         content.Children.Add(stagePhones);
-        Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
+        Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
         if (StageCamera.IsAvailable)
         {

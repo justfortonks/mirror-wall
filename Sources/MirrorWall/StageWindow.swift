@@ -88,7 +88,7 @@ final class StageControlsPanel: NSObject, NSWindowDelegate {
     private static let autosaveName = "MacMirror stage controls"
 
     init(store: SlotStore) {
-        let controller = NSHostingController(rootView: StageControlsHost(stage: store.stage, store: store, inPanel: true))
+        let controller = NSHostingController(rootView: StageControlsHost(stage: store.stage, store: store, docked: false))
         controller.sizingOptions = [.preferredContentSize]
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 60), styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: true)
         super.init()
@@ -175,14 +175,16 @@ struct StageView: View {
                         .frame(width: proxy.size.width, height: captionHeight)
                         .offset(y: proxy.size.height - captionHeight)
                 }
-                StageControlsHost(stage: stage, store: store, inPanel: false)
+                // Down the left side, stacked in sections like the controls' own window; scrolls when
+                // the Stage window is too short for all of it.
+                StageControlsHost(stage: stage, store: store, docked: true)
                     .environment(\.hoverLabelsEnabled, showsControls)
                     .onHover { inside in
                         overControls = inside
                         if inside { showControls() } else { scheduleHide() }
                     }
-                    .frame(width: proxy.size.width)
-                    .offset(y: 36)
+                    .frame(maxHeight: max(120, area.height - 36 - 12), alignment: .top)
+                    .offset(x: 12, y: 36)
                     .opacity(showsControls ? 1 : 0)
                     .allowsHitTesting(showsControls)
             }
@@ -245,29 +247,30 @@ struct StageView: View {
 
 // MARK: - The control bar
 
-/// The control bar, on the Stage or in its own window.
+/// The controls, down the Stage's left side (`docked`) or in their own window.
 struct StageControlsHost: View {
     @ObservedObject var stage: StageController
     @ObservedObject var store: SlotStore
-    let inPanel: Bool
+    let docked: Bool
 
     var body: some View {
         // The Stage controller sends a change whenever any slot changes, so this is redrawn then.
-        StageControls(stage: stage, store: store, connected: store.slots.filter(\.showsPicture), recording: store.isAnyRecording, inPanel: inPanel)
+        StageControls(stage: stage, store: store, connected: store.slots.filter(\.showsPicture), recording: store.isAnyRecording, docked: docked)
     }
 }
 
-/// The Stage's control bar: a chip per connected phone, window and camera (its menu has that
-/// picture's options), then add slot, add to the Stage, layout, edit, bezels, record and more.
-/// Fades with the mouse; see StageView.
+/// The Stage's controls, stacked in sections (Scenes, On the Stage, Arrange, Phones): a chip per
+/// connected phone, window and camera (its menu has that picture's options), then add slot, add
+/// to the Stage, layout, edit, bezels, record, camera and more. Down the Stage's left side they
+/// fade with the mouse (see StageView); they can also be in a window of their own.
 private struct StageControls: View {
     @ObservedObject var stage: StageController
     @ObservedObject var store: SlotStore
     /// Passed in by the Stage, which redraws whenever any slot changes.
     let connected: [Slot]
     let recording: Bool
-    /// In its own window rather than on the Stage: laid out in sections instead of one bar.
-    var inPanel = false
+    /// Down the Stage's left side, on a card, rather than in a window of their own.
+    var docked = false
     @CurrentTheme private var theme
     @StageCaptionSetting private var showsCaption
     @Environment(\.openSettings) private var openSettings
@@ -275,38 +278,26 @@ private struct StageControls: View {
     private var sources: [StageItem] { stage.arrangement.items.filter { $0.kind != .phone } }
 
     var body: some View {
-        if inPanel { panel } else { bar }
-    }
-
-    /// On the Stage: one bar along the top.
-    private var bar: some View {
-        HStack(spacing: 4) {
-            if !stage.savedLayouts.isEmpty {
-                StageSceneButtons(stage: stage)
-                divider
+        if docked {
+            // Too tall for a short Stage window: the same stack, scrolling.
+            ViewThatFits(in: .vertical) {
+                card(panel)
+                card(ScrollView(.vertical, showsIndicators: false) { panel })
             }
-            chips
-            if !connected.isEmpty || !sources.isEmpty { divider }
-            addSlotButton
-            addMenu
-            layoutMenu
-            scenesMenu(title: stage.savedLayouts.isEmpty ? "Scenes" : nil)
-            editButton
-            bezelsButton
-            recordButton
-            cameraButton
-            moreMenu
+        } else {
+            panel
         }
-        .buttonStyle(.plain)
-        .padding(5)
-        .background(theme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.06)))
-        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
-        .fixedSize()
     }
 
-    /// In its own window: Scenes, then what's on the Stage, then the tools, each in its own
-    /// section, wrapping onto more rows instead of growing wider.
+    private func card<Content: View>(_ content: Content) -> some View {
+        content
+            .background(theme.panel.opacity(0.85), in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(.white.opacity(0.06)))
+            .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+    }
+
+    /// Scenes, then what's on the Stage, then the tools, each in its own section, wrapping onto
+    /// more rows instead of growing wider.
     private var panel: some View {
         VStack(alignment: .leading, spacing: 14) {
             section("Scenes") {
@@ -349,8 +340,8 @@ private struct StageControls: View {
         }
         .buttonStyle(.plain)
         .padding(14)
-        .frame(width: 340, alignment: .leading)
-        .background(theme.panel)
+        .frame(width: docked ? 300 : 340, alignment: .leading)
+        .background(docked ? Color.clear : theme.panel)
         .environment(\.colorScheme, .dark)
     }
 
@@ -362,10 +353,6 @@ private struct StageControls: View {
                 .foregroundStyle(.white.opacity(0.5))
             content()
         }
-    }
-
-    private var divider: some View {
-        Rectangle().fill(.white.opacity(0.14)).frame(width: 1, height: 18).padding(.horizontal, 2)
     }
 
     @ViewBuilder private var chips: some View {
@@ -441,7 +428,7 @@ private struct StageControls: View {
 
     /// Stage as Camera, one click: nothing in a copy that has no camera in it.
     private var cameraButton: some View {
-        StageCameraButton(camera: store.camera, inPanel: inPanel)
+        StageCameraButton(camera: store.camera)
     }
 
     private var moreMenu: some View {
@@ -461,7 +448,7 @@ private struct StageControls: View {
                 openSettings()
             }
         } label: {
-            HUDLabel(title: inPanel ? "More" : nil, systemImage: "gearshape")
+            HUDLabel(title: "More", systemImage: "gearshape")
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
@@ -469,15 +456,14 @@ private struct StageControls: View {
     }
 }
 
-/// The control bar's Stage as Camera button, lit while the camera is on.
+/// The controls' Stage as Camera button, lit while the camera is on.
 private struct StageCameraButton: View {
     @ObservedObject var camera: StageCamera
-    let inPanel: Bool
 
     var body: some View {
         if StageCamera.isAvailable {
             Button { camera.toggle() } label: {
-                HUDLabel(title: inPanel ? "Stage as Camera" : nil, systemImage: camera.isOn ? "video.fill" : "video", isOn: camera.isOn)
+                HUDLabel(title: "Stage as Camera", systemImage: camera.isOn ? "video.fill" : "video", isOn: camera.isOn)
             }
             .hoverLabel(camera.isOn ? "Stage as Camera is on. Click to turn it off" : "Show the Stage as a camera in Teams, Zoom and other apps")
         }
