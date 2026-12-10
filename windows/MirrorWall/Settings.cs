@@ -109,6 +109,8 @@ internal sealed class Settings
     /// <summary>Whether the Stage is offered to Teams, Zoom and other apps as a camera ("Stage as Camera").
     /// Off until turned on.</summary>
     public bool StageAsCamera { get; set; }
+    /// <summary>Settings › Wall &amp; Stage › Stage as Camera › Frame rate: 30 (the default) or 15 pictures a second.</summary>
+    public int StageCameraFrameRate { get; set; } = 30;
     /// <summary>A random number made once per PC that goes into every slot's AirPlay device ID (see
     /// <see cref="SlotConfig.DeviceIdOn"/>), so slots on two computers on the same network never
     /// claim the same identity. 0 until first needed.</summary>

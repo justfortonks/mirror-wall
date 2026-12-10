@@ -158,6 +158,7 @@ internal sealed class StageWindow : Window
         root.SizeChanged += (_, _) => ScheduleRedraw();
         Controller.Changed += OnStageChanged;
         Controller.FramesChanged += Reposition;
+        store.Camera.Changed += OnStageChanged;
         // Windows owned by this one (the controls) can only be made once this one has been shown.
         Loaded += (_, _) => ScheduleRedraw();
         Closing += (_, _) =>
@@ -171,6 +172,7 @@ internal sealed class StageWindow : Window
             hideTimer.Stop();
             Controller.Changed -= OnStageChanged;
             Controller.FramesChanged -= Reposition;
+            store.Camera.Changed -= OnStageChanged;
             Controller.Suspend();
             settings.Save();
         };
@@ -503,7 +505,7 @@ internal sealed class StageWindow : Window
         string.Join(";", Model.Scenes.Select(scene => $"{scene.Id},{scene.Name},{scene.IsLocked}")),
         $"{Model.CurrentSceneId},{Model.DiffersFromLockedScene}",
         string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden}")),
-        $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut}");
+        $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut},{store.Camera.IsOn}");
 
     private void RebuildControls()
     {

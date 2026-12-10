@@ -57,6 +57,7 @@ internal sealed class StageControls
         row.Children.Add(EditButton());
         row.Children.Add(BezelsButton());
         row.Children.Add(RecordButton());
+        if (CameraButton(withTitle: false) is { } camera) row.Children.Add(camera);
         row.Children.Add(MoreMenu(withTitle: false));
         var panel = Themes.Panel();
         return new Border
@@ -106,6 +107,7 @@ internal sealed class StageControls
         var phones = new WrapPanel();
         phones.Children.Add(BezelsButton());
         phones.Children.Add(RecordButton());
+        if (CameraButton(withTitle: true) is { } camera) phones.Children.Add(camera);
         phones.Children.Add(MoreMenu(withTitle: true));
         stack.Children.Add(Section("Phones", phones));
         return stack;
@@ -257,6 +259,15 @@ internal sealed class StageControls
         return HudButton(recording ? "Stop" : "Record", recording ? Glyphs.Stop : Glyphs.Record,
             () => { if (store.IsAnyRecording) store.StopAllRecordings(); else store.StartAllRecordings(); },
             fill: Themes.RedBrush(), tip: recording ? "Stop all recordings" : "Record every phone");
+    }
+
+    /// <summary>Stage as Camera, one click: lit while the camera is on. Nothing before Windows 11.</summary>
+    private UIElement? CameraButton(bool withTitle)
+    {
+        if (!StageCamera.IsAvailable) return null;
+        bool on = store.Camera.IsOn;
+        return HudButton(withTitle ? "Stage as Camera" : null, Glyphs.Video, () => store.Camera.Toggle(owner()), isOn: on,
+            tip: on ? "Stage as Camera is on. Click to turn it off" : "Show the Stage as a camera in Teams, Zoom and other apps");
     }
 
     private UIElement MoreMenu(bool withTitle) =>

@@ -12,6 +12,11 @@ if it hasn't been released yet.
   get the Stage as it is: the scene showing, its layout and background, phones, windows and cameras.
   Switch scenes on the Stage and the camera follows. Video from a camera is sent by Teams the way a
   person's face is, so it gets through a poor connection better than a shared screen does.
+- The Stage's control bar has a **Stage as Camera** button too (a video-camera icon, lit while the camera
+  is on; its hover text says what it does, and in the controls' own window it is labelled), so turning the
+  camera on is one click.
+- **Settings › Wall & Stage › Stage as Camera › Frame rate** chooses 30 or 15 pictures a second. Fewer
+  take less of a poor connection. Teams and Zoom choose how much to compress the picture themselves.
 - The picture is always 16:9 (1280 × 720), whatever size the Stage window is, and leaves out the control
   bar, edit handles and "Choose Window…" boxes. The Stage window doesn't have to be open.
 - On Windows it only works on Windows 11, and the installer adds the camera (it asks for administrator

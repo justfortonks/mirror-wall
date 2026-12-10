@@ -58,6 +58,9 @@ internal sealed class StageCamera
     /// <summary>Whether some app has the camera open right now.</summary>
     public bool InUse => inUse;
 
+    /// <summary>The camera was turned on or off, so the Stage's button can follow.</summary>
+    public event Action? Changed;
+
     /// <summary>Called once the app has started: turns the camera on again if it was on last time.</summary>
     public void StartIfWanted()
     {
@@ -97,6 +100,7 @@ internal sealed class StageCamera
             settings.Save();
         }
         watch.Start();
+        Changed?.Invoke();
     }
 
     public void TurnOff()
@@ -116,6 +120,7 @@ internal sealed class StageCamera
         settings.StageAsCamera = false;
         settings.Save();
         CameraLog.Write("stopped");
+        Changed?.Invoke();
     }
 
     /// <summary>Leaves the camera as it is in settings, for quitting: so it comes back next launch.</summary>
@@ -190,6 +195,9 @@ internal sealed class StageCamera
 
     private void Draw()
     {
+        // Settings › Wall & Stage › Stage as Camera › Frame rate, applied at once.
+        var wanted = TimeSpan.FromMilliseconds(settings.StageCameraFrameRate == 15 ? 66 : 33);
+        if (frames.Interval != wanted) frames.Interval = wanted;
         var timer = Stopwatch.StartNew();
         try
         {

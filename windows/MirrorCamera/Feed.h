@@ -22,6 +22,10 @@ public:
     // Whether the app is connected, for the log.
     bool Connected();
 
+    // Counts the pictures the app has sent (it only grows), so a stream can tell a new picture from
+    // the one it already delivered.
+    unsigned long long Sequence();
+
 private:
     FrameFeed();
     struct ThreadArgs {
@@ -43,6 +47,7 @@ private:
     bool hasFrame_ = false;
     bool connected_ = false;
     unsigned long long frames_ = 0;
+    unsigned long long sequence_ = 0;
 };
 
 }  // namespace mw

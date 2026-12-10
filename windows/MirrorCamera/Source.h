@@ -74,6 +74,9 @@ private:
     bool streaming_ = false;
     uint8_t *frame_ = nullptr;  // the picture being copied into a sample (pacing thread only)
     unsigned long long delivered_ = 0;
+    // The newest picture from the app that was delivered, and when (only touched by the pacing thread).
+    unsigned long long lastSequence_ = 0;
+    long long lastDelivered_ = 0;
 };
 
 class MediaSource : public IMFMediaSourceEx, public IKsControl, public IMFGetService {

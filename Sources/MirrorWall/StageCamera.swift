@@ -25,6 +25,13 @@ final class StageCamera: ObservableObject {
     nonisolated static let cameraName = "Mirror Wall Stage"
     static let extensionIdentifier = "com.justfortonks.mirrorwall.camera-extension"
     private static let wantedKey = "stageAsCamera"
+    /// Settings › Wall & Stage › Stage as Camera › Frame rate: 30 (the default) or 15 pictures a second.
+    nonisolated static let frameRateKey = "stageCameraFrameRate"
+
+    /// Seconds between pictures while an app has the camera.
+    private static var pictureInterval: Double {
+        UserDefaults.standard.integer(forKey: frameRateKey) == 15 ? 1.0 / 15 : 1.0 / 30
+    }
 
     /// Whether this copy of Mirror Wall has the camera in it.
     static var isAvailable: Bool {
@@ -190,6 +197,8 @@ final class StageCamera: ObservableObject {
         // With no app watching, the camera's queue is full: one picture every half second finds out
         // when someone starts, and the Stage isn't redrawn in between.
         if !inUse, now - lastProbe < 0.5 { return }
+        // The timer runs at 30 a second; at 15, every other tick draws nothing.
+        if inUse, now - lastProbe < Self.pictureInterval * 0.9 { return }
         lastProbe = now
         let started = now
         let scene = compositor.scene(for: stage)

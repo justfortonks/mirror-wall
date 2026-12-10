@@ -62,6 +62,11 @@ bool FrameFeed::Connected() {
     return connected_;
 }
 
+unsigned long long FrameFeed::Sequence() {
+    Locked guard(lock_);
+    return sequence_;
+}
+
 DWORD WINAPI FrameFeed::ThreadMain(LPVOID parameter) {
     ThreadArgs args = *static_cast<ThreadArgs *>(parameter);
     delete static_cast<ThreadArgs *>(parameter);
@@ -139,6 +144,7 @@ void FrameFeed::Run(HANDLE stop) {
             incoming_ = older;
             hasFrame_ = true;
             frames_++;
+            sequence_++;
         }
         CloseHandle(pipe);
         {

@@ -294,6 +294,7 @@ private struct StageControls: View {
             editButton
             bezelsButton
             recordButton
+            cameraButton
             moreMenu
         }
         .buttonStyle(.plain)
@@ -341,6 +342,7 @@ private struct StageControls: View {
                 StageFlow(spacing: 4) {
                     bezelsButton
                     recordButton
+                    cameraButton
                     moreMenu
                 }
             }
@@ -437,6 +439,11 @@ private struct StageControls: View {
         .hoverLabel(recording ? "Stop all recordings" : "Record every phone")
     }
 
+    /// Stage as Camera, one click: nothing in a copy that has no camera in it.
+    private var cameraButton: some View {
+        StageCameraButton(camera: store.camera, inPanel: inPanel)
+    }
+
     private var moreMenu: some View {
         Menu {
             Toggle("Caption Bar", isOn: $showsCaption)
@@ -459,6 +466,21 @@ private struct StageControls: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .fixedSize()
+    }
+}
+
+/// The control bar's Stage as Camera button, lit while the camera is on.
+private struct StageCameraButton: View {
+    @ObservedObject var camera: StageCamera
+    let inPanel: Bool
+
+    var body: some View {
+        if StageCamera.isAvailable {
+            Button { camera.toggle() } label: {
+                HUDLabel(title: inPanel ? "Stage as Camera" : nil, systemImage: camera.isOn ? "video.fill" : "video", isOn: camera.isOn)
+            }
+            .hoverLabel(camera.isOn ? "Stage as Camera is on. Click to turn it off" : "Show the Stage as a camera in Teams, Zoom and other apps")
+        }
     }
 }
 

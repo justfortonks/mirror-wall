@@ -19,6 +19,7 @@ struct SettingsView: View {
     @AppStorage(SlotStore.androidQRKey) private var showsAndroidQR = true
     @AppStorage(SlotStore.emptySlotsInWallKey) private var emptySlotsInWall = false
     @AppStorage(SlotStore.stagePhonesKey) private var stagePhones = SlotStore.StagePhones.none.rawValue
+    @AppStorage(StageCamera.frameRateKey) private var cameraFrameRate = 30
     @AppStorage(PhoneModelDirectory.enabledKey) private var looksUpPhoneModels = false
     /// Counts the names PhoneModelDirectory has looked up, so the phone list below redraws with them.
     @State private var phoneNamesRevision = 0
@@ -112,6 +113,19 @@ struct SettingsView: View {
                 Text("Stage")
             } footer: {
                 SettingNote("Which phones the Stage shows without a scene.", more: "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.")
+            }
+
+            if StageCamera.isAvailable {
+                Section {
+                    Picker("Frame rate", selection: $cameraFrameRate) {
+                        Text("30 per second").tag(30)
+                        Text("15 per second").tag(15)
+                    }
+                } header: {
+                    Text("Stage as Camera")
+                } footer: {
+                    SettingNote("Fewer pictures a second takes less of a poor connection.", more: "The camera's picture is 1280 × 720. Teams and Zoom choose how much to compress it for your connection. A change applies at once.")
+                }
             }
 
             Section {

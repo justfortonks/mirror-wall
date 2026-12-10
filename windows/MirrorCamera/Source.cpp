@@ -282,6 +282,13 @@ void MediaStream::Pace() {
 }
 
 void MediaStream::DeliverOne() {
+    // The app draws as many pictures a second as Settings > Wall & Stage > Stage as Camera says (30 or 15).
+    // One that hasn't changed since the last one went out isn't sent again, so the camera's frame rate
+    // follows the app's. A second with nothing new sends the old picture anyway, to keep the camera alive.
+    FrameFeed &feed = FrameFeed::Get();
+    unsigned long long sequence = feed.Sequence();
+    MFTIME arrived = MFGetSystemTime();
+    if (feed.Connected() && sequence == lastSequence_ && arrived - lastDelivered_ < 10000000LL) return;
     Com<IUnknown> token;
     Com<IMFMediaEventQueue> queue;
     {
@@ -294,6 +301,8 @@ void MediaStream::DeliverOne() {
     Com<IMFSample> sample;
     if (FAILED(MakeSample(token.Get(), sample.Put()))) return;
     queue->QueueEventParamUnk(MEMediaSample, GUID_NULL, S_OK, sample.Get());
+    lastSequence_ = sequence;
+    lastDelivered_ = arrived;
     delivered_++;
     if (delivered_ == 1 || delivered_ % 900 == 0) {
         Log(L"Stream: %llu pictures delivered (%s)", delivered_, FrameFeed::Get().Connected() ? L"Mirror Wall connected" : L"no picture from Mirror Wall");
