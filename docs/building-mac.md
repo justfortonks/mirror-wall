@@ -85,9 +85,10 @@ licence files into `receiver/licenses`.
 
 macOS remembers what an app may do (Screen Recording, Camera…) by its signature. A build signed ad
 hoc has a different signature every time, so each update is a new app to macOS: the old entry stays in
-System Settings, switched on, but no longer matches. Releases are therefore signed with a certificate
-of Mirror Wall's own, the same for every build. It's self-made and free (macOS doesn't vouch for it,
-so the first launch still needs **Open Anyway**), and it's made once:
+System Settings, switched on, but no longer matches. Builds are therefore signed with a certificate
+of Mirror Wall's own, the same for every build. Without a paid Apple account it's self-made and free
+(macOS doesn't vouch for it, so the first launch still needs **Open Anyway**), and it's made once. The
+Developer ID certificate below replaces it when its secrets exist; these stay as the fallback:
 
 1. On a Mac, run `scripts/make-mac-signing-cert.sh`. It writes a folder on the Desktop with the
    certificate (`mirror-wall-signing.p12`, keep a copy somewhere safe) and two text files.
@@ -130,6 +131,14 @@ build. Every secret is optional: with fewer, the build falls back (signed but no
 notarized, or ad hoc). The first build signed by a new identity makes macOS ask for Screen Recording
 once more. The camera has to be added from `/Applications`, and macOS asks for approval once (System
 Settings › General › Login Items & Extensions › Camera Extensions).
+
+Two things learned from the first runs. Core Media I/O gives stream directions from the Mac's side: the
+stream apps watch is direction 1 and the sink Mirror Wall feeds is direction 0 (`StageCameraSink` picks
+that one, falling back to the second stream). And a camera approved while Mirror Wall is running isn't
+listed for that process until it restarts, so the app offers a restart if it can't see the camera 5
+seconds after the extension was activated (once per five minutes). To read the extension's own log on a
+Mac: `log show --last 10m --info --predicate 'subsystem == "com.justfortonks.mirrorwall.camera"'`; the
+app's side is in `~/Library/Logs/MirrorWall/camera.log` (File › Collect Logs… includes it).
 
 Losing the certificate isn't a disaster: the next one is a new identity, so macOS asks for the
 permissions once more. If an app is listed under Screen Recording, switched on, yet still asks, its

@@ -5,19 +5,27 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
-## December 8, 2026: The Stage as a camera for Teams and Zoom (Windows 11 for now)
+## December 8, 2026: The Stage as a camera for Teams and Zoom (Mac and Windows 11), and Mac builds Apple has checked
 
 - **Stage as Camera** (View menu, the Stage's right-click menu and its More menu) adds a camera called
-  **Mirror Wall Stage** to Windows. Choose it as the camera in Teams, Zoom or any other app, and they
+  **Mirror Wall Stage** to your Mac or Windows PC. Choose it as the camera in Teams, Zoom or any other app, and they
   get the Stage as it is: the scene showing, its layout and background, phones, windows and cameras.
   Switch scenes on the Stage and the camera follows. Video from a camera is sent by Teams the way a
   person's face is, so it gets through a poor connection better than a shared screen does.
 - The picture is always 16:9 (1280 × 720), whatever size the Stage window is, and leaves out the control
   bar, edit handles and "Choose Window…" boxes. The Stage window doesn't have to be open.
-- It only works on Windows 11, and the installer adds the camera to Windows (it asks for administrator
+- On Windows it only works on Windows 11, and the installer adds the camera (it asks for administrator
   permission, as it already does for the firewall rules). Help › Collect Logs… includes the camera's log.
-- Not on the Mac yet: macOS only lets an app add a camera if it is signed through Apple's paid
-  Developer Program.
+- On the Mac, Mirror Wall has to be in the Applications folder. The first time you turn Stage as Camera
+  on, macOS asks you to approve the camera in System Settings › General › Login Items & Extensions ›
+  Camera Extensions, and Mirror Wall may offer a **Restart Mirror Wall** button, because macOS shows a
+  new camera to an app only when the app starts. After that the camera is there at every launch.
+  File › Collect Logs… includes the camera's log.
+- Mac releases are now signed with Mirror Wall's Developer ID certificate and checked (notarized) by
+  Apple, so they open without Open Anyway, and only a build signed this way can carry the camera. The
+  first update to this signature asks for Screen Recording once more; if Mirror Wall is listed there
+  switched on but still asks, quit it and run `tccutil reset ScreenCapture com.justfortonks.mirrorwall`
+  in Terminal, then allow it again.
 
 ## December 3, 2026: Choose windows from Mirror Wall's own list, and the Stage remembers them (Mac and Windows)
 
