@@ -24,11 +24,13 @@ static const GUID kClsid = {0x3c8f5a71, 0xb2d4, 0x4e96, {0x8a, 0x13, 0x6f, 0x0d,
 constexpr int kWidth = 640;
 constexpr int kHeight = 360;
 static const wchar_t kWanted[] = L"Mirror Wall Stage (Small)";
+constexpr LONGLONG kExpectedDuration = 666666;  // 15 pictures a second, in 100-nanosecond units
 #else
 static const GUID kClsid = {0x7a3e9c52, 0x4d18, 0x4f6b, {0x9e, 0x21, 0x5b, 0x8c, 0x0d, 0x1f, 0x6a, 0x47}};
 constexpr int kWidth = 1280;
 constexpr int kHeight = 720;
 static const wchar_t kWanted[] = L"Mirror Wall Stage";
+constexpr LONGLONG kExpectedDuration = 333333;  // 30 pictures a second
 #endif
 
 // Whether a camera name from Windows' list is the one under test. Windows adds " (Windows Virtual
@@ -130,7 +132,7 @@ static int ExpectRedSample(IMFMediaStream *stream, bool yuy2) {
         LONGLONG time = 0, duration = 0;
         sample->GetSampleTime(&time);
         sample->GetSampleDuration(&duration);
-        CHECK(time > 0 && duration == 333333, "bad time %lld / duration %lld", time, duration);
+        CHECK(time > 0 && duration == kExpectedDuration, "bad time %lld / duration %lld (expected %lld)", time, duration, kExpectedDuration);
         IMFMediaBuffer *buffer = nullptr;
         sample->ConvertToContiguousBuffer(&buffer);
         BYTE *data = nullptr;

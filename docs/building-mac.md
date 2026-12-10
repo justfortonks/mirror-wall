@@ -105,7 +105,7 @@ With a paid Apple Developer Program account the builds can be properly signed an
 camera extension only if it's signed that way. The camera is `Sources/MirrorWallCamera`, a Core Media I/O
 camera extension that `scripts/build-app.sh` puts in `Contents/Library/SystemExtensions`; the app
 (`Sources/MirrorWall/StageCamera.swift`) asks macOS to turn it on, redraws the Stage at 1280 × 720 while
-an app has the camera open and pushes each picture into the camera's sink stream. Without the profile
+an app has the camera open and pushes each picture into the camera's sink stream. The extension offers two cameras ("Mirror Wall Stage", 1280 × 720 at 30, and "Mirror Wall Stage (Small)", 640 × 360 at 15, each with its own device and streams), and the app feeds both from one rendering of the Stage. Without the profile
 below the app has no camera and its menu item is hidden.
 
 Set up once, on the Mac that holds the key:

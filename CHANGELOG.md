@@ -17,6 +17,10 @@ if it hasn't been released yet.
   camera on is one click.
 - **Settings › Wall & Stage › Stage as Camera › Frame rate** chooses 30 or 15 pictures a second. Fewer
   take less of a poor connection. Teams and Zoom choose how much to compress the picture themselves.
+- A second camera, **Mirror Wall Stage (Small)**, is there beside it for a very poor connection: the same
+  Stage at 640 × 360 and 15 pictures a second, a quarter of the picture to send. Pick it in Teams or Zoom
+  instead of Mirror Wall Stage (an app can only change a camera's size by being given another camera, so
+  there are two). Both follow the one Stage button and menu item.
 - The picture is always 16:9 (1280 × 720), whatever size the Stage window is, and leaves out the control
   bar, edit handles and "Choose Window…" boxes. The Stage window doesn't have to be open.
 - On Windows it only works on Windows 11, and the installer adds the camera (it asks for administrator
