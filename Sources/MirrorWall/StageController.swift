@@ -751,7 +751,7 @@ final class StageController: ObservableObject {
     var cameraDevices: [AVCaptureDevice] {
         _ = deviceRevision
         // Not Mirror Wall's own camera: the Stage would be showing itself.
-        return StageCameraSource.devices().filter { $0.localizedName != StageCamera.cameraName }
+        return StageCameraSource.devices().filter { !StageCamera.isOwnCamera($0.localizedName) }
     }
 
     // MARK: - Scenes

@@ -7,13 +7,24 @@
 
 namespace mw {
 
+#ifdef MW_SMALL
+const GUID kCameraClsid = {0x3c8f5a71, 0xb2d4, 0x4e96, {0x8a, 0x13, 0x6f, 0x0d, 0x9e, 0x7c, 0x4b, 0x52}};
+#else
 const GUID kCameraClsid = {0x7a3e9c52, 0x4d18, 0x4f6b, {0x9e, 0x21, 0x5b, 0x8c, 0x0d, 0x1f, 0x6a, 0x47}};
+#endif
 
 volatile LONG g_objectCount = 0;
 
 // MARK: Log
 
 static SRWLOCK g_logLock = SRWLOCK_INIT;
+
+// Both cameras write the same log; this tells their lines apart.
+#ifdef MW_SMALL
+static const wchar_t kLogTag[] = L" small";
+#else
+static const wchar_t kLogTag[] = L"";
+#endif
 
 static bool LogPath(wchar_t *path, size_t count) {
     wchar_t base[MAX_PATH];
@@ -41,8 +52,8 @@ void Log(const wchar_t *format, ...) {
     const wchar_t *name = wcsrchr(exe, L'\\');
     name = name ? name + 1 : exe;
     wchar_t line[900];
-    _snwprintf(line, 899, L"%04d-%02d-%02d %02d:%02d:%02d.%03d [%s %lu/%lu] %s\r\n", now.wYear, now.wMonth, now.wDay, now.wHour,
-               now.wMinute, now.wSecond, now.wMilliseconds, name, GetCurrentProcessId(), GetCurrentThreadId(), text);
+    _snwprintf(line, 899, L"%04d-%02d-%02d %02d:%02d:%02d.%03d [%s%s %lu/%lu] %s\r\n", now.wYear, now.wMonth, now.wDay, now.wHour,
+               now.wMinute, now.wSecond, now.wMilliseconds, name, kLogTag, GetCurrentProcessId(), GetCurrentThreadId(), text);
     line[899] = 0;
     OutputDebugStringW(line);
 

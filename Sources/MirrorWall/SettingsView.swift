@@ -124,7 +124,7 @@ struct SettingsView: View {
                 } header: {
                     Text("Stage as Camera")
                 } footer: {
-                    SettingNote("Fewer pictures a second takes less of a poor connection.", more: "The camera's picture is 1280 × 720. Teams and Zoom choose how much to compress it for your connection. A change applies at once.")
+                    SettingNote("Fewer pictures a second takes less of a poor connection. On a very poor one, pick “Mirror Wall Stage (Small)” in Teams.", more: "The camera's picture is 1280 × 720. “Mirror Wall Stage (Small)” always sends 640 × 360 at 15 a second. Teams and Zoom choose how much to compress either one for your connection. A change applies at once.")
                 }
             }
 

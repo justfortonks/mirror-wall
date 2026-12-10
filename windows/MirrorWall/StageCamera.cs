@@ -9,15 +9,16 @@ namespace MirrorWall;
 
 /// <summary>
 /// The Stage as a camera: Teams, Zoom and the Camera app list "Mirror Wall Stage" among the PC's
-/// cameras, and what they get from it is the Stage, whichever scene is showing. The picture is drawn
-/// off screen (<see cref="StageCameraScene"/>) 30 times a second, but only while an app has the camera
-/// open, and goes to MirrorCamera.dll, which hands it to Windows' camera service over a pipe (the
-/// service can't see the app's windows or memory). Windows 11 only: earlier Windows has no virtual
-/// cameras. See windows/MirrorCamera.
+/// cameras, and what they get from it is the Stage, whichever scene is showing. There is a second one,
+/// "Mirror Wall Stage (Small)" (640 × 360, 15 pictures a second), to pick on a poor connection. The
+/// picture is drawn off screen (<see cref="StageCameraScene"/>) 30 times a second, but only while an app
+/// has a camera open, and goes to MirrorCamera.dll (MirrorCameraSmall.dll for the small one), which hands
+/// it to Windows' camera service over a pipe (the service can't see the app's windows or memory).
+/// Windows 11 only: earlier Windows has no virtual cameras. See windows/MirrorCamera.
 /// </summary>
 internal sealed class StageCamera
 {
-    /// <summary>What apps call the camera. The Stage's own camera list leaves it out.</summary>
+    /// <summary>What apps call the camera (the small one adds " (Small)"). The Stage's own camera list leaves both out.</summary>
     public const string CameraName = "Mirror Wall Stage";
 
     // Windows may add its own suffix, e.g. "Mirror Wall Stage (Windows Virtual Camera)".
@@ -29,12 +30,12 @@ internal sealed class StageCamera
     private static bool DetectAvailability()
     {
         if (Environment.OSVersion.Version.Build < 22000) return false;
-        try { return Native.Supported() == 1; }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { return false; }
+        return new StandardDll().Present();
     }
 
     private readonly SlotStore store;
     private readonly Settings settings = Settings.Current;
+    private readonly List<Channel> channels = new();
     private readonly byte[] pixels = new byte[StageCameraScene.Width * StageCameraScene.Height * 4];
     private readonly DispatcherTimer watch = new() { Interval = TimeSpan.FromMilliseconds(500) };
     private readonly DispatcherTimer frames = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(33) };
@@ -48,6 +49,10 @@ internal sealed class StageCamera
     public StageCamera(SlotStore store)
     {
         this.store = store;
+        channels.Add(new Channel("Mirror Wall Stage", "MirrorCamera.dll", StageCameraScene.Width, StageCameraScene.Height, 0, new StandardDll()));
+        var small = new SmallDll();
+        // A copy without the small camera (an old install put beside a new app) still has the other.
+        if (small.Present()) channels.Add(new Channel("Mirror Wall Stage (Small)", "MirrorCameraSmall.dll", StageCameraScene.Width / 2, StageCameraScene.Height / 2, 15, small));
         watch.Tick += (_, _) => Watch();
         frames.Tick += (_, _) => Draw();
     }
@@ -55,7 +60,7 @@ internal sealed class StageCamera
     /// <summary>Whether the camera is in Windows' list (the Stage as Camera menu item is ticked).</summary>
     public bool IsOn => on;
 
-    /// <summary>Whether some app has the camera open right now.</summary>
+    /// <summary>Whether some app has one of the cameras open right now.</summary>
     public bool InUse => inUse;
 
     /// <summary>The camera was turned on or off, so the Stage's button can follow.</summary>
@@ -76,21 +81,33 @@ internal sealed class StageCamera
     private void TurnOn(Window? owner, bool quiet)
     {
         if (on || !IsAvailable) return;
-        try
+        foreach (var channel in channels)
         {
-            if (Native.Registered() != 1 && !Register(owner, quiet)) return;
-            int result = Native.Start();
-            CameraLog.Write($"start: 0x{result:X8}");
-            if (result != 0)
+            // The first, "Mirror Wall Stage", has to work; the small one is left out if it can't.
+            bool required = channel == channels[0];
+            try
             {
-                Failed(owner, quiet, $"Couldn't start the camera (error 0x{result:X8}).");
+                if (channel.Dll.Registered() != 1 && !Register(channel, owner, quiet, report: required))
+                {
+                    if (required) return;
+                    continue;
+                }
+                int result = channel.Dll.Start();
+                CameraLog.Write($"start {channel.Name}: 0x{result:X8}");
+                if (result != 0)
+                {
+                    if (!required) continue;
+                    Failed(owner, quiet, $"Couldn't start the camera (error 0x{result:X8}).");
+                    return;
+                }
+                channel.Started = true;
+            }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
+            {
+                if (!required) continue;
+                Failed(owner, quiet, "This copy of Mirror Wall has no camera in it.");
                 return;
             }
-        }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
-        {
-            Failed(owner, quiet, "This copy of Mirror Wall has no camera in it.");
-            return;
         }
         on = true;
         inUse = false;
@@ -109,8 +126,7 @@ internal sealed class StageCamera
         on = false;
         watch.Stop();
         frames.Stop();
-        try { Native.Stop(); }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }
+        StopChannels();
         if (inUse)
         {
             inUse = false;
@@ -129,9 +145,20 @@ internal sealed class StageCamera
         if (!on) return;
         watch.Stop();
         frames.Stop();
-        try { Native.Stop(); }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }
+        StopChannels();
         on = false;
+    }
+
+    private void StopChannels()
+    {
+        foreach (var channel in channels)
+        {
+            channel.InUse = false;
+            if (!channel.Started) continue;
+            channel.Started = false;
+            try { channel.Dll.Stop(); }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }
+        }
     }
 
     private void Failed(Window? owner, bool quiet, string message)
@@ -147,9 +174,9 @@ internal sealed class StageCamera
 
     /// <summary>The installer registers the camera with Windows. Where that hasn't happened (a copy that was
     /// only unzipped, or moved), this does it, which Windows asks an administrator to allow.</summary>
-    private bool Register(Window? owner, bool quiet)
+    private bool Register(Channel channel, Window? owner, bool quiet, bool report)
     {
-        string dll = Path.Combine(AppPaths.App, "MirrorCamera.dll");
+        string dll = Path.Combine(AppPaths.App, channel.File);
         try
         {
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "regsvr32.exe"), $"/s \"{dll}\"") { Verb = "runas", UseShellExecute = true };
@@ -160,27 +187,40 @@ internal sealed class StageCamera
         catch (Win32Exception error)
         {
             // The administrator prompt was cancelled, or isn't allowed here.
-            Failed(owner, quiet, error.NativeErrorCode == 1223 ? "The camera needs administrator permission to be added to Windows." : $"Couldn't add the camera to Windows ({error.Message}).");
+            string message = error.NativeErrorCode == 1223 ? "The camera needs administrator permission to be added to Windows." : $"Couldn't add the camera to Windows ({error.Message}).";
+            if (report) Failed(owner, quiet, message);
+            else CameraLog.Write($"{channel.Name}: {message}");
             return false;
         }
-        if (Native.Registered() == 1) return true;
-        Failed(owner, quiet, "Windows didn't take the camera.");
+        if (channel.Dll.Registered() == 1) return true;
+        if (report) Failed(owner, quiet, "Windows didn't take the camera.");
+        else CameraLog.Write($"{channel.Name}: Windows didn't take the camera.");
         return false;
     }
 
-    // MARK: While an app has the camera
+    // MARK: While an app has a camera
 
-    /// <summary>Notices an app opening or closing the camera: pictures are drawn only while one has it.</summary>
+    /// <summary>Notices an app opening or closing a camera: pictures are drawn only while one has one.</summary>
     private void Watch()
     {
-        bool connected;
-        try { connected = Native.Connected() == 1; }
-        catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { connected = false; }
-        if (connected == inUse) return;
-        inUse = connected;
-        CameraLog.Write(connected ? "an app opened the camera" : "the camera was closed");
-        store.Stage.SetOutputRunning(connected);
-        if (connected)
+        bool any = false;
+        foreach (var channel in channels)
+        {
+            bool connected = false;
+            try { connected = channel.Started && channel.Dll.Connected() == 1; }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException) { }
+            if (connected != channel.InUse)
+            {
+                channel.InUse = connected;
+                channel.LastDrawn = 0;
+                CameraLog.Write(connected ? $"an app opened {channel.Name}" : $"{channel.Name} was closed");
+            }
+            any |= channel.InUse;
+        }
+        if (any == inUse) return;
+        inUse = any;
+        store.Stage.SetOutputRunning(any);
+        if (any)
         {
             drawn = 0;
             drawMilliseconds = 0;
@@ -193,17 +233,34 @@ internal sealed class StageCamera
         }
     }
 
+    /// <summary>Pictures a second for a camera: 30 or 15 from Settings › Wall &amp; Stage › Stage as Camera › Frame
+    /// rate for the first, and always 15 for the small one.</summary>
+    private int RateOf(Channel channel) => channel.Rate != 0 ? channel.Rate : settings.StageCameraFrameRate == 15 ? 15 : 30;
+
     private void Draw()
     {
-        // Settings › Wall & Stage › Stage as Camera › Frame rate, applied at once.
-        var wanted = TimeSpan.FromMilliseconds(settings.StageCameraFrameRate == 15 ? 66 : 33);
-        if (frames.Interval != wanted) frames.Interval = wanted;
+        long now = Stopwatch.GetTimestamp();
+        // The timer runs 30 times a second; a camera that wants fewer skips some ticks.
+        var due = channels.Where(channel => channel.InUse && now - channel.LastDrawn >= Stopwatch.Frequency * 0.9 / RateOf(channel)).ToList();
+        if (due.Count == 0) return;
         var timer = Stopwatch.StartNew();
         try
         {
             scene ??= new StageCameraScene(store);
             scene.Render(pixels);
-            Native.Send(pixels, StageCameraScene.Width, StageCameraScene.Height, StageCameraScene.Width * 4);
+            foreach (var channel in due)
+            {
+                if (channel.Width == StageCameraScene.Width)
+                {
+                    channel.Dll.Send(pixels, channel.Width, channel.Height, channel.Width * 4);
+                }
+                else
+                {
+                    Halve(pixels, channel.Pixels);
+                    channel.Dll.Send(channel.Pixels, channel.Width, channel.Height, channel.Width * 4);
+                }
+                channel.LastDrawn = now;
+            }
         }
         catch (Exception error) when (error is not OutOfMemoryException)
         {
@@ -223,26 +280,134 @@ internal sealed class StageCamera
         }
     }
 
-    /// <summary>windows/MirrorCamera: the camera, and the sender the app feeds it through.</summary>
-    private static class Native
+    /// <summary>The Stage's picture (BGRA, 1280 × 720) at half the width and height: each new pixel is the average
+    /// of four.</summary>
+    private static void Halve(byte[] source, byte[] destination)
+    {
+        int width = StageCameraScene.Width;
+        int height = StageCameraScene.Height;
+        for (int y = 0; y < height / 2; y++)
+        {
+            int top = y * 2 * width * 4;
+            int bottom = top + width * 4;
+            int output = y * (width / 2) * 4;
+            for (int x = 0; x < width / 2; x++)
+            {
+                int a = top + x * 8;
+                int b = bottom + x * 8;
+                for (int channel = 0; channel < 4; channel++)
+                {
+                    destination[output + channel] = (byte)((source[a + channel] + source[a + 4 + channel] + source[b + channel] + source[b + 4 + channel] + 2) >> 2);
+                }
+                output += 4;
+            }
+        }
+    }
+
+    /// <summary>One of the two cameras.</summary>
+    private sealed class Channel
+    {
+        public Channel(string name, string file, int width, int height, int rate, ICameraDll dll)
+        {
+            Name = name;
+            File = file;
+            Width = width;
+            Height = height;
+            Rate = rate;
+            Dll = dll;
+            Pixels = new byte[width * height * 4];
+        }
+
+        public string Name { get; }
+        /// <summary>The DLL's file name, beside the app.</summary>
+        public string File { get; }
+        public int Width { get; }
+        public int Height { get; }
+        /// <summary>Pictures a second while an app has it; 0 follows the Frame rate setting.</summary>
+        public int Rate { get; }
+        public ICameraDll Dll { get; }
+        public byte[] Pixels { get; }
+        public bool Started { get; set; }
+        public bool InUse { get; set; }
+        public long LastDrawn { get; set; }
+    }
+
+    /// <summary>windows/MirrorCamera: a camera, and the sender the app feeds it through.</summary>
+    private interface ICameraDll
+    {
+        bool Present();
+        int Registered();
+        int Start();
+        void Stop();
+        int Connected();
+        void Send(byte[] bgra, int width, int height, int stride);
+    }
+
+    private sealed class StandardDll : ICameraDll
     {
         [DllImport("MirrorCamera.dll", EntryPoint = "mw_camera_supported")]
-        public static extern int Supported();
+        private static extern int NativeSupported();
 
         [DllImport("MirrorCamera.dll", EntryPoint = "mw_camera_registered")]
-        public static extern int Registered();
+        private static extern int NativeRegistered();
 
         [DllImport("MirrorCamera.dll", EntryPoint = "mw_camera_start")]
-        public static extern int Start();
+        private static extern int NativeStart();
 
         [DllImport("MirrorCamera.dll", EntryPoint = "mw_camera_stop")]
-        public static extern void Stop();
+        private static extern void NativeStop();
 
         [DllImport("MirrorCamera.dll", EntryPoint = "mw_camera_connected")]
-        public static extern int Connected();
+        private static extern int NativeConnected();
 
         [DllImport("MirrorCamera.dll", EntryPoint = "mw_camera_send")]
-        public static extern void Send(byte[] bgra, int width, int height, int stride);
+        private static extern void NativeSend(byte[] bgra, int width, int height, int stride);
+
+        public bool Present()
+        {
+            try { return NativeSupported() == 1; }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { return false; }
+        }
+
+        public int Registered() => NativeRegistered();
+        public int Start() => NativeStart();
+        public void Stop() => NativeStop();
+        public int Connected() => NativeConnected();
+        public void Send(byte[] bgra, int width, int height, int stride) => NativeSend(bgra, width, height, stride);
+    }
+
+    /// <summary>The same camera built small: MirrorCameraSmall.dll.</summary>
+    private sealed class SmallDll : ICameraDll
+    {
+        [DllImport("MirrorCameraSmall.dll", EntryPoint = "mw_camera_supported")]
+        private static extern int NativeSupported();
+
+        [DllImport("MirrorCameraSmall.dll", EntryPoint = "mw_camera_registered")]
+        private static extern int NativeRegistered();
+
+        [DllImport("MirrorCameraSmall.dll", EntryPoint = "mw_camera_start")]
+        private static extern int NativeStart();
+
+        [DllImport("MirrorCameraSmall.dll", EntryPoint = "mw_camera_stop")]
+        private static extern void NativeStop();
+
+        [DllImport("MirrorCameraSmall.dll", EntryPoint = "mw_camera_connected")]
+        private static extern int NativeConnected();
+
+        [DllImport("MirrorCameraSmall.dll", EntryPoint = "mw_camera_send")]
+        private static extern void NativeSend(byte[] bgra, int width, int height, int stride);
+
+        public bool Present()
+        {
+            try { return NativeSupported() == 1; }
+            catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException) { return false; }
+        }
+
+        public int Registered() => NativeRegistered();
+        public int Start() => NativeStart();
+        public void Stop() => NativeStop();
+        public int Connected() => NativeConnected();
+        public void Send(byte[] bgra, int width, int height, int stride) => NativeSend(bgra, width, height, stride);
     }
 }
 

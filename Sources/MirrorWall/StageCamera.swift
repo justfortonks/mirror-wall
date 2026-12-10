@@ -19,18 +19,59 @@ import SystemExtensions
 /// its own (Sources/MirrorWallCamera), which this asks macOS to turn on. Only builds signed with
 /// the Developer ID certificate carry the extension (scripts/build-app.sh); elsewhere the menu
 /// item isn't there. The Windows app has the same item (windows/MirrorWall/StageCamera.cs).
+/// One of the Mac's two cameras: "Mirror Wall Stage" (1280 × 720) and "Mirror Wall Stage (Small)"
+/// (640 × 360, 15 pictures a second) to pick in Teams on a poor connection. The Windows app has the same two.
+struct StageCameraKind: Sendable {
+    let name: String
+    let width: Int
+    let height: Int
+    /// Pictures a second while an app has it; 0 follows Settings › Wall & Stage › Stage as Camera › Frame rate.
+    let rate: Int
+
+    static let standard = StageCameraKind(name: "Mirror Wall Stage", width: 1280, height: 720, rate: 0)
+    static let small = StageCameraKind(name: "Mirror Wall Stage (Small)", width: 640, height: 360, rate: 15)
+}
+
+/// What Mirror Wall keeps for one camera: its connection to the camera's sink stream, and how it's being used.
+@MainActor
+private final class StageCameraChannel {
+    let kind: StageCameraKind
+    let sink: StageCameraSink
+    var rendering = false
+    var connected = false
+    var lastConnectAttempt = 0.0
+    var lastProbe = 0.0
+    var consecutiveSends = 0
+    var missingTries = 0
+    var failedSends = 0
+    var drawn = 0
+    var drawSeconds = 0.0
+    var slowest = 0.0
+    /// Whether some app has this camera open.
+    var inUse = false
+
+    init(kind: StageCameraKind) {
+        self.kind = kind
+        sink = StageCameraSink(cameraName: kind.name)
+    }
+}
+
 @MainActor
 final class StageCamera: ObservableObject {
-    /// What apps list the camera as, on both computers.
+    /// What apps list the camera as, on both computers (the small one adds " (Small)").
     nonisolated static let cameraName = "Mirror Wall Stage"
+
+    /// Either of Mirror Wall's own cameras, which the Stage's list of cameras leaves out.
+    nonisolated static func isOwnCamera(_ name: String) -> Bool { name.hasPrefix(cameraName) }
     static let extensionIdentifier = "com.justfortonks.mirrorwall.camera-extension"
     private static let wantedKey = "stageAsCamera"
     /// Settings › Wall & Stage › Stage as Camera › Frame rate: 30 (the default) or 15 pictures a second.
     nonisolated static let frameRateKey = "stageCameraFrameRate"
 
-    /// Seconds between pictures while an app has the camera.
-    private static var pictureInterval: Double {
-        UserDefaults.standard.integer(forKey: frameRateKey) == 15 ? 1.0 / 15 : 1.0 / 30
+    /// Seconds between pictures while an app has this camera open.
+    private static func pictureInterval(for channel: StageCameraChannel) -> Double {
+        let setting = UserDefaults.standard.integer(forKey: frameRateKey) == 15 ? 15 : 30
+        return 1.0 / Double(channel.kind.rate == 0 ? setting : channel.kind.rate)
     }
 
     /// Whether this copy of Mirror Wall has the camera in it.
@@ -41,28 +82,18 @@ final class StageCamera: ObservableObject {
 
     /// Whether the camera is on (the Stage as Camera menu item is ticked).
     @Published private(set) var isOn = false
-    /// Whether some app has the camera open right now.
+    /// Whether some app has one of the cameras open right now.
     @Published private(set) var inUse = false
 
     private let stage: StageController
     private let installer = StageCameraInstaller()
-    private let sink = StageCameraSink()
+    private let channels = [StageCameraChannel(kind: .standard), StageCameraChannel(kind: .small)]
     private let compositor = StageCameraCompositor()
     private let work = DispatchQueue(label: "Mirror Wall Stage camera", qos: .userInteractive)
     private var timer: Timer?
     private var activated = false
-    private var rendering = false
-    private var connected = false
-    private var lastConnectAttempt = 0.0
-    private var lastProbe = 0.0
-    private var consecutiveSends = 0
     private var activatedAt = 0.0
-    private var missingTries = 0
     private var restartAsked = false
-    private var failedSends = 0
-    private var drawn = 0
-    private var drawSeconds = 0.0
-    private var slowest = 0.0
 
     init(stage: StageController) {
         self.stage = stage
@@ -96,7 +127,7 @@ final class StageCamera: ObservableObject {
                     StageCameraLog.shared.write("the camera is activated")
                     self.activated = true
                     self.activatedAt = ProcessInfo.processInfo.systemUptime
-                    self.missingTries = 0
+                    for channel in self.channels { channel.missingTries = 0 }
                     UserDefaults.standard.set(true, forKey: Self.wantedKey)
                     self.startTimer()
                 }
@@ -122,15 +153,23 @@ final class StageCamera: ObservableObject {
         timer = nil
         isOn = false
         activated = false
-        connected = false
-        consecutiveSends = 0
-        if inUse {
-            inUse = false
-            stage.setOutputRunning(false)
-            stage.setFrameTapping(false)
+        for channel in channels {
+            channel.connected = false
+            channel.consecutiveSends = 0
+            channel.inUse = false
+            let sink = channel.sink
+            work.async { sink.disconnect() }
         }
-        let sink = sink
-        work.async { sink.disconnect() }
+        updateInUse()
+    }
+
+    /// The Stage's sources run, and pictures are drawn at full speed, while any camera is open.
+    private func updateInUse() {
+        let any = channels.contains { $0.inUse }
+        guard any != inUse else { return }
+        inUse = any
+        stage.setOutputRunning(any)
+        stage.setFrameTapping(any)
     }
 
     // MARK: Messages
@@ -181,60 +220,68 @@ final class StageCamera: ObservableObject {
     }
 
     private func tick() {
-        guard isOn, activated, !rendering else { return }
+        guard isOn, activated else { return }
+        for channel in channels { tick(channel) }
+    }
+
+    private func tick(_ channel: StageCameraChannel) {
+        guard !channel.rendering else { return }
         let now = ProcessInfo.processInfo.systemUptime
-        if !connected {
-            guard now - lastConnectAttempt >= 1 else { return }
-            lastConnectAttempt = now
-            rendering = true
-            let sink = sink
+        if !channel.connected {
+            guard now - channel.lastConnectAttempt >= 1 else { return }
+            channel.lastConnectAttempt = now
+            channel.rendering = true
+            let sink = channel.sink
             work.async {
                 let result = sink.connect()
-                DispatchQueue.main.async { MainActor.assumeIsolated { self.connectFinished(result) } }
+                DispatchQueue.main.async { MainActor.assumeIsolated { self.connectFinished(result, channel) } }
             }
             return
         }
         // With no app watching, the camera's queue is full: one picture every half second finds out
         // when someone starts, and the Stage isn't redrawn in between.
-        if !inUse, now - lastProbe < 0.5 { return }
+        if !channel.inUse, now - channel.lastProbe < 0.5 { return }
         // The timer runs at 30 a second; at 15, every other tick draws nothing.
-        if inUse, now - lastProbe < Self.pictureInterval * 0.9 { return }
-        lastProbe = now
+        if channel.inUse, now - channel.lastProbe < Self.pictureInterval(for: channel) * 0.9 { return }
+        channel.lastProbe = now
         let started = now
         let scene = compositor.scene(for: stage)
-        rendering = true
+        channel.rendering = true
         let compositor = compositor
-        let sink = sink
+        let sink = channel.sink
+        let width = channel.kind.width
+        let height = channel.kind.height
         work.async {
             let result: StageCameraSink.SendResult
-            if let picture = compositor.render(scene) {
+            if let picture = compositor.render(scene, width: width, height: height) {
                 result = sink.send(picture)
             } else {
                 result = .failed
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { self.sendFinished(result, started: started) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self.sendFinished(result, channel, started: started) } }
         }
     }
 
-    private func connectFinished(_ result: StageCameraSink.ConnectResult) {
-        rendering = false
+    private func connectFinished(_ result: StageCameraSink.ConnectResult, _ channel: StageCameraChannel) {
+        channel.rendering = false
         guard isOn else { return }
+        let name = channel.kind.name
         switch result {
         case .connected(let detail):
-            connected = true
-            consecutiveSends = 0
-            missingTries = 0
-            StageCameraLog.shared.write("connected to the camera (\(detail))")
+            channel.connected = true
+            channel.consecutiveSends = 0
+            channel.missingTries = 0
+            StageCameraLog.shared.write("connected to \(name) (\(detail))")
         case .notListed:
-            missingTries += 1
-            if missingTries == 1 || missingTries % 30 == 0 {
-                StageCameraLog.shared.write("the camera isn't in this app's list of cameras (\(missingTries) tries)")
+            channel.missingTries += 1
+            if channel.missingTries == 1 || channel.missingTries % 30 == 0 {
+                StageCameraLog.shared.write("\(name) isn't in this app's list of cameras (\(channel.missingTries) tries)")
             }
             offerRestartIfStuck()
         case .problem(let detail):
-            missingTries += 1
-            if missingTries == 1 || missingTries % 30 == 0 {
-                StageCameraLog.shared.write("couldn't connect to the camera: \(detail) (\(missingTries) tries)")
+            channel.missingTries += 1
+            if channel.missingTries == 1 || channel.missingTries % 30 == 0 {
+                StageCameraLog.shared.write("couldn't connect to \(name): \(detail) (\(channel.missingTries) tries)")
             }
         }
     }
@@ -281,55 +328,51 @@ final class StageCamera: ObservableObject {
         NSApp.terminate(nil)
     }
 
-    private func sendFinished(_ result: StageCameraSink.SendResult, started: Double) {
-        rendering = false
+    private func sendFinished(_ result: StageCameraSink.SendResult, _ channel: StageCameraChannel, started: Double) {
+        channel.rendering = false
         guard isOn else { return }
+        let name = channel.kind.name
         switch result {
         case .sent:
-            consecutiveSends += 1
+            channel.consecutiveSends += 1
             // A few pictures fit in the queue with nobody watching, so wait for more than that.
-            if !inUse, consecutiveSends >= 8 {
-                inUse = true
-                stage.setOutputRunning(true)
-                stage.setFrameTapping(true)
-                StageCameraLog.shared.write("an app opened the camera")
+            if !channel.inUse, channel.consecutiveSends >= 8 {
+                channel.inUse = true
+                updateInUse()
+                StageCameraLog.shared.write("an app opened \(name)")
             }
             let elapsed = ProcessInfo.processInfo.systemUptime - started
-            drawn += 1
-            drawSeconds += elapsed
-            slowest = max(slowest, elapsed)
-            if drawn % 300 == 0 {
-                StageCameraLog.shared.write(String(format: "drew %d pictures, %.1f ms on average, slowest %.1f ms", drawn, drawSeconds / Double(drawn) * 1000, slowest * 1000))
-                slowest = 0
+            channel.drawn += 1
+            channel.drawSeconds += elapsed
+            channel.slowest = max(channel.slowest, elapsed)
+            if channel.drawn % 300 == 0 {
+                StageCameraLog.shared.write(String(format: "%@: drew %d pictures, %.1f ms on average, slowest %.1f ms", name, channel.drawn, channel.drawSeconds / Double(channel.drawn) * 1000, channel.slowest * 1000))
+                channel.slowest = 0
             }
         case .full:
-            consecutiveSends = 0
-            if inUse {
-                inUse = false
-                stage.setOutputRunning(false)
-                stage.setFrameTapping(false)
-                StageCameraLog.shared.write("no app has the camera open now")
+            channel.consecutiveSends = 0
+            if channel.inUse {
+                channel.inUse = false
+                updateInUse()
+                StageCameraLog.shared.write("no app has \(name) open now")
             }
         case .disconnected:
-            StageCameraLog.shared.write("lost the camera; connecting again")
-            connected = false
-            consecutiveSends = 0
-            if inUse {
-                inUse = false
-                stage.setOutputRunning(false)
-                stage.setFrameTapping(false)
+            StageCameraLog.shared.write("lost \(name); connecting again")
+            channel.connected = false
+            channel.consecutiveSends = 0
+            if channel.inUse {
+                channel.inUse = false
+                updateInUse()
             }
         case .failed:
-            consecutiveSends = 0
-            failedSends += 1
-            if failedSends == 1 || failedSends % 200 == 0 {
-                StageCameraLog.shared.write("couldn't draw or send a picture (\(failedSends) so far)")
+            channel.consecutiveSends = 0
+            channel.failedSends += 1
+            if channel.failedSends == 1 || channel.failedSends % 200 == 0 {
+                StageCameraLog.shared.write("couldn't draw or send a picture to \(name) (\(channel.failedSends) so far)")
             }
         }
     }
 }
-
-// MARK: - Turning the extension on
 
 /// Asks macOS to activate the camera extension inside this app. It stays installed after
 /// Mirror Wall quits; asking again at each launch does nothing unless the extension changed.
@@ -406,6 +449,7 @@ final class StageCameraSink: @unchecked Sendable {
         case failed
     }
 
+    private let cameraName: String
     private var device = CMIODeviceID(kCMIOObjectUnknown)
     private var stream = CMIOStreamID(kCMIOObjectUnknown)
     private var queue: CMSimpleQueue?
@@ -419,10 +463,14 @@ final class StageCameraSink: @unchecked Sendable {
         case problem(String)
     }
 
+    init(cameraName: String) {
+        self.cameraName = cameraName
+    }
+
     /// Finds the camera and starts its sink stream.
     func connect() -> ConnectResult {
         disconnect()
-        guard let camera = Self.findCamera() else { return .notListed }
+        guard let camera = findCamera() else { return .notListed }
         let streams = Self.objects(of: camera, selector: Int(kCMIODevicePropertyStreams))
         let directions = streams.map { "\($0) direction \(Self.number(of: $0, selector: Int(kCMIOStreamPropertyDirection)).map(String.init) ?? "?")" }.joined(separator: ", ")
         guard let sink = Self.sinkStream(among: streams) else {
@@ -530,9 +578,9 @@ final class StageCameraSink: @unchecked Sendable {
         return value
     }
 
-    private static func findCamera() -> CMIODeviceID? {
-        objects(of: CMIOObjectID(kCMIOObjectSystemObject), selector: Int(kCMIOHardwarePropertyDevices)).first {
-            string(of: $0, selector: Int(kCMIOObjectPropertyName)) == StageCamera.cameraName
+    private func findCamera() -> CMIODeviceID? {
+        Self.objects(of: CMIOObjectID(kCMIOObjectSystemObject), selector: Int(kCMIOHardwarePropertyDevices)).first {
+            Self.string(of: $0, selector: Int(kCMIOObjectPropertyName)) == cameraName
         }
     }
 
@@ -573,6 +621,7 @@ struct StageCameraScene {
 /// (StageController.placedItems), so the camera shows what the Stage shows, minus the controls.
 @MainActor
 final class StageCameraCompositor {
+    /// The Stage is drawn 1280 × 720; the small camera gets it scaled down.
     nonisolated static let width = 1280
     nonisolated static let height = 720
     private nonisolated static let canvas = CGRect(x: 0, y: 0, width: width, height: height)
@@ -683,9 +732,9 @@ final class StageCameraCompositor {
     ])
     private nonisolated static let pool = StageCameraPool()
 
-    /// The picture, in a buffer that can go to another process. Runs off the main thread.
-    nonisolated func render(_ scene: StageCameraScene) -> CVPixelBuffer? {
-        guard let output = Self.pool.make(width: Self.width, height: Self.height) else { return nil }
+    /// The picture, in a buffer that can go to another process, at the size asked for. Runs off the main thread.
+    nonisolated func render(_ scene: StageCameraScene, width: Int = StageCameraCompositor.width, height: Int = StageCameraCompositor.height) -> CVPixelBuffer? {
+        guard let output = Self.pool.make(width: width, height: height) else { return nil }
         var canvas = scene.backdrop
         for layer in scene.layers {
             var image = layer.image
@@ -711,7 +760,16 @@ final class StageCameraCompositor {
         if let caption = scene.caption {
             canvas = caption.composited(over: canvas)
         }
-        Self.context.render(canvas.cropped(to: Self.canvas), to: output, bounds: Self.canvas, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        var picture = canvas.cropped(to: Self.canvas)
+        var bounds = Self.canvas
+        if width != Self.width || height != Self.height {
+            // A smaller camera: scaled down with Lanczos, which keeps small text readable.
+            let scale = CGFloat(width) / CGFloat(Self.width)
+            picture = picture.applyingFilter("CILanczosScaleTransform", parameters: [kCIInputScaleKey: scale, kCIInputAspectRatioKey: 1.0])
+            bounds = CGRect(x: 0, y: 0, width: width, height: height)
+            picture = picture.cropped(to: bounds)
+        }
+        Self.context.render(picture, to: output, bounds: bounds, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
         return output
     }
 }
@@ -719,13 +777,14 @@ final class StageCameraCompositor {
 /// BGRA buffers for the drawn pictures, shareable with other processes.
 final class StageCameraPool: @unchecked Sendable {
     private let lock = NSLock()
-    private var pool: CVPixelBufferPool?
-    private var size = (width: 0, height: 0)
+    private var pools: [String: CVPixelBufferPool] = [:]
 
     func make(width: Int, height: Int) -> CVPixelBuffer? {
         lock.lock()
         defer { lock.unlock() }
-        if pool == nil || size != (width, height) {
+        let key = "\(width)x\(height)"
+        var pool = pools[key]
+        if pool == nil {
             let attributes: [CFString: Any] = [
                 kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
                 kCVPixelBufferWidthKey: width,
@@ -733,9 +792,8 @@ final class StageCameraPool: @unchecked Sendable {
                 kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any](),
                 kCVPixelBufferMetalCompatibilityKey: true,
             ]
-            pool = nil
             CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &pool)
-            size = (width, height)
+            pools[key] = pool
         }
         guard let pool else { return nil }
         var output: CVPixelBuffer?

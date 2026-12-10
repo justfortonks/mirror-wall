@@ -407,8 +407,7 @@ STDAPI DllRegisterServer() {
     _snwprintf(key, _countof(key), L"SOFTWARE\\Classes\\CLSID\\%s", kCameraClsidText);
     std::wstring path = ModulePath();
     std::wstring inproc = std::wstring(key) + L"\\InprocServer32";
-    const wchar_t name[] = L"Mirror Wall Stage camera";
-    LONG result = RegSetKeyValueW(HKEY_LOCAL_MACHINE, key, nullptr, REG_SZ, name, sizeof(name));
+    LONG result = RegSetKeyValueW(HKEY_LOCAL_MACHINE, key, nullptr, REG_SZ, kCameraRegistryName, sizeof(kCameraRegistryName));
     if (result == ERROR_SUCCESS) result = RegSetKeyValueW(HKEY_LOCAL_MACHINE, inproc.c_str(), nullptr, REG_SZ, path.c_str(), static_cast<DWORD>((path.size() + 1) * sizeof(wchar_t)));
     const wchar_t both[] = L"Both";
     if (result == ERROR_SUCCESS) result = RegSetKeyValueW(HKEY_LOCAL_MACHINE, inproc.c_str(), L"ThreadingModel", REG_SZ, both, sizeof(both));

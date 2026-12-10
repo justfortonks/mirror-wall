@@ -142,7 +142,7 @@ internal sealed class SettingsWindow : Window
                 Settings.Current.Save();
             };
             content.Children.Add(cameraRate);
-            Note("Fewer pictures a second takes less of a poor connection.", "The camera's picture is 1280 × 720. Teams and Zoom choose how much to compress it for your connection. A change applies at once.");
+            Note("Fewer pictures a second takes less of a poor connection. On a very poor one, pick “Mirror Wall Stage (Small)” in Teams.", "The camera's picture is 1280 × 720. “Mirror Wall Stage (Small)” always sends 640 × 360 at 15 a second. Teams and Zoom choose how much to compress either one for your connection. A change applies at once.");
         }
 
         Header("Standby picture");

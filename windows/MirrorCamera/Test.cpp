@@ -17,9 +17,29 @@
 #include <cstdlib>
 #include <vector>
 
+// Built twice: MirrorCameraTest checks "Mirror Wall Stage" (1280 x 720), MirrorCameraSmallTest (built
+// with MW_SMALL) checks "Mirror Wall Stage (Small)" (640 x 360).
+#ifdef MW_SMALL
+static const GUID kClsid = {0x3c8f5a71, 0xb2d4, 0x4e96, {0x8a, 0x13, 0x6f, 0x0d, 0x9e, 0x7c, 0x4b, 0x52}};
+constexpr int kWidth = 640;
+constexpr int kHeight = 360;
+static const wchar_t kWanted[] = L"Mirror Wall Stage (Small)";
+#else
 static const GUID kClsid = {0x7a3e9c52, 0x4d18, 0x4f6b, {0x9e, 0x21, 0x5b, 0x8c, 0x0d, 0x1f, 0x6a, 0x47}};
 constexpr int kWidth = 1280;
 constexpr int kHeight = 720;
+static const wchar_t kWanted[] = L"Mirror Wall Stage";
+#endif
+
+// Whether a camera name from Windows' list is the one under test. Windows adds " (Windows Virtual
+// Camera)", and the small camera's name starts with the other's, so the other is told apart here.
+static bool IsWanted(const wchar_t *name) {
+    if (wcsstr(name, kWanted) == nullptr) return false;
+#ifndef MW_SMALL
+    if (wcsstr(name, L"(Small)") != nullptr) return false;
+#endif
+    return true;
+}
 
 static int g_failures = 0;
 
@@ -191,7 +211,7 @@ static void RunVirtualPhase(HMODULE dll) {
             UINT32 length = 0;
             if (SUCCEEDED(devices[i]->GetAllocatedString(MF_DEVSOURCE_ATTRIBUTE_FRIENDLY_NAME, &name, &length))) {
                 if (attempt == 0) printf("VIRTUAL:   %ls\n", name);
-                if (!found && wcsstr(name, L"Mirror Wall Stage") != nullptr) {
+                if (!found && IsWanted(name)) {
                     found = devices[i];
                     found->AddRef();
                 }
@@ -206,7 +226,7 @@ static void RunVirtualPhase(HMODULE dll) {
     if (!found) {
         printf("VIRTUAL: the camera never appeared in the list\n");
     } else {
-        printf("VIRTUAL: found Mirror Wall Stage in the camera list\n");
+        printf("VIRTUAL: found %ls in the camera list\n", kWanted);
         fflush(stdout);
         IMFMediaSource *source = nullptr;
         HRESULT hr2 = found->ActivateObject(__uuidof(IMFMediaSource), reinterpret_cast<void **>(&source));

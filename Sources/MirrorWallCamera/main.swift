@@ -1,8 +1,9 @@
-// Mirror Wall's camera for the Mac: a Core Media I/O camera extension that Teams, Zoom, FaceTime
-// and the other apps list as "Mirror Wall Stage". Mirror Wall (the app) draws the Stage and
-// pushes each picture into this camera's sink stream; this hands each one on to whichever apps
-// are watching. With nothing coming in (Mirror Wall isn't running, or Stage as Camera is off) it
-// shows a plain picture saying so, so the camera never looks broken.
+// Mirror Wall's cameras for the Mac: a Core Media I/O camera extension that Teams, Zoom, FaceTime
+// and the other apps list as "Mirror Wall Stage" (1280 x 720, 30 pictures a second) and "Mirror Wall
+// Stage (Small)" (640 x 360, 15 a second, for a poor connection). Mirror Wall (the app) draws the
+// Stage and pushes each picture into the camera's sink stream; this hands each one on to whichever
+// apps are watching. With nothing coming in (Mirror Wall isn't running, or Stage as Camera is off) it
+// shows a plain picture saying so, so a camera never looks broken.
 //
 // Built by scripts/build-app.sh into MirrorWall.app/Contents/Library/SystemExtensions, signed
 // with the Developer ID certificate. Mirror Wall asks macOS to activate it (StageCamera.swift).
@@ -16,16 +17,33 @@ import os
 
 private let log = Logger(subsystem: "com.justfortonks.mirrorwall.camera", category: "camera")
 
-/// The same on the Windows camera (windows/MirrorCamera): one size, one name.
-private let pictureWidth: Int32 = 1280
-private let pictureHeight: Int32 = 720
-private let framesPerSecond: Int32 = 30
-private let cameraName = "Mirror Wall Stage"
+/// One camera: its name, size and speed, the same as on Windows (windows/MirrorCamera). The ids are
+/// fixed, so apps that remember "the camera I picked" find it again after an update.
+struct CameraSpec {
+    let name: String
+    let deviceUUID: UUID
+    let sourceStreamUUID: UUID
+    let sinkStreamUUID: UUID
+    let width: Int32
+    let height: Int32
+    let framesPerSecond: Int32
+}
 
-/// Fixed, so apps that remember "the camera I picked" find it again after an update.
-private let deviceUUID = UUID(uuidString: "6B1B1F8C-3D4E-4B7A-9C55-1D2F0A7E3B91")!
-private let sourceStreamUUID = UUID(uuidString: "0C57A6E2-85F1-4B0B-8E9A-5B6F7D1A2C34")!
-private let sinkStreamUUID = UUID(uuidString: "D3F4A1B7-2E6C-49A8-B1D5-7C8E9F0A1B25")!
+private let standardCamera = CameraSpec(
+    name: "Mirror Wall Stage",
+    deviceUUID: UUID(uuidString: "6B1B1F8C-3D4E-4B7A-9C55-1D2F0A7E3B91")!,
+    sourceStreamUUID: UUID(uuidString: "0C57A6E2-85F1-4B0B-8E9A-5B6F7D1A2C34")!,
+    sinkStreamUUID: UUID(uuidString: "D3F4A1B7-2E6C-49A8-B1D5-7C8E9F0A1B25")!,
+    width: 1280, height: 720, framesPerSecond: 30
+)
+
+private let smallCamera = CameraSpec(
+    name: "Mirror Wall Stage (Small)",
+    deviceUUID: UUID(uuidString: "A41D7E60-93C2-4B58-8F1A-2E6C0B7D5F13")!,
+    sourceStreamUUID: UUID(uuidString: "5B8E2C94-1F07-4D3A-A6C1-90E4D7B3A268")!,
+    sinkStreamUUID: UUID(uuidString: "E92A6F18-C405-47B1-9D3E-7A1B5C08F4D6")!,
+    width: 640, height: 360, framesPerSecond: 15
+)
 
 private func nanoseconds(of time: CMTime) -> UInt64 {
     UInt64(max(0, time.seconds) * Double(NSEC_PER_SEC))
@@ -35,6 +53,7 @@ private func nanoseconds(of time: CMTime) -> UInt64 {
 
 final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     private(set) var device: CMIOExtensionDevice!
+    private let spec: CameraSpec
 
     private var sourceStream: SourceStream!
     private var sinkStream: SinkStream!
@@ -52,20 +71,21 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     private var lastPicture: CVImageBuffer?
     private var fedPictures = 0
 
-    override init() {
+    init(spec: CameraSpec) {
+        self.spec = spec
         var description: CMFormatDescription?
         CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault,
             codecType: kCVPixelFormatType_32BGRA,
-            width: pictureWidth,
-            height: pictureHeight,
+            width: spec.width,
+            height: spec.height,
             extensions: nil,
             formatDescriptionOut: &description
         )
         format = description!
         let attributes: [CFString: Any] = [
-            kCVPixelBufferWidthKey: Int(pictureWidth),
-            kCVPixelBufferHeightKey: Int(pictureHeight),
+            kCVPixelBufferWidthKey: Int(spec.width),
+            kCVPixelBufferHeightKey: Int(spec.height),
             kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_32BGRA,
             kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any](),
         ]
@@ -74,20 +94,20 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         pool = created!
         super.init()
 
-        device = CMIOExtensionDevice(localizedName: cameraName, deviceID: deviceUUID, legacyDeviceID: deviceUUID.uuidString, source: self)
+        device = CMIOExtensionDevice(localizedName: spec.name, deviceID: spec.deviceUUID, legacyDeviceID: spec.deviceUUID.uuidString, source: self)
         let streamFormat = CMIOExtensionStreamFormat(
             formatDescription: format,
-            maxFrameDuration: CMTime(value: 1, timescale: framesPerSecond),
-            minFrameDuration: CMTime(value: 1, timescale: framesPerSecond),
+            maxFrameDuration: CMTime(value: 1, timescale: spec.framesPerSecond),
+            minFrameDuration: CMTime(value: 1, timescale: spec.framesPerSecond),
             validFrameDurations: nil
         )
-        sourceStream = SourceStream(device: device, format: streamFormat)
-        sinkStream = SinkStream(device: device, format: streamFormat)
+        sourceStream = SourceStream(device: device, format: streamFormat, spec: spec)
+        sinkStream = SinkStream(device: device, format: streamFormat, spec: spec)
         do {
             try device.addStream(sourceStream.stream)
             try device.addStream(sinkStream.stream)
         } catch {
-            log.error("Couldn't add the streams: \(error.localizedDescription, privacy: .public)")
+            log.error("Couldn't add the streams of \(spec.name, privacy: .public): \(error.localizedDescription, privacy: .public)")
         }
         queue.async { self.waitingPicture = self.makeWaitingPicture() }
     }
@@ -97,7 +117,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     func deviceProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionDeviceProperties {
         let state = CMIOExtensionDeviceProperties(dictionary: [:])
         if properties.contains(.deviceTransportType) { state.transportType = kIOAudioDeviceTransportTypeVirtual }
-        if properties.contains(.deviceModel) { state.model = cameraName }
+        if properties.contains(.deviceModel) { state.model = spec.name }
         return state
     }
 
@@ -108,7 +128,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     func startWatching() {
         queue.async {
             self.watchers += 1
-            log.info("An app opened the camera (\(self.watchers, privacy: .public) watching)")
+            log.info("An app opened \(self.spec.name, privacy: .public) (\(self.watchers, privacy: .public) watching)")
             self.updateTimer()
             self.consumeIfNeeded()
         }
@@ -117,7 +137,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     func stopWatching() {
         queue.async {
             self.watchers = max(0, self.watchers - 1)
-            log.info("An app closed the camera (\(self.watchers, privacy: .public) watching)")
+            log.info("An app closed \(self.spec.name, privacy: .public) (\(self.watchers, privacy: .public) watching)")
             self.updateTimer()
         }
     }
@@ -131,7 +151,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
             self.sinkClient = client
             self.sinkRunning = true
             self.fedPictures = 0
-            log.info("Mirror Wall connected to the sink")
+            log.info("Mirror Wall connected to the sink of \(self.spec.name, privacy: .public)")
             self.consumeIfNeeded()
         }
     }
@@ -141,7 +161,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
             self.sinkRunning = false
             self.consuming = false
             self.sinkClient = nil
-            log.info("Mirror Wall left the sink after \(self.fedPictures, privacy: .public) pictures")
+            log.info("Mirror Wall left the sink of \(self.spec.name, privacy: .public) after \(self.fedPictures, privacy: .public) pictures")
         }
     }
 
@@ -180,7 +200,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
     private func updateTimer() {
         if watchers > 0, timer == nil {
             let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
-            timer.schedule(deadline: .now(), repeating: 1.0 / Double(framesPerSecond), leeway: .milliseconds(2))
+            timer.schedule(deadline: .now(), repeating: 1.0 / Double(spec.framesPerSecond), leeway: .milliseconds(2))
             timer.setEventHandler { [weak self] in self?.tick() }
             timer.resume()
             self.timer = timer
@@ -195,7 +215,9 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         // moment (it notices a new viewer within half a second). Repeat the last picture through that
         // gap rather than flash the message, and show the message once it's clear nothing is coming.
         let quiet = DispatchTime.now().uptimeNanoseconds - lastFed.uptimeNanoseconds
-        if sinkRunning, quiet < 100_000_000 { return }
+        // A little over two pictures' time (100 ms at 30 a second).
+        let gap = max(100_000_000, 2_000_000_000 / UInt64(spec.framesPerSecond))
+        if sinkRunning, quiet < gap { return }
         let picture: CVImageBuffer
         if sinkRunning, quiet < 3_000_000_000, let last = lastPicture {
             picture = last
@@ -205,7 +227,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
             return
         }
         var timing = CMSampleTimingInfo(
-            duration: CMTime(value: 1, timescale: framesPerSecond),
+            duration: CMTime(value: 1, timescale: spec.framesPerSecond),
             presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
             decodeTimeStamp: .invalid
         )
@@ -227,23 +249,25 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
 
     private func makeWaitingPicture() -> CVPixelBuffer? {
         var created: CVPixelBuffer?
-        CVPixelBufferCreate(kCFAllocatorDefault, Int(pictureWidth), Int(pictureHeight), kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()] as CFDictionary, &created)
+        CVPixelBufferCreate(kCFAllocatorDefault, Int(spec.width), Int(spec.height), kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()] as CFDictionary, &created)
         guard let picture = created else { return nil }
         CVPixelBufferLockBaseAddress(picture, [])
         defer { CVPixelBufferUnlockBaseAddress(picture, []) }
         guard let context = CGContext(
             data: CVPixelBufferGetBaseAddress(picture),
-            width: Int(pictureWidth),
-            height: Int(pictureHeight),
+            width: Int(spec.width),
+            height: Int(spec.height),
             bitsPerComponent: 8,
             bytesPerRow: CVPixelBufferGetBytesPerRow(picture),
             space: CGColorSpace(name: CGColorSpace.sRGB)!,
             bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         ) else { return nil }
         context.setFillColor(CGColor(srgbRed: 0.07, green: 0.07, blue: 0.08, alpha: 1))
-        context.fill(CGRect(x: 0, y: 0, width: Int(pictureWidth), height: Int(pictureHeight)))
-        draw("Mirror Wall Stage", size: 54, alpha: 0.95, centerY: 390, in: context)
-        draw("Open Mirror Wall and choose View › Stage as Camera.", size: 28, alpha: 0.6, centerY: 320, in: context)
+        context.fill(CGRect(x: 0, y: 0, width: Int(spec.width), height: Int(spec.height)))
+        // Drawn for 1280 x 720 and scaled for the smaller camera.
+        let scale = CGFloat(spec.width) / 1280
+        draw(spec.name, size: 54 * scale, alpha: 0.95, centerY: 390 * scale, in: context)
+        draw("Open Mirror Wall and choose View › Stage as Camera.", size: 28 * scale, alpha: 0.6, centerY: 320 * scale, in: context)
         return picture
     }
 
@@ -255,7 +279,7 @@ final class DeviceSource: NSObject, CMIOExtensionDeviceSource {
         ]
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: text, attributes: attributes))
         let width = CTLineGetTypographicBounds(line, nil, nil, nil)
-        context.textPosition = CGPoint(x: (CGFloat(pictureWidth) - CGFloat(width)) / 2, y: centerY - size / 3)
+        context.textPosition = CGPoint(x: (CGFloat(spec.width) - CGFloat(width)) / 2, y: centerY - size / 3)
         CTLineDraw(line, context)
     }
 }
@@ -266,12 +290,14 @@ final class SourceStream: NSObject, CMIOExtensionStreamSource {
     private(set) var stream: CMIOExtensionStream!
     private let device: CMIOExtensionDevice
     private let streamFormat: CMIOExtensionStreamFormat
+    private let spec: CameraSpec
 
-    init(device: CMIOExtensionDevice, format: CMIOExtensionStreamFormat) {
+    init(device: CMIOExtensionDevice, format: CMIOExtensionStreamFormat, spec: CameraSpec) {
         self.device = device
         streamFormat = format
+        self.spec = spec
         super.init()
-        stream = CMIOExtensionStream(localizedName: cameraName, streamID: sourceStreamUUID, direction: .source, clockType: .hostTime, source: self)
+        stream = CMIOExtensionStream(localizedName: spec.name, streamID: spec.sourceStreamUUID, direction: .source, clockType: .hostTime, source: self)
     }
 
     var formats: [CMIOExtensionStreamFormat] { [streamFormat] }
@@ -282,7 +308,7 @@ final class SourceStream: NSObject, CMIOExtensionStreamSource {
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
         let state = CMIOExtensionStreamProperties(dictionary: [:])
         if properties.contains(.streamActiveFormatIndex) { state.activeFormatIndex = 0 }
-        if properties.contains(.streamFrameDuration) { state.frameDuration = CMTime(value: 1, timescale: framesPerSecond) }
+        if properties.contains(.streamFrameDuration) { state.frameDuration = CMTime(value: 1, timescale: spec.framesPerSecond) }
         return state
     }
 
@@ -303,13 +329,15 @@ final class SinkStream: NSObject, CMIOExtensionStreamSource {
     private(set) var stream: CMIOExtensionStream!
     private let device: CMIOExtensionDevice
     private let streamFormat: CMIOExtensionStreamFormat
+    private let spec: CameraSpec
     private var client: CMIOExtensionClient?
 
-    init(device: CMIOExtensionDevice, format: CMIOExtensionStreamFormat) {
+    init(device: CMIOExtensionDevice, format: CMIOExtensionStreamFormat, spec: CameraSpec) {
         self.device = device
         streamFormat = format
+        self.spec = spec
         super.init()
-        stream = CMIOExtensionStream(localizedName: cameraName + " (from Mirror Wall)", streamID: sinkStreamUUID, direction: .sink, clockType: .hostTime, source: self)
+        stream = CMIOExtensionStream(localizedName: spec.name + " (from Mirror Wall)", streamID: spec.sinkStreamUUID, direction: .sink, clockType: .hostTime, source: self)
     }
 
     var formats: [CMIOExtensionStreamFormat] { [streamFormat] }
@@ -322,7 +350,7 @@ final class SinkStream: NSObject, CMIOExtensionStreamSource {
     func streamProperties(forProperties properties: Set<CMIOExtensionProperty>) throws -> CMIOExtensionStreamProperties {
         let state = CMIOExtensionStreamProperties(dictionary: [:])
         if properties.contains(.streamActiveFormatIndex) { state.activeFormatIndex = 0 }
-        if properties.contains(.streamFrameDuration) { state.frameDuration = CMTime(value: 1, timescale: framesPerSecond) }
+        if properties.contains(.streamFrameDuration) { state.frameDuration = CMTime(value: 1, timescale: spec.framesPerSecond) }
         if properties.contains(.streamSinkBufferQueueSize) { state.sinkBufferQueueSize = 3 }
         if properties.contains(.streamSinkBuffersRequiredForStartup) { state.sinkBuffersRequiredForStartup = 1 }
         return state
@@ -349,15 +377,17 @@ final class SinkStream: NSObject, CMIOExtensionStreamSource {
 
 final class ProviderSource: NSObject, CMIOExtensionProviderSource {
     private(set) var provider: CMIOExtensionProvider!
-    private let deviceSource = DeviceSource()
+    private let deviceSources = [DeviceSource(spec: standardCamera), DeviceSource(spec: smallCamera)]
 
     init(clientQueue: DispatchQueue?) {
         super.init()
         provider = CMIOExtensionProvider(source: self, clientQueue: clientQueue)
-        do {
-            try provider.addDevice(deviceSource.device)
-        } catch {
-            log.error("Couldn't add the camera: \(error.localizedDescription, privacy: .public)")
+        for source in deviceSources {
+            do {
+                try provider.addDevice(source.device)
+            } catch {
+                log.error("Couldn't add a camera: \(error.localizedDescription, privacy: .public)")
+            }
         }
     }
 

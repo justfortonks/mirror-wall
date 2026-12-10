@@ -11,22 +11,37 @@
 
 namespace mw {
 
+// Two cameras are built from these same sources: "Mirror Wall Stage" (MirrorCamera.dll, 1280 x 720 at
+// 30 pictures a second) and "Mirror Wall Stage (Small)" (MirrorCameraSmall.dll, built with MW_SMALL:
+// 640 x 360 at 15, for a poor connection). Each has its own COM class, pipe, name and size.
+#ifdef MW_SMALL
+// The camera's COM class: HKLM\SOFTWARE\Classes\CLSID\{3C8F5A71-B2D4-4E96-8A13-6F0D9E7C4B52}.
+extern const GUID kCameraClsid;
+constexpr wchar_t kCameraClsidText[] = L"{3C8F5A71-B2D4-4E96-8A13-6F0D9E7C4B52}";
+constexpr wchar_t kCameraName[] = L"Mirror Wall Stage (Small)";
+constexpr wchar_t kCameraRegistryName[] = L"Mirror Wall Stage (Small) camera";
+constexpr wchar_t kPipeName[] = L"\\\\.\\pipe\\MirrorWallStageCameraSmall";
+constexpr uint32_t kWidth = 640;
+constexpr uint32_t kHeight = 360;
+constexpr uint32_t kFramesPerSecond = 15;
+#else
 // The camera's COM class: HKLM\SOFTWARE\Classes\CLSID\{7A3E9C52-4D18-4F6B-9E21-5B8C0D1F6A47}.
 // Windows' Frame Server creates it by this number when an app opens the "Mirror Wall Stage" camera.
 extern const GUID kCameraClsid;
 constexpr wchar_t kCameraClsidText[] = L"{7A3E9C52-4D18-4F6B-9E21-5B8C0D1F6A47}";
 constexpr wchar_t kCameraName[] = L"Mirror Wall Stage";
-
+constexpr wchar_t kCameraRegistryName[] = L"Mirror Wall Stage camera";
 // The app serves the Stage's pictures on this pipe and the camera (inside Frame Server, a different
 // account and session) reads them. The camera is the pipe's client, so it can come and go.
 constexpr wchar_t kPipeName[] = L"\\\\.\\pipe\\MirrorWallStageCamera";
+constexpr uint32_t kWidth = 1280;
+constexpr uint32_t kHeight = 720;
+constexpr uint32_t kFramesPerSecond = 30;
+#endif
 
 // What the pipe carries: a Header, then NV12 pictures of Width x Height one after another.
 constexpr uint32_t kMagic = 0x4D435753;  // "SWCM" in memory
 constexpr uint32_t kVersion = 1;
-constexpr uint32_t kWidth = 1280;
-constexpr uint32_t kHeight = 720;
-constexpr uint32_t kFramesPerSecond = 30;
 constexpr uint32_t kFrameBytes = kWidth * kHeight * 3 / 2;
 constexpr long long kFrameDuration = 10000000LL / kFramesPerSecond;  // 100-nanosecond units
 
