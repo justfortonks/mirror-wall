@@ -49,6 +49,10 @@ final class StageCamera: ObservableObject {
     private var lastConnectAttempt = 0.0
     private var lastProbe = 0.0
     private var consecutiveSends = 0
+    private var activatedAt = 0.0
+    private var missingTries = 0
+    private var restartAsked = false
+    private var failedSends = 0
     private var drawn = 0
     private var drawSeconds = 0.0
     private var slowest = 0.0
@@ -84,6 +88,8 @@ final class StageCamera: ObservableObject {
                 } else {
                     StageCameraLog.shared.write("the camera is activated")
                     self.activated = true
+                    self.activatedAt = ProcessInfo.processInfo.systemUptime
+                    self.missingTries = 0
                     UserDefaults.standard.set(true, forKey: Self.wantedKey)
                     self.startTimer()
                 }
@@ -201,17 +207,69 @@ final class StageCamera: ObservableObject {
         }
     }
 
-    private func connectFinished(_ ok: Bool) {
+    private func connectFinished(_ result: StageCameraSink.ConnectResult) {
         rendering = false
         guard isOn else { return }
-        if ok {
+        switch result {
+        case .connected(let detail):
             connected = true
             consecutiveSends = 0
-            StageCameraLog.shared.write("connected to the camera")
-        } else if lastConnectAttempt > 0, drawn == 0 {
-            // Right after turning on, macOS may need a moment to list the camera.
-            StageCameraLog.shared.write("the camera isn't listed yet")
+            missingTries = 0
+            StageCameraLog.shared.write("connected to the camera (\(detail))")
+        case .notListed:
+            missingTries += 1
+            if missingTries == 1 || missingTries % 30 == 0 {
+                StageCameraLog.shared.write("the camera isn't in this app's list of cameras (\(missingTries) tries)")
+            }
+            offerRestartIfStuck()
+        case .problem(let detail):
+            missingTries += 1
+            if missingTries == 1 || missingTries % 30 == 0 {
+                StageCameraLog.shared.write("couldn't connect to the camera: \(detail) (\(missingTries) tries)")
+            }
         }
+    }
+
+    /// macOS doesn't show a camera that was added while an app is running to that app until it starts
+    /// again, so after the camera is first approved Mirror Wall may have to restart once.
+    private func offerRestartIfStuck() {
+        guard !restartAsked, ProcessInfo.processInfo.systemUptime - activatedAt >= 5 else { return }
+        restartAsked = true
+        let key = "stageCameraRestartAskedAt"
+        let now = Date().timeIntervalSince1970
+        // Not twice in a row: if the camera is still missing after a restart, it's something else.
+        if now - UserDefaults.standard.double(forKey: key) < 300 {
+            StageCameraLog.shared.write("the camera is still not listed after a restart; not asking again")
+            return
+        }
+        UserDefaults.standard.set(now, forKey: key)
+        StageCameraLog.shared.write("asking to restart so the camera shows up in this app")
+        NSApp.activate(ignoringOtherApps: true)
+        let alert = NSAlert()
+        alert.messageText = "Mirror Wall has to restart to finish adding the camera."
+        alert.informativeText = "macOS shows a new camera to an app only when the app starts. The camera turns on by itself afterwards."
+        alert.addButton(withTitle: "Restart Mirror Wall")
+        alert.addButton(withTitle: "Later")
+        if alert.runModal() == .alertFirstButtonReturn {
+            Self.restartApp()
+        }
+    }
+
+    /// Quits (stopping receivers and recordings as usual) and opens Mirror Wall again from a small script.
+    private static func restartApp() {
+        let script = #"""
+        pid=$1 app=$2
+        while kill -0 "$pid" 2>/dev/null; do sleep 0.2; done
+        open "$app"
+        """#
+        let helper = Process()
+        helper.executableURL = URL(fileURLWithPath: "/bin/sh")
+        helper.arguments = ["-c", script, "mirror-wall-restart", String(ProcessInfo.processInfo.processIdentifier), Bundle.main.bundlePath]
+        do { try helper.run() } catch {
+            StageCameraLog.shared.write("couldn't restart: \(error.localizedDescription)")
+            return
+        }
+        NSApp.terminate(nil)
     }
 
     private func sendFinished(_ result: StageCameraSink.SendResult, started: Double) {
@@ -254,6 +312,10 @@ final class StageCamera: ObservableObject {
             }
         case .failed:
             consecutiveSends = 0
+            failedSends += 1
+            if failedSends == 1 || failedSends % 200 == 0 {
+                StageCameraLog.shared.write("couldn't draw or send a picture (\(failedSends) so far)")
+            }
         }
     }
 }
@@ -341,26 +403,36 @@ final class StageCameraSink: @unchecked Sendable {
     private var format: CMVideoFormatDescription?
     private var formatSize = (width: 0, height: 0)
 
-    /// Finds the camera and starts its sink stream. False if it isn't there (yet).
-    func connect() -> Bool {
+    enum ConnectResult: Sendable {
+        case connected(String)
+        /// Core Media I/O doesn't list the camera (yet).
+        case notListed
+        case problem(String)
+    }
+
+    /// Finds the camera and starts its sink stream.
+    func connect() -> ConnectResult {
         disconnect()
-        guard let camera = Self.findCamera(), let sink = Self.findSinkStream(of: camera) else { return false }
+        guard let camera = Self.findCamera() else { return .notListed }
+        let streams = Self.objects(of: camera, selector: Int(kCMIODevicePropertyStreams))
+        let directions = streams.map { "\($0) direction \(Self.number(of: $0, selector: Int(kCMIOStreamPropertyDirection)).map(String.init) ?? "?")" }.joined(separator: ", ")
+        guard let sink = Self.sinkStream(among: streams) else {
+            return .problem("no stream takes pictures in; streams: \(directions)")
+        }
         var queueRef: Unmanaged<CMSimpleQueue>?
         let copied = CMIOStreamCopyBufferQueue(sink, { _, _, _ in }, nil, &queueRef)
         guard copied == noErr, let queueRef else {
-            StageCameraLog.shared.write("couldn't get the camera's queue (\(copied))")
-            return false
+            return .problem("couldn't get the camera's queue (\(copied))")
         }
         let started = CMIODeviceStartStream(camera, sink)
         guard started == noErr else {
             _ = queueRef.takeRetainedValue()
-            StageCameraLog.shared.write("couldn't start the camera's sink (\(started))")
-            return false
+            return .problem("couldn't start the camera's sink (\(started))")
         }
         device = camera
         stream = sink
         queue = queueRef.takeRetainedValue()
-        return true
+        return .connected("streams: \(directions); sending to \(sink)")
     }
 
     func disconnect() {
@@ -455,11 +527,14 @@ final class StageCameraSink: @unchecked Sendable {
         }
     }
 
-    /// The camera's stream that takes pictures in (direction 1), not the one apps watch (0).
-    private static func findSinkStream(of camera: CMIODeviceID) -> CMIOStreamID? {
-        objects(of: camera, selector: Int(kCMIODevicePropertyStreams)).first {
-            number(of: $0, selector: Int(kCMIOStreamPropertyDirection)) == 1
-        }
+    /// The camera's stream that takes pictures in, not the one apps watch. Core Media I/O gives
+    /// directions from the Mac's side: the stream apps watch is an input (1), so the one Mirror Wall
+    /// feeds is an output (0). (Checked on a Mac with the camera installed: first stream 1, second 0.)
+    private static func sinkStream(among streams: [CMIOStreamID]) -> CMIOStreamID? {
+        let outputs = streams.filter { number(of: $0, selector: Int(kCMIOStreamPropertyDirection)) == 0 }
+        if outputs.count == 1 { return outputs[0] }
+        // The camera adds the stream apps watch first and this one second.
+        return streams.count == 2 ? streams[1] : nil
     }
 }
 
