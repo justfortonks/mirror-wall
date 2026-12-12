@@ -111,7 +111,7 @@ struct SettingsView: View {
             } header: {
                 Text("Stage")
             } footer: {
-                SettingNote("Which phones the Stage shows without a scene.", more: "Put a phone on the Stage with its chip on the Stage's control bar, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.")
+                SettingNote("Which phones the Stage shows without a scene.", more: "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.")
             }
 
             Section {

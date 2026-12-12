@@ -6,10 +6,25 @@
 # says so and does nothing, and the app is signed ad hoc as before. With them it sets
 # MIRRORWALL_SIGN_IDENTITY (the certificate's SHA-1) and MIRRORWALL_SIGN_KEYCHAIN, in $GITHUB_ENV
 # when that exists (the Release workflow), otherwise as `export` lines on standard output.
+#
+# With a Developer ID Application certificate (a paid Apple Developer account; its secrets are
+# MAC_DEVELOPER_ID_P12_BASE64 and MAC_DEVELOPER_ID_P12_PASSWORD, used instead of the two above when they
+# exist) it also sets MIRRORWALL_DEVELOPER_ID=1 (the hardened-runtime build, scripts/build-app.sh) and
+# sets up what Apple's notarization needs, from more secrets:
+#   MAC_NOTARY_KEY_BASE64             the App Store Connect API key (base64 of AuthKey_XXXX.p8)
+#   MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER_ID
+# and sets MIRRORWALL_NOTARY_KEY, _KEY_ID and _ISSUER the same way (scripts/notarize.sh). Without them a
+# Developer ID build is signed but not notarized.
 # Pass the folder to keep the keychain in as $1 (default: a new temporary folder). Under GitHub Actions the
 # keychain is also put on the search list, which codesign needs to find the certificate.
 set -euo pipefail
 
+# A Developer ID certificate has secrets of its own, so branches that still expect the self-made one
+# keep working with theirs; where both exist, this one wins.
+if [ -n "${MAC_DEVELOPER_ID_P12_BASE64:-}" ]; then
+    MAC_SIGNING_P12_BASE64="$MAC_DEVELOPER_ID_P12_BASE64"
+    MAC_SIGNING_P12_PASSWORD="${MAC_DEVELOPER_ID_P12_PASSWORD:-}"
+fi
 if [ -z "${MAC_SIGNING_P12_BASE64:-}" ]; then
     echo "note: no MAC_SIGNING_P12_BASE64, so this build is signed ad hoc (macOS will ask for permissions again after updating)." >&2
     exit 0
@@ -47,12 +62,42 @@ if [ -z "$IDENTITY" ]; then
 fi
 echo "Signing builds with certificate $IDENTITY" >&2
 
-if [ -n "${GITHUB_ENV:-}" ]; then
-    {
-        echo "MIRRORWALL_SIGN_IDENTITY=$IDENTITY"
-        echo "MIRRORWALL_SIGN_KEYCHAIN=$KEYCHAIN"
-    } >> "$GITHUB_ENV"
-else
-    echo "export MIRRORWALL_SIGN_IDENTITY='$IDENTITY'"
-    echo "export MIRRORWALL_SIGN_KEYCHAIN='$KEYCHAIN'"
-fi
+# Sets a variable for the steps after this one (GitHub Actions) or prints an `export` line.
+emit() {
+    if [ -n "${GITHUB_ENV:-}" ]; then
+        echo "$1=$2" >> "$GITHUB_ENV"
+    else
+        echo "export $1='$2'"
+    fi
+}
+
+emit MIRRORWALL_SIGN_IDENTITY "$IDENTITY"
+emit MIRRORWALL_SIGN_KEYCHAIN "$KEYCHAIN"
+
+NAME="$(security find-identity -p codesigning "$KEYCHAIN" | sed -n 's/^ *1) [0-9A-Fa-f]* "\(.*\)".*/\1/p' | head -1)"
+case "$NAME" in
+"Developer ID Application:"*)
+    echo "That's a Developer ID Application certificate: $NAME" >&2
+    # Its chain ends at Apple's root, which macOS has; the one in between may not be in this keychain.
+    if ! security find-identity -v -p codesigning "$KEYCHAIN" | grep -q "$IDENTITY"; then
+        curl -fsSL https://www.apple.com/certificateauthority/DeveloperIDG2CA.cer -o "$DIR/DeveloperIDG2CA.cer"
+        security import "$DIR/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null || true
+        rm -f "$DIR/DeveloperIDG2CA.cer"
+    fi
+    emit MIRRORWALL_DEVELOPER_ID 1
+    if [ -n "${MAC_NOTARY_KEY_BASE64:-}" ] && [ -n "${MAC_NOTARY_KEY_ID:-}" ] && [ -n "${MAC_NOTARY_ISSUER_ID:-}" ]; then
+        printf '%s' "$MAC_NOTARY_KEY_BASE64" | base64 -D > "$DIR/notary-key.p8"
+        chmod 600 "$DIR/notary-key.p8"
+        emit MIRRORWALL_NOTARY_KEY "$DIR/notary-key.p8"
+        emit MIRRORWALL_NOTARY_KEY_ID "$MAC_NOTARY_KEY_ID"
+        emit MIRRORWALL_NOTARY_ISSUER "$MAC_NOTARY_ISSUER_ID"
+    else
+        echo "note: no MAC_NOTARY_* secrets, so this build isn't notarized." >&2
+    fi
+    ;;
+*)
+    if [ -n "${MAC_NOTARY_KEY_BASE64:-}" ]; then
+        echo "note: the certificate isn't a Developer ID Application one, so the notarization key is left unused." >&2
+    fi
+    ;;
+esac

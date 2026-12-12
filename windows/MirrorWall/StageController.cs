@@ -449,7 +449,7 @@ internal sealed class StageController : IStageHost
     {
         string suggestion = Model.UniqueSceneName($"Scene {Model.Scenes.Count + 1}");
         string message = Model.Scenes.Count == 0
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
+            ? "Scenes are setups you can switch between from the Stage's controls. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
             : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way.";
         if (StageDialogs.Ask(owner, "New scene", message, suggestion, "Create") is { } name) Model.CreateScene(name);
     }

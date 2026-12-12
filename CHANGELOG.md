@@ -5,6 +5,22 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
+
+- Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top
+  to bottom in the same sections as the controls' own window (Scenes, On the Stage, Arrange, Phones), and
+  they fade out again when the mouse leaves. Every button is labelled, including More. In a short Stage
+  window the card scrolls. The one bar along the top is gone. **Controls in Their Own Window** (More menu,
+  right-click) still moves them out of the Stage altogether.
+- Mac releases are now signed with Mirror Wall's Developer ID certificate and checked (notarized) by
+  Apple, so they open without Open Anyway. The first update to this signature asks for Screen Recording
+  once more; if Mirror Wall is listed there switched on but still asks, quit it and run
+  `tccutil reset ScreenCapture com.justfortonks.mirrorwall` in Terminal, then allow it again.
+- Test versions that had a Stage as Camera (for Teams and Zoom) are gone: the camera didn't hold up on a
+  poor connection any better than sharing the Stage's window. The Windows installer clears out its files.
+  On a Mac that approved the camera, its entry may linger under System Settings › General › Login Items &
+  Extensions › Camera Extensions until Mirror Wall is deleted.
+
 ## December 3, 2026: Choose windows from Mirror Wall's own list, and the Stage remembers them (Mac and Windows)
 
 - Add › Window… on the Stage, and Send a Window to OBS, now open Mirror Wall's own list of open

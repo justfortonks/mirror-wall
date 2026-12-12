@@ -67,7 +67,7 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   remembered windows want it. Listing windows, their titles and pictures needs Screen Recording access:
   the list shows a button for it when it's missing, and macOS's own picker (button at the bottom)
   still works without it, though a window chosen there can only be found again once access is given.
-  Releases are signed with Mirror Wall's own certificate, so macOS keeps that access across updates (a build signed ad hoc, such as `scripts/build-app.sh` without the certificate, is a new app to macOS each time and asks again). A window macOS isn't
+  Releases are signed with Mirror Wall's Developer ID certificate, so macOS keeps that access across updates (a build signed ad hoc, such as `scripts/build-app.sh` without the certificate, is a new app to macOS each time and asks again). A window macOS isn't
   drawing (minimized, hidden or on another desktop) shows "Minimized or hidden. Restore it to update."
   on its picture and a warning on its chip. A window's picture has no mouse pointer unless Show Mouse
   Pointer is ticked in its menu on the Stage (it resets when Mirror Wall restarts). The Windows app is
