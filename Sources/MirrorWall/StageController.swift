@@ -773,7 +773,7 @@ final class StageController: ObservableObject {
     func promptNewScene() {
         let suggestion = uniqueName("Scene \(savedLayouts.count + 1)")
         let message = savedLayouts.isEmpty
-            ? "Scenes are setups you can switch between from the control bar. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
+            ? "Scenes are setups you can switch between from the Stage's controls. This one starts as what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
             : "It starts as a copy of what's on the Stage now, ready to arrange. When it's how you want it, press Done to keep it that way."
         guard let name = StagePrompt.ask(title: "New scene", message: message, initial: suggestion, button: "Create") else { return }
         var copy = arrangement

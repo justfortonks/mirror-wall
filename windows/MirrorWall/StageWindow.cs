@@ -47,8 +47,8 @@ internal sealed class StageWindow : Window
     private readonly Border caption = new() { Background = new SolidColorBrush(Color.FromArgb(46, 0, 0, 0)) };
     private readonly RowDefinition captionRow = new() { Height = new GridLength(0) };
     private readonly Border titleStrip = new() { Background = Brushes.Transparent, Height = TitleStripHeight, VerticalAlignment = VerticalAlignment.Top };
-    /// <summary>The control bar, on the Stage. Fades in and out with the pointer.</summary>
-    private readonly Grid controlsHost = new() { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(8, 36, 8, 0), Opacity = 0, IsHitTestVisible = false };
+    /// <summary>The controls, on a card down the Stage's left side. Fades in and out with the pointer.</summary>
+    private readonly Grid controlsHost = new() { HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Stretch, Margin = new Thickness(12, 36, 0, 12), Opacity = 0, IsHitTestVisible = false };
     private readonly Button closeButton = new();
     private readonly DispatcherTimer hideTimer = new() { Interval = TimeSpan.FromSeconds(2.2) };
     private readonly Dictionary<Guid, ItemView> views = new();
@@ -511,7 +511,7 @@ internal sealed class StageWindow : Window
         if (state == controlsBuiltFrom) return;
         controlsBuiltFrom = state;
         controlsHost.Children.Clear();
-        if (!Controller.ControlsPoppedOut) controlsHost.Children.Add(controls.Bar());
+        if (!Controller.ControlsPoppedOut) controlsHost.Children.Add(controls.Docked());
         controlsWindow?.Rebuild();
     }
 

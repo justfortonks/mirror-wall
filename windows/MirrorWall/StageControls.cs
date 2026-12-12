@@ -10,9 +10,9 @@ namespace MirrorWall;
 /// <summary>
 /// The Stage's control bar: a chip per connected phone, window and camera (click it to show or hide that
 /// picture; its arrow has the picture's options), then add slot, add to the Stage, layout, scenes, edit,
-/// bezels, record and more. On the Stage it's one bar along the top that fades with the mouse; in its
-/// own window (<see cref="Panel"/>) it's laid out in sections instead. Built afresh whenever what it
-/// shows changes; see <see cref="StageWindow"/>.
+/// bezels, record and more. They're stacked in sections (Scenes, On the Stage, Arrange, Phones): down the
+/// Stage's left side on a card that fades with the mouse (<see cref="Docked"/>), or in a window of their
+/// own (<see cref="Panel"/>). Built afresh whenever what they show changes; see <see cref="StageWindow"/>.
 /// </summary>
 internal sealed class StageControls
 {
@@ -35,45 +35,35 @@ internal sealed class StageControls
 
     private static Brush White(byte alpha) => Themes.Frozen(Color.FromArgb(alpha, 255, 255, 255));
 
-    // MARK: The bar and the panel
+    // MARK: The card and the panel
 
-    /// <summary>On the Stage: one bar along the top.</summary>
-    public UIElement Bar()
+    /// <summary>On the Stage: the same stack as the controls' own window, on a card down the left side. It
+    /// scrolls when the Stage window is too short for all of it.</summary>
+    public UIElement Docked()
     {
-        // Wraps onto a second row in a narrow window instead of running off its edge.
-        var row = new WrapPanel { Orientation = Orientation.Horizontal };
-        if (Model.Scenes.Count > 0)
+        var scroll = new ScrollViewer
         {
-            foreach (var button in SceneButtons()) row.Children.Add(button);
-            row.Children.Add(Divider());
-        }
-        var chips = Chips();
-        foreach (var chip in chips) row.Children.Add(chip);
-        if (chips.Count > 0) row.Children.Add(Divider());
-        row.Children.Add(AddSlotButton());
-        row.Children.Add(AddMenu());
-        row.Children.Add(LayoutMenu());
-        row.Children.Add(ScenesMenu(Model.Scenes.Count == 0 ? "Scenes" : null));
-        row.Children.Add(EditButton());
-        row.Children.Add(BezelsButton());
-        row.Children.Add(RecordButton());
-        row.Children.Add(MoreMenu(withTitle: false));
+            Content = Panel(),
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+        };
         var panel = Themes.Panel();
         return new Border
         {
-            Child = row,
+            Child = scroll,
+            Width = 300,
             Background = new SolidColorBrush(Color.FromArgb(217, panel.R, panel.G, panel.B)),
             CornerRadius = new CornerRadius(13),
             BorderBrush = White(15),
             BorderThickness = new Thickness(1),
-            Padding = new Thickness(5),
             Effect = new System.Windows.Media.Effects.DropShadowEffect { BlurRadius = 28, ShadowDepth = 6, Direction = 270, Opacity = 0.35 },
-            HorizontalAlignment = HorizontalAlignment.Center,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
         };
     }
 
-    /// <summary>In its own window: Scenes, then what's on the Stage, then the tools, each in its own section,
-    /// wrapping onto more rows instead of growing wider.</summary>
+    /// <summary>Scenes, then what's on the Stage, then the tools, each in its own section, wrapping onto more
+    /// rows instead of growing wider.</summary>
     public UIElement Panel()
     {
         var stack = new StackPanel { Margin = new Thickness(14) };
@@ -106,7 +96,7 @@ internal sealed class StageControls
         var phones = new WrapPanel();
         phones.Children.Add(BezelsButton());
         phones.Children.Add(RecordButton());
-        phones.Children.Add(MoreMenu(withTitle: true));
+        phones.Children.Add(MoreMenu());
         stack.Children.Add(Section("Phones", phones));
         return stack;
     }
@@ -135,9 +125,6 @@ internal sealed class StageControls
         Margin = new Thickness(2, 4, 2, 4),
         MaxWidth = 300,
     };
-
-    private static UIElement Divider() =>
-        new Rectangle { Width = 1, Height = 18, Fill = White(36), Margin = new Thickness(4, 0, 4, 0) };
 
     // MARK: Buttons
 
@@ -259,8 +246,8 @@ internal sealed class StageControls
             fill: Themes.RedBrush(), tip: recording ? "Stop all recordings" : "Record every phone");
     }
 
-    private UIElement MoreMenu(bool withTitle) =>
-        HudMenuButton(withTitle ? "More" : null, Glyphs.Settings, () => new object[]
+    private UIElement MoreMenu() =>
+        HudMenuButton("More", Glyphs.Settings, () => new object[]
         {
             Menus.Item("Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption),
             Menus.Submenu("Background", menus.Background()),

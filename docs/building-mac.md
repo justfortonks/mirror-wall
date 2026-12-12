@@ -85,9 +85,10 @@ licence files into `receiver/licenses`.
 
 macOS remembers what an app may do (Screen Recording, Camera…) by its signature. A build signed ad
 hoc has a different signature every time, so each update is a new app to macOS: the old entry stays in
-System Settings, switched on, but no longer matches. Releases are therefore signed with a certificate
-of Mirror Wall's own, the same for every build. It's self-made and free (macOS doesn't vouch for it,
-so the first launch still needs **Open Anyway**), and it's made once:
+System Settings, switched on, but no longer matches. Builds are therefore signed with a certificate
+of Mirror Wall's own, the same for every build. Without a paid Apple account it's self-made and free
+(macOS doesn't vouch for it, so the first launch still needs **Open Anyway**), and it's made once. The
+Developer ID certificate below replaces it when its secrets exist; these stay as the fallback:
 
 1. On a Mac, run `scripts/make-mac-signing-cert.sh`. It writes a folder on the Desktop with the
    certificate (`mirror-wall-signing.p12`, keep a copy somewhere safe) and two text files.
@@ -100,6 +101,28 @@ so the first launch still needs **Open Anyway**), and it's made once:
 Losing the certificate isn't a disaster: the next one is a new identity, so macOS asks for the
 permissions once more. If an app is listed under Screen Recording, switched on, yet still asks, its
 entry belongs to an older signature: quit it and run `tccutil reset ScreenCapture com.justfortonks.mirrorwall`.
+
+### Developer ID and notarization
+
+With a paid Apple Developer Program account the builds can be properly signed and notarized by Apple, so
+macOS opens them with no **Open Anyway**. Set up once, on the Mac that holds the key:
+
+1. `scripts/make-developer-id-request.sh` writes a certificate request and its private key to a folder on
+   the Desktop. At developer.apple.com › Certificates, make a **Developer ID Application** certificate
+   from the request (the account holder can) and download it.
+2. In App Store Connect › Users and Access › Integrations › App Store Connect API, make a team key with
+   the Developer role. Download its `AuthKey_XXXX.p8` (once only) and note the Key ID and the Issuer ID.
+3. `scripts/make-developer-id-secrets.sh --certificate … --notary-key …` writes the secrets as text
+   files. Add them as repository secrets: `MAC_DEVELOPER_ID_P12_BASE64`, `MAC_DEVELOPER_ID_P12_PASSWORD`
+   (kept apart from the self-made certificate's, so branches that expect that one still build),
+   `MAC_NOTARY_KEY_BASE64`, `MAC_NOTARY_KEY_ID` and `MAC_NOTARY_ISSUER_ID`. Then delete the text files.
+
+The Release workflow then signs everything with the hardened runtime and a secure timestamp
+(`scripts/build-app.sh`, with `MIRRORWALL_DEVELOPER_ID=1` from `scripts/setup-signing-keychain.sh`), has
+Apple notarize the app and the DMG (`scripts/notarize.sh`; not on pull requests) and staples the
+results, then checks `spctl` says "Notarized Developer ID". Every secret is optional: with fewer, the
+build falls back (signed but not notarized, or the self-made certificate, or ad hoc). The first build
+signed by a new identity makes macOS ask for Screen Recording once more.
 
 Each build of MirrorWall.app is numbered by the commits it was built from (0.61, 0.62…), and
 Mirror Wall › About Mirror Wall also shows the commit (linked) and when it was built, so two Macs'

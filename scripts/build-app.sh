@@ -6,6 +6,11 @@
 # MIRRORWALL_SIGN_KEYCHAIN when that's set: scripts/setup-signing-keychain.sh) the app is signed with
 # that certificate, so every build is the same app to macOS and its permissions (Screen Recording,
 # Camera…) survive updates. Otherwise it's signed ad hoc, and each build is a stranger to macOS.
+#
+# Developer ID: with MIRRORWALL_DEVELOPER_ID=1 as well (scripts/setup-signing-keychain.sh sets it when the
+# certificate is a "Developer ID Application" one) the app is built for distribution outside the App
+# Store: hardened runtime and a secure timestamp on everything, which is what Apple's notarization asks
+# of it (scripts/notarize.sh does the rest; scripts/make-dmg.sh calls it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -13,6 +18,16 @@ SIGN_IDENTITY="${MIRRORWALL_SIGN_IDENTITY:--}"
 SIGN=(codesign --force --sign "$SIGN_IDENTITY")
 if [ "$SIGN_IDENTITY" != "-" ] && [ -n "${MIRRORWALL_SIGN_KEYCHAIN:-}" ]; then
     SIGN+=(--keychain "$MIRRORWALL_SIGN_KEYCHAIN")
+fi
+
+DEVELOPER_ID="${MIRRORWALL_DEVELOPER_ID:-0}"
+if [ "$DEVELOPER_ID" = 1 ]; then
+    if [ "$SIGN_IDENTITY" = "-" ]; then
+        echo "error: MIRRORWALL_DEVELOPER_ID needs MIRRORWALL_SIGN_IDENTITY (a Developer ID Application certificate)." >&2
+        exit 1
+    fi
+    # What notarization asks of every program inside the app.
+    SIGN+=(--options runtime --timestamp)
 fi
 
 swift build -c release
@@ -127,17 +142,71 @@ if [ -n "$SYPHON" ] && [ -f build/Syphon-Framework/License.txt ]; then
     cp build/Syphon-Framework/License.txt "$APP/Contents/Resources/licenses/syphon/"
 fi
 
-"${SIGN[@]}" "$APP"
-codesign --verify --strict "$APP"
+if [ "$DEVELOPER_ID" = 1 ]; then
+    WORK="$(mktemp -d)"
+    trap 'rm -rf "$WORK"' EXIT
+
+    # Everything else that runs, signed the same way: the receiver's programs and libraries (made ad hoc
+    # by bundle-receiver.py). uxplay and GStreamer's helper may make code at run time, which the hardened
+    # runtime only allows when asked.
+    cat > "$WORK/receiver.entitlements" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.cs.allow-jit</key><true/>
+    <key>com.apple.security.cs.allow-unsigned-executable-memory</key><true/>
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict>
+</plist>
+PLIST
+    if [ -d "$APP/Contents/Resources/receiver" ]; then
+        while IFS= read -r file; do
+            case "$(file -b "$file")" in
+                *Mach-O*executable*) "${SIGN[@]}" --entitlements "$WORK/receiver.entitlements" "$file" ;;
+                *Mach-O*) "${SIGN[@]}" "$file" ;;
+            esac
+        done < <(find "$APP/Contents/Resources/receiver" -type f)
+    fi
+
+    # The app: the hardened runtime blocks cameras (the Stage's camera pictures) unless asked, and
+    # loads only libraries signed by the same team (Syphon, GStreamer's plug-ins) unless asked.
+    cat > "$WORK/app.entitlements" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+    <key>com.apple.security.device.camera</key><true/>
+    <key>com.apple.security.cs.disable-library-validation</key><true/>
+</dict>
+</plist>
+PLIST
+    "${SIGN[@]}" --entitlements "$WORK/app.entitlements" "$APP"
+else
+    "${SIGN[@]}" "$APP"
+fi
+codesign --verify --strict --deep "$APP"
 if [ "$SIGN_IDENTITY" != "-" ]; then
     # What macOS remembers permissions by is this "designated requirement". It must name the
     # certificate: if it were only the app's code hash, every build would again be a stranger.
-    if ! codesign -dr - "$APP" 2>&1 | grep -q 'certificate leaf = H"'; then
-        echo "error: the app was signed, but not in a way that names the certificate:" >&2
-        codesign -dr - "$APP" >&2 || true
-        exit 1
+    # (A Developer ID one names Apple's chain and the team, which is as steady.)
+    REQUIREMENT="$(codesign -dr - "$APP" 2>&1)"
+    if [ "$DEVELOPER_ID" = 1 ]; then
+        TEAM="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+        if [ -z "$TEAM" ] || ! grep -q 'anchor apple generic' <<<"$REQUIREMENT" || ! grep -q "$TEAM" <<<"$REQUIREMENT"; then
+            echo "error: the app was signed, but not as a Developer ID app of a team:" >&2
+            echo "$REQUIREMENT" >&2
+            exit 1
+        fi
+        echo "Signed for distribution (Developer ID, team $TEAM) with certificate $SIGN_IDENTITY"
+    else
+        if ! grep -q 'certificate leaf = H"' <<<"$REQUIREMENT"; then
+            echo "error: the app was signed, but not in a way that names the certificate:" >&2
+            echo "$REQUIREMENT" >&2
+            exit 1
+        fi
+        echo "Signed with certificate $SIGN_IDENTITY"
     fi
-    echo "Signed with certificate $SIGN_IDENTITY"
 else
     echo "Signed ad hoc (set MIRRORWALL_SIGN_IDENTITY to sign with a certificate)"
 fi
