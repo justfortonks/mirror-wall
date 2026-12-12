@@ -12,6 +12,10 @@ internal sealed class SlotStats : Observable
     private string? codec;
     public string? Codec { get => codec; set => Set(ref codec, value); }
 
+    private string? decoder;
+    /// <summary>Where the video is decoded: "GPU (D3D11)" or "CPU".</summary>
+    public string? Decoder { get => decoder; set => Set(ref decoder, value); }
+
     private double? roundTrip;
     /// <summary>Network round trip to the phone, in seconds.</summary>
     public double? RoundTrip { get => roundTrip; set => Set(ref roundTrip, value); }

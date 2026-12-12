@@ -203,6 +203,8 @@ internal sealed class Slot : Observable
         {
             lock (recorderGate) recorder?.Append(picture, picture.RtpTimestamp, Clock.Now);
         };
+        // Which decoder the video is on, said once in the log (on the UDP thread, so through the dispatcher).
+        Renderer.Notice = message => dispatcher.BeginInvoke(() => Append(message));
     }
 
     /// <param name="freshLog">false when restarting after a disconnect, to keep what led up to it.</param>
@@ -595,11 +597,13 @@ internal sealed class Slot : Observable
         if (meter.SnapshotIfDue(arrivedAt) is { } snapshot)
         {
             string? codec = Renderer.CodecDescription;
+            string? decoder = Renderer.DecoderDescription;
             dispatcher.BeginInvoke(() =>
             {
                 if (!receiving) return;
                 Stats.Stream = snapshot;
                 Stats.Codec = codec;
+                Stats.Decoder = decoder;
             });
         }
         if (!rendered) return;

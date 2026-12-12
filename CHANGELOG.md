@@ -5,6 +5,20 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 12, 2026: Windows decodes video on the graphics card
+
+- Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
+  can, as the Mac always has, instead of on the processor. That is much lighter on the processor with
+  several phones on the wall. A PC whose card can't decode a stream, or has no card to use, decodes it on
+  the processor as before; and if a card stops working in the middle of a stream, Mirror Wall moves that
+  phone to the processor by itself without losing the picture. Each slot's log says which one it is using
+  and why, with the name of the graphics adapter.
+- Stats for Nerds has a new **Decoder** row on both: "GPU (D3D11)" or "CPU" on Windows, "GPU (VideoToolbox)"
+  on the Mac. **Decode** is the time from a frame arriving to its picture being ready, so it's the number
+  to compare.
+- There is no switch for it in the app, to keep the Mac and Windows the same. To decode on the processor
+  alone, set `"HardwareDecoding": false` in `%APPDATA%\Mirror Wall\settings.json`.
+
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 
 - Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top

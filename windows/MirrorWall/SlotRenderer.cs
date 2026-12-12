@@ -83,6 +83,13 @@ internal sealed class SlotRenderer : Observable
         lock (gate) return current?.Retain();
     }
 
+    /// <summary>Told which decoder is in use, and when it changes (the graphics card, or the processor and why).
+    /// Runs on the UDP thread; set by the slot, which puts it in its log.</summary>
+    public Action<string>? Notice { get; set; }
+
+    /// <summary>Where the pictures are decoded, "GPU (D3D11)" or "CPU". Read on the UDP thread.</summary>
+    public string? DecoderDescription => decoder?.Description;
+
     /// <summary>The stream's codec, profile and level, e.g. "H.264 High 4.2". Read on the UDP thread.</summary>
     public string? CodecDescription => sps == null ? null
         : decoder?.Codec == VideoCodec.Hevc ? CodecDescriptions.Hevc(sps) : CodecDescriptions.H264(sps);
@@ -95,7 +102,8 @@ internal sealed class SlotRenderer : Observable
         {
             // A new stream, or the receiver restarted in the other mode.
             decoder?.Dispose();
-            decoder = new VideoDecoder(frame.Codec);
+            FFmpegLibraries.Load();
+            decoder = new VideoDecoder(frame.Codec, Settings.Current.HardwareDecoding, message => Notice?.Invoke(message));
             sps = null;
         }
         foreach (var nal in frame.NalUnits)
