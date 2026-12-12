@@ -46,18 +46,12 @@ internal sealed class SlotStore : Observable
         UxPlayPath = LocateUxPlay(settings.UxPlayPath);
         // After the slots, which decide which phones are on the Stage.
         Stage.Attach();
-        Camera = new StageCamera(this);
-        // Once the app is up: it adds the camera to Windows' list, which can take a moment.
-        dispatcher.BeginInvoke(Camera.StartIfWanted, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Save();
         UpdateWindowTitles(); // also starts the OBS feeds that were on
     }
 
     /// <summary>What's on the Stage: phones, windows and cameras, their arrangement and the scenes.</summary>
     public StageController Stage { get; }
-
-    /// <summary>The Stage as a camera for Teams, Zoom and other apps.</summary>
-    public StageCamera Camera { get; }
 
     /// <summary>The windows being sent to OBS (File › Send a Window to OBS).</summary>
     public WindowFeedStore WindowFeeds { get; } = new();
@@ -643,8 +637,6 @@ internal sealed class SlotStore : Observable
     public void PrepareForExit()
     {
         BeginExit();
-        // The Stage stops being a camera, but comes back next launch if it was one.
-        Camera.Shutdown();
         // Cameras (and their lights) and window captures stop.
         Stage.Suspend();
         WindowFeeds.StopAll();

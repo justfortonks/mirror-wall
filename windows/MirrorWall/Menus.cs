@@ -65,13 +65,6 @@ internal static class Menus
         yield return Item(count == 0 ? "Windows Sent to OBS" : $"Windows Sent to OBS ({count})", () => store.WindowFeeds.ShowList(owner));
     }
 
-    /// <summary>Stage as Camera: the Stage as a camera for Teams, Zoom and other apps. Nothing before Windows 11.</summary>
-    public static IEnumerable<object> StageCameraItems(SlotStore store, Window owner)
-    {
-        if (!StageCamera.IsAvailable) yield break;
-        yield return Item("Stage as Camera", () => store.Camera.Toggle(owner), isChecked: store.Camera.IsOn);
-    }
-
     /// <summary>Zips every log to the Desktop and shows it in File Explorer, for sending along.</summary>
     public static void CollectLogs() => LogCollector.Collect(
         Application.Current.MainWindow,

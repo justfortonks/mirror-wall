@@ -7,13 +7,10 @@
 # that certificate, so every build is the same app to macOS and its permissions (Screen Recording,
 # Camera…) survive updates. Otherwise it's signed ad hoc, and each build is a stranger to macOS.
 #
-# Developer ID: with MIRRORWALL_PROVISIONING_PROFILE also set (the path of a Developer ID provisioning
-# profile for com.justfortonks.mirrorwall with the System Extension capability) and the identity a
-# "Developer ID Application" certificate, the app is built for distribution outside the App Store:
-# hardened runtime, a secure timestamp on everything, the profile inside, and the Stage camera (a
-# Core Media I/O camera extension, Sources/MirrorWallCamera) installed in
-# Contents/Library/SystemExtensions. Without that, the app has no camera and its menu item is hidden.
-# scripts/notarize.sh does what Apple wants after this (scripts/make-dmg.sh calls it).
+# Developer ID: with MIRRORWALL_DEVELOPER_ID=1 as well (scripts/setup-signing-keychain.sh sets it when the
+# certificate is a "Developer ID Application" one) the app is built for distribution outside the App
+# Store: hardened runtime and a secure timestamp on everything, which is what Apple's notarization asks
+# of it (scripts/notarize.sh does the rest; scripts/make-dmg.sh calls it).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -23,14 +20,12 @@ if [ "$SIGN_IDENTITY" != "-" ] && [ -n "${MIRRORWALL_SIGN_KEYCHAIN:-}" ]; then
     SIGN+=(--keychain "$MIRRORWALL_SIGN_KEYCHAIN")
 fi
 
-PROFILE="${MIRRORWALL_PROVISIONING_PROFILE:-}"
-DEVELOPER_ID=0
-if [ -n "$PROFILE" ]; then
+DEVELOPER_ID="${MIRRORWALL_DEVELOPER_ID:-0}"
+if [ "$DEVELOPER_ID" = 1 ]; then
     if [ "$SIGN_IDENTITY" = "-" ]; then
-        echo "error: MIRRORWALL_PROVISIONING_PROFILE needs MIRRORWALL_SIGN_IDENTITY (a Developer ID Application certificate)." >&2
+        echo "error: MIRRORWALL_DEVELOPER_ID needs MIRRORWALL_SIGN_IDENTITY (a Developer ID Application certificate)." >&2
         exit 1
     fi
-    DEVELOPER_ID=1
     # What notarization asks of every program inside the app.
     SIGN+=(--options runtime --timestamp)
 fi
@@ -42,7 +37,6 @@ APP=MirrorWall.app
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/MirrorWall"
-CAMERA_BIN="$(dirname "$BIN")/MirrorWallCamera"
 
 # App icon: every size macOS asks for, from the 1024-pixel PNG.
 ICONSET="$(mktemp -d)/AppIcon.iconset"
@@ -151,69 +145,6 @@ fi
 if [ "$DEVELOPER_ID" = 1 ]; then
     WORK="$(mktemp -d)"
     trap 'rm -rf "$WORK"' EXIT
-    BUNDLE_ID=com.justfortonks.mirrorwall
-    CAMERA_ID="$BUNDLE_ID.camera-extension"
-
-    # The profile says which team this is, and must allow what the app asks macOS for.
-    security cms -D -i "$PROFILE" > "$WORK/profile.plist"
-    profile_value() { /usr/libexec/PlistBuddy -c "Print :Entitlements:$1" "$WORK/profile.plist" 2>/dev/null || true; }
-    TEAM="$(profile_value com.apple.developer.team-identifier)"
-    if [ -z "$TEAM" ]; then
-        echo "error: $PROFILE doesn't look like a provisioning profile (no team identifier in it)." >&2
-        exit 1
-    fi
-    if [ "$(profile_value com.apple.application-identifier)" != "$TEAM.$BUNDLE_ID" ]; then
-        echo "error: the provisioning profile is for '$(profile_value com.apple.application-identifier)', not $TEAM.$BUNDLE_ID." >&2
-        echo "       Make the App ID with exactly that Bundle ID (not a wildcard), then make the profile again." >&2
-        exit 1
-    fi
-    if [ "$(profile_value com.apple.developer.system-extension.install)" != "true" ]; then
-        echo "error: the provisioning profile doesn't allow system extensions (the Stage camera)." >&2
-        echo "       Turn on the System Extension capability for the App ID, then make the profile again." >&2
-        exit 1
-    fi
-    echo "Developer ID build for team $TEAM"
-
-    # The Stage camera: a camera extension inside the app. Its mach service name has to start with an
-    # app group it belongs to; a group that starts with the team needs no registration.
-    GROUP="$TEAM.$BUNDLE_ID"
-    EXT="$APP/Contents/Library/SystemExtensions/$CAMERA_ID.systemextension"
-    mkdir -p "$EXT/Contents/MacOS"
-    cp "$CAMERA_BIN" "$EXT/Contents/MacOS/MirrorWallCamera"
-    cat > "$EXT/Contents/Info.plist" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>CFBundleName</key><string>Mirror Wall Stage</string>
-    <key>CFBundleDisplayName</key><string>Mirror Wall Stage</string>
-    <key>CFBundleIdentifier</key><string>$CAMERA_ID</string>
-    <key>CFBundleExecutable</key><string>MirrorWallCamera</string>
-    <key>CFBundlePackageType</key><string>SYSX</string>
-    <key>CFBundleShortVersionString</key><string>$VERSION</string>
-    <key>CFBundleVersion</key><string>$BUILD</string>
-    <key>LSMinimumSystemVersion</key><string>14.0</string>
-    <key>NSSystemExtensionUsageDescription</key>
-    <string>Mirror Wall's Stage camera shows the Stage in Teams, Zoom and other video apps.</string>
-    <key>CMIOExtension</key>
-    <dict>
-        <key>CMIOExtensionMachServiceName</key><string>$GROUP.camera-extension</string>
-    </dict>
-</dict>
-</plist>
-PLIST
-    cat > "$WORK/camera.entitlements" <<PLIST
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>com.apple.security.app-sandbox</key><true/>
-    <key>com.apple.security.application-groups</key>
-    <array><string>$GROUP</string></array>
-</dict>
-</plist>
-PLIST
-    "${SIGN[@]}" --entitlements "$WORK/camera.entitlements" "$EXT"
 
     # Everything else that runs, signed the same way: the receiver's programs and libraries (made ad hoc
     # by bundle-receiver.py). uxplay and GStreamer's helper may make code at run time, which the hardened
@@ -238,15 +169,13 @@ PLIST
         done < <(find "$APP/Contents/Resources/receiver" -type f)
     fi
 
-    cp "$PROFILE" "$APP/Contents/embedded.provisionprofile"
+    # The app: the hardened runtime blocks cameras (the Stage's camera pictures) unless asked, and
+    # loads only libraries signed by the same team (Syphon, GStreamer's plug-ins) unless asked.
     cat > "$WORK/app.entitlements" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-    <key>com.apple.application-identifier</key><string>$TEAM.$BUNDLE_ID</string>
-    <key>com.apple.developer.team-identifier</key><string>$TEAM</string>
-    <key>com.apple.developer.system-extension.install</key><true/>
     <key>com.apple.security.device.camera</key><true/>
     <key>com.apple.security.cs.disable-library-validation</key><true/>
 </dict>
@@ -263,15 +192,15 @@ if [ "$SIGN_IDENTITY" != "-" ]; then
     # (A Developer ID one names Apple's chain and the team, which is as steady.)
     REQUIREMENT="$(codesign -dr - "$APP" 2>&1)"
     if [ "$DEVELOPER_ID" = 1 ]; then
-        if ! grep -q 'anchor apple generic' <<<"$REQUIREMENT" || ! grep -q "$TEAM" <<<"$REQUIREMENT"; then
-            echo "error: the app was signed, but not as a Developer ID app of team $TEAM:" >&2
+        TEAM="$(codesign -dvv "$APP" 2>&1 | sed -n 's/^TeamIdentifier=//p')"
+        if [ -z "$TEAM" ] || ! grep -q 'anchor apple generic' <<<"$REQUIREMENT" || ! grep -q "$TEAM" <<<"$REQUIREMENT"; then
+            echo "error: the app was signed, but not as a Developer ID app of a team:" >&2
             echo "$REQUIREMENT" >&2
             exit 1
         fi
         echo "Signed for distribution (Developer ID, team $TEAM) with certificate $SIGN_IDENTITY"
     else
-        # (A Developer ID certificate without a profile, no camera: its requirement names Apple's chain.)
-        if ! grep -q 'certificate leaf = H"' <<<"$REQUIREMENT" && ! grep -q 'anchor apple generic' <<<"$REQUIREMENT"; then
+        if ! grep -q 'certificate leaf = H"' <<<"$REQUIREMENT"; then
             echo "error: the app was signed, but not in a way that names the certificate:" >&2
             echo "$REQUIREMENT" >&2
             exit 1

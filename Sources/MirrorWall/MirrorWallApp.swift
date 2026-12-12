@@ -221,8 +221,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         SlotStore.stopLeftoverReceivers()
         store.startAll()
         store.restoreOwnWindows()
-        // Back on if Stage as Camera was on when Mirror Wall last quit.
-        store.camera.startIfWanted()
         // The one-time question about looking up newer iPhones' names, once the windows are up.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
             PhoneNamesPrompt.askIfNeeded()

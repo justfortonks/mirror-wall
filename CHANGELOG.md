@@ -5,44 +5,21 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
-## December 10, 2026: The Stage's controls stack down the left side (Mac and Windows)
+## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 
 - Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top
   to bottom in the same sections as the controls' own window (Scenes, On the Stage, Arrange, Phones), and
-  they fade out again when the mouse leaves. Every button is labelled, including More and Stage as Camera.
-  In a short Stage window the card scrolls. The one bar along the top is gone. **Controls in Their Own
-  Window** (More menu, right-click) still moves them out of the Stage altogether.
-
-## December 8, 2026: The Stage as a camera for Teams and Zoom (Mac and Windows 11), and Mac builds Apple has checked
-
-- **Stage as Camera** (View menu, the Stage's right-click menu and its More menu) adds a camera called
-  **Mirror Wall Stage** to your Mac or Windows PC. Choose it as the camera in Teams, Zoom or any other app, and they
-  get the Stage as it is: the scene showing, its layout and background, phones, windows and cameras.
-  Switch scenes on the Stage and the camera follows. Video from a camera is sent by Teams the way a
-  person's face is, so it gets through a poor connection better than a shared screen does.
-- The Stage's control bar has a **Stage as Camera** button too (a video-camera icon, lit while the camera
-  is on; its hover text says what it does, and in the controls' own window it is labelled), so turning the
-  camera on is one click.
-- **Settings › Wall & Stage › Stage as Camera › Frame rate** chooses 30 or 15 pictures a second. Fewer
-  take less of a poor connection. Teams and Zoom choose how much to compress the picture themselves.
-- A second camera, **Mirror Wall Stage (Small)**, is there beside it for a very poor connection: the same
-  Stage at 640 × 360 and 15 pictures a second, a quarter of the picture to send. Pick it in Teams or Zoom
-  instead of Mirror Wall Stage (an app can only change a camera's size by being given another camera, so
-  there are two). Both follow the one Stage button and menu item.
-- The picture is always 16:9 (1280 × 720), whatever size the Stage window is, and leaves out the control
-  bar, edit handles and "Choose Window…" boxes. The Stage window doesn't have to be open.
-- On Windows it only works on Windows 11, and the installer adds the camera (it asks for administrator
-  permission, as it already does for the firewall rules). Help › Collect Logs… includes the camera's log.
-- On the Mac, Mirror Wall has to be in the Applications folder. The first time you turn Stage as Camera
-  on, macOS asks you to approve the camera in System Settings › General › Login Items & Extensions ›
-  Camera Extensions, and Mirror Wall may offer a **Restart Mirror Wall** button, because macOS shows a
-  new camera to an app only when the app starts. After that the camera is there at every launch.
-  File › Collect Logs… includes the camera's log.
+  they fade out again when the mouse leaves. Every button is labelled, including More. In a short Stage
+  window the card scrolls. The one bar along the top is gone. **Controls in Their Own Window** (More menu,
+  right-click) still moves them out of the Stage altogether.
 - Mac releases are now signed with Mirror Wall's Developer ID certificate and checked (notarized) by
-  Apple, so they open without Open Anyway, and only a build signed this way can carry the camera. The
-  first update to this signature asks for Screen Recording once more; if Mirror Wall is listed there
-  switched on but still asks, quit it and run `tccutil reset ScreenCapture com.justfortonks.mirrorwall`
-  in Terminal, then allow it again.
+  Apple, so they open without Open Anyway. The first update to this signature asks for Screen Recording
+  once more; if Mirror Wall is listed there switched on but still asks, quit it and run
+  `tccutil reset ScreenCapture com.justfortonks.mirrorwall` in Terminal, then allow it again.
+- Test versions that had a Stage as Camera (for Teams and Zoom) are gone: the camera didn't hold up on a
+  poor connection any better than sharing the Stage's window. The Windows installer clears out its files.
+  On a Mac that approved the camera, its entry may linger under System Settings › General › Login Items &
+  Extensions › Camera Extensions until Mirror Wall is deleted.
 
 ## December 3, 2026: Choose windows from Mirror Wall's own list, and the Stage remembers them (Mac and Windows)
 

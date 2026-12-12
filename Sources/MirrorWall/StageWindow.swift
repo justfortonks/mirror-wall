@@ -221,7 +221,6 @@ struct StageView: View {
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
             }
-            StageCameraItems(camera: store.camera)
             Divider()
             Button("Show Wall") { MainWindow.show() }
             Button("Close Stage", action: onClose)
@@ -261,7 +260,7 @@ struct StageControlsHost: View {
 
 /// The Stage's controls, stacked in sections (Scenes, On the Stage, Arrange, Phones): a chip per
 /// connected phone, window and camera (its menu has that picture's options), then add slot, add
-/// to the Stage, layout, edit, bezels, record, camera and more. Down the Stage's left side they
+/// to the Stage, layout, edit, bezels, record and more. Down the Stage's left side they
 /// fade with the mouse (see StageView); they can also be in a window of their own.
 private struct StageControls: View {
     @ObservedObject var stage: StageController
@@ -333,7 +332,6 @@ private struct StageControls: View {
                 StageFlow(spacing: 4) {
                     bezelsButton
                     recordButton
-                    cameraButton
                     moreMenu
                 }
             }
@@ -426,11 +424,6 @@ private struct StageControls: View {
         .hoverLabel(recording ? "Stop all recordings" : "Record every phone")
     }
 
-    /// Stage as Camera, one click: nothing in a copy that has no camera in it.
-    private var cameraButton: some View {
-        StageCameraButton(camera: store.camera)
-    }
-
     private var moreMenu: some View {
         Menu {
             Toggle("Caption Bar", isOn: $showsCaption)
@@ -439,7 +432,6 @@ private struct StageControls: View {
                 get: { stage.controlsPoppedOut },
                 set: { stage.setControlsPoppedOut($0) }
             ))
-            StageCameraItems(camera: store.camera)
             Button("Screenshot All Phones") { store.screenshotAll() }
             Divider()
             Button("Show Wall") { MainWindow.show() }
@@ -453,20 +445,6 @@ private struct StageControls: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .fixedSize()
-    }
-}
-
-/// The controls' Stage as Camera button, lit while the camera is on.
-private struct StageCameraButton: View {
-    @ObservedObject var camera: StageCamera
-
-    var body: some View {
-        if StageCamera.isAvailable {
-            Button { camera.toggle() } label: {
-                HUDLabel(title: "Stage as Camera", systemImage: camera.isOn ? "video.fill" : "video", isOn: camera.isOn)
-            }
-            .hoverLabel(camera.isOn ? "Stage as Camera is on. Click to turn it off" : "Show the Stage as a camera in Teams, Zoom and other apps")
-        }
     }
 }
 
@@ -1111,7 +1089,7 @@ private struct StageEmptyState: View {
 }
 
 /// The strip along the stage's bottom: "Live demo · Demo iPhone & Scanner", by slot name.
-struct StageCaption: View {
+private struct StageCaption: View {
     @CurrentTheme private var theme
     let phones: [Slot]
     let height: CGFloat
@@ -1297,7 +1275,6 @@ struct StageCommands: Commands {
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
             }
-            StageCameraItems(camera: store.camera)
         }
     }
 }

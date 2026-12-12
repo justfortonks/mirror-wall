@@ -439,26 +439,6 @@ final class StageCameraSource: ObservableObject {
 
     private let queue = DispatchQueue(label: "Mirror Wall camera")
     private var wantsRunning = false
-    private let tap = CameraFrameTap()
-
-    /// The camera's newest picture, while it's being tapped (Stage as Camera draws it). Nil otherwise.
-    var latestFrame: CVPixelBuffer? { tap.latest }
-
-    /// Keeps the camera's newest picture for `latestFrame`, or stops.
-    func setTapping(_ on: Bool) {
-        let session = session
-        let tap = tap
-        queue.async {
-            session.beginConfiguration()
-            if on {
-                if !session.outputs.contains(tap.output), session.canAddOutput(tap.output) { session.addOutput(tap.output) }
-            } else if session.outputs.contains(tap.output) {
-                session.removeOutput(tap.output)
-                tap.clear()
-            }
-            session.commitConfiguration()
-        }
-    }
 
     init(deviceID: String, name: String) {
         self.deviceID = deviceID
@@ -539,39 +519,6 @@ final class StageCameraSource: ObservableObject {
             session.commitConfiguration()
             if !session.isRunning { session.startRunning() }
         }
-    }
-}
-
-/// Keeps the newest picture a camera sends.
-final class CameraFrameTap: NSObject, AVCaptureVideoDataOutputSampleBufferDelegate, @unchecked Sendable {
-    let output = AVCaptureVideoDataOutput()
-    private let lock = NSLock()
-    private var newest: CVPixelBuffer?
-    private let queue = DispatchQueue(label: "Mirror Wall camera pictures")
-
-    override init() {
-        super.init()
-        output.alwaysDiscardsLateVideoFrames = true
-        output.setSampleBufferDelegate(self, queue: queue)
-    }
-
-    var latest: CVPixelBuffer? {
-        lock.lock()
-        defer { lock.unlock() }
-        return newest
-    }
-
-    func clear() {
-        lock.lock()
-        newest = nil
-        lock.unlock()
-    }
-
-    func captureOutput(_ output: AVCaptureOutput, didOutput sampleBuffer: CMSampleBuffer, from connection: AVCaptureConnection) {
-        guard let buffer = CMSampleBufferGetImageBuffer(sampleBuffer) else { return }
-        lock.lock()
-        newest = buffer
-        lock.unlock()
     }
 }
 

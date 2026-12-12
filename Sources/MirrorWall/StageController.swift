@@ -50,13 +50,8 @@ final class StageController: ObservableObject {
     /// Phones taken off the Stage by their slot's switch, with where they were, so one that comes
     /// back goes back to the same place (and the same place in line) instead of the end.
     private var parkedPhones: [String: (index: Int, item: StageItem)] = [:]
-    /// Whether the Stage window is open, and whether an app has the Stage as Camera open. Either one
-    /// is when cameras and window captures run.
-    private var windowOpen = false
-    private var outputRunning = false
-    private var isVisible: Bool { windowOpen || outputRunning }
-    /// Whether cameras keep their newest picture for Stage as Camera to draw.
-    private var tappingFrames = false
+    /// Whether the Stage window is open, which is when cameras and window captures run.
+    private var isVisible = false
 
     private let defaults = UserDefaults.standard
     private static let arrangementKey = "stageArrangement"
@@ -612,7 +607,6 @@ final class StageController: ObservableObject {
         for key in cameraKeys where cameraSources[key] == nil {
             let label = arrangement.items.first { $0.kind == .camera && $0.key == key }?.label ?? "Camera"
             let source = StageCameraSource(deviceID: key, name: label)
-            source.setTapping(tappingFrames)
             cameraSources[key] = source
             watch(source: source, as: "camera " + key)
         }
@@ -715,31 +709,17 @@ final class StageController: ObservableObject {
 
     /// The Stage window opened: cameras and windows start.
     func resume() {
-        windowOpen = true
+        isVisible = true
         reconcileSources()
     }
 
     /// The Stage window closed: cameras (and their lights) and window captures stop, and start
     /// again when it opens. A chosen window stays chosen.
     func suspend() {
-        windowOpen = false
+        isVisible = false
         isEditing = false
         selectedID = nil
         reconcileSources()
-    }
-
-    /// An app opened (or closed) the Stage as Camera: cameras and window captures run for it, even
-    /// with the Stage window closed.
-    func setOutputRunning(_ running: Bool) {
-        guard outputRunning != running else { return }
-        outputRunning = running
-        reconcileSources()
-    }
-
-    /// Stage as Camera draws the cameras' pictures itself, so while it does, they keep their newest one.
-    func setFrameTapping(_ on: Bool) {
-        tappingFrames = on
-        for source in cameraSources.values { source.setTapping(on) }
     }
 
     private func camerasChanged() {
@@ -750,8 +730,7 @@ final class StageController: ObservableObject {
     /// The cameras this Mac has, for the Add menu.
     var cameraDevices: [AVCaptureDevice] {
         _ = deviceRevision
-        // Not Mirror Wall's own camera: the Stage would be showing itself.
-        return StageCameraSource.devices().filter { !StageCamera.isOwnCamera($0.localizedName) }
+        return StageCameraSource.devices()
     }
 
     // MARK: - Scenes

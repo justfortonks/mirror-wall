@@ -38,16 +38,16 @@ Name: "desktopicon"; Description: "Put Mirror Wall on the desktop"; GroupDescrip
 Name: "publicnetworks"; Description: "Also allow phones on Public networks (devices on the same Wi-Fi only)"; GroupDescription: "Network:"
 
 [Files]
-Source: "..\dist\MirrorWall\*"; DestDir: "{app}"; Excludes: "MirrorCamera.dll,MirrorCameraSmall.dll"; Flags: ignoreversion recursesubdirs createallsubdirs
-; The Stage as a camera (Teams, Zoom): Windows' camera service loads these DLLs, so they are
-; registered with Windows: "Mirror Wall Stage" and "Mirror Wall Stage (Small)" for a poor connection.
-; One can be busy while an app has the camera open; then the new one replaces it at the next restart.
-Source: "..\dist\MirrorWall\MirrorCamera.dll"; DestDir: "{app}"; Flags: ignoreversion regserver restartreplace uninsrestartdelete
-Source: "..\dist\MirrorWall\MirrorCameraSmall.dll"; DestDir: "{app}"; Flags: ignoreversion regserver restartreplace uninsrestartdelete
+Source: "..\dist\MirrorWall\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
-[Dirs]
-; The camera runs as a Windows service, which writes its log here for the user's app to collect.
-Name: "{commonappdata}\Mirror Wall"; Permissions: everyone-modify
+[InstallDelete]
+; Some test versions had a Stage camera (Teams, Zoom); it's gone, and these clear what they left.
+Type: files; Name: "{app}\MirrorCamera.dll"
+Type: files; Name: "{app}\MirrorCameraSmall.dll"
+
+[Registry]
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{{7A3E9C52-4D18-4F6B-9E21-5B8C0D1F6A47}"; Flags: deletekey dontcreatekey
+Root: HKLM; Subkey: "SOFTWARE\Classes\CLSID\{{3C8F5A71-B2D4-4E96-8A13-6F0D9E7C4B52}"; Flags: deletekey dontcreatekey
 
 [Icons]
 Name: "{group}\Mirror Wall"; Filename: "{app}\MirrorWall.exe"

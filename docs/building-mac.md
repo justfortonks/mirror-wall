@@ -98,51 +98,31 @@ Developer ID certificate below replaces it when its secrets exist; these stay as
    of its own, and `scripts/build-app.sh` signs with it and checks that the signature names the
    certificate. Without the secrets, the build is signed ad hoc as before.
 
-### Developer ID, notarization and the Stage camera
+Losing the certificate isn't a disaster: the next one is a new identity, so macOS asks for the
+permissions once more. If an app is listed under Screen Recording, switched on, yet still asks, its
+entry belongs to an older signature: quit it and run `tccutil reset ScreenCapture com.justfortonks.mirrorwall`.
 
-With a paid Apple Developer Program account the builds can be properly signed and notarized by Apple
-(no **Open Anyway**), and only such builds can carry the Stage camera, because macOS lets an app add a
-camera extension only if it's signed that way. The camera is `Sources/MirrorWallCamera`, a Core Media I/O
-camera extension that `scripts/build-app.sh` puts in `Contents/Library/SystemExtensions`; the app
-(`Sources/MirrorWall/StageCamera.swift`) asks macOS to turn it on, redraws the Stage at 1280 × 720 while
-an app has the camera open and pushes each picture into the camera's sink stream. The extension offers two cameras ("Mirror Wall Stage", 1280 × 720 at 30, and "Mirror Wall Stage (Small)", 640 × 360 at 15, each with its own device and streams), and the app feeds both from one rendering of the Stage. Without the profile
-below the app has no camera and its menu item is hidden.
+### Developer ID and notarization
 
-Set up once, on the Mac that holds the key:
+With a paid Apple Developer Program account the builds can be properly signed and notarized by Apple, so
+macOS opens them with no **Open Anyway**. Set up once, on the Mac that holds the key:
 
 1. `scripts/make-developer-id-request.sh` writes a certificate request and its private key to a folder on
    the Desktop. At developer.apple.com › Certificates, make a **Developer ID Application** certificate
    from the request (the account holder can) and download it.
-2. Under Identifiers, register an App ID (type App) with the explicit Bundle ID
-   `com.justfortonks.mirrorwall` and the **System Extension** capability. Under Profiles, make a
-   profile of type **Distribution › Developer ID** for that App ID and the certificate; download it.
-3. In App Store Connect › Users and Access › Integrations › App Store Connect API, make a team key with
+2. In App Store Connect › Users and Access › Integrations › App Store Connect API, make a team key with
    the Developer role. Download its `AuthKey_XXXX.p8` (once only) and note the Key ID and the Issuer ID.
-4. `scripts/make-developer-id-secrets.sh --certificate … --profile … --notary-key …` writes the secrets
-   as text files. Add them as repository secrets: `MAC_DEVELOPER_ID_P12_BASE64`, `MAC_DEVELOPER_ID_P12_PASSWORD`
+3. `scripts/make-developer-id-secrets.sh --certificate … --notary-key …` writes the secrets as text
+   files. Add them as repository secrets: `MAC_DEVELOPER_ID_P12_BASE64`, `MAC_DEVELOPER_ID_P12_PASSWORD`
    (kept apart from the self-made certificate's, so branches that expect that one still build),
-   `MAC_PROVISIONING_PROFILE_BASE64`, `MAC_NOTARY_KEY_BASE64`,
-   `MAC_NOTARY_KEY_ID` and `MAC_NOTARY_ISSUER_ID`. Then delete the text files.
+   `MAC_NOTARY_KEY_BASE64`, `MAC_NOTARY_KEY_ID` and `MAC_NOTARY_ISSUER_ID`. Then delete the text files.
 
-The Release workflow then signs everything with the hardened runtime, builds the camera in, has Apple
-notarize the app and the DMG (`scripts/notarize.sh`; not on pull requests) and staples the results. The
-profile expires (a year, or when the certificate does): make a new one, update its secret, and run a
-build. Every secret is optional: with fewer, the build falls back (signed but no camera, or not
-notarized, or ad hoc). The first build signed by a new identity makes macOS ask for Screen Recording
-once more. The camera has to be added from `/Applications`, and macOS asks for approval once (System
-Settings › General › Login Items & Extensions › Camera Extensions).
-
-Two things learned from the first runs. Core Media I/O gives stream directions from the Mac's side: the
-stream apps watch is direction 1 and the sink Mirror Wall feeds is direction 0 (`StageCameraSink` picks
-that one, falling back to the second stream). And a camera approved while Mirror Wall is running isn't
-listed for that process until it restarts, so the app offers a restart if it can't see the camera 5
-seconds after the extension was activated (once per five minutes). To read the extension's own log on a
-Mac: `log show --last 10m --info --predicate 'subsystem == "com.justfortonks.mirrorwall.camera"'`; the
-app's side is in `~/Library/Logs/MirrorWall/camera.log` (File › Collect Logs… includes it).
-
-Losing the certificate isn't a disaster: the next one is a new identity, so macOS asks for the
-permissions once more. If an app is listed under Screen Recording, switched on, yet still asks, its
-entry belongs to an older signature: quit it and run `tccutil reset ScreenCapture com.justfortonks.mirrorwall`.
+The Release workflow then signs everything with the hardened runtime and a secure timestamp
+(`scripts/build-app.sh`, with `MIRRORWALL_DEVELOPER_ID=1` from `scripts/setup-signing-keychain.sh`), has
+Apple notarize the app and the DMG (`scripts/notarize.sh`; not on pull requests) and staples the
+results, then checks `spctl` says "Notarized Developer ID". Every secret is optional: with fewer, the
+build falls back (signed but not notarized, or the self-made certificate, or ad hoc). The first build
+signed by a new identity makes macOS ask for Screen Recording once more.
 
 Each build of MirrorWall.app is numbered by the commits it was built from (0.61, 0.62…), and
 Mirror Wall › About Mirror Wall also shows the commit (linked) and when it was built, so two Macs'

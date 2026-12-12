@@ -13,7 +13,7 @@
 # (scripts/setup-signing-keychain.sh sets these from the MAC_NOTARY_* secrets.) Without them this says
 # so and does nothing, so builds without Apple's credentials still work. The thing being notarized
 # must already be signed with a Developer ID certificate, the hardened runtime and a secure
-# timestamp: scripts/build-app.sh does that when it's given a provisioning profile.
+# timestamp: scripts/build-app.sh does that with MIRRORWALL_DEVELOPER_ID=1.
 set -euo pipefail
 
 TARGET="${1:?usage: scripts/notarize.sh MirrorWall.app|MirrorWall.dmg}"

@@ -2,7 +2,7 @@
 # Builds MirrorWall.app and packs it into MirrorWall.dmg, a disk image to copy to another Mac:
 # open it there and drag Mirror Wall to Applications.
 #
-# For a Developer ID build (scripts/build-app.sh: MIRRORWALL_PROVISIONING_PROFILE) with Apple's
+# For a Developer ID build (scripts/build-app.sh: MIRRORWALL_DEVELOPER_ID=1) with Apple's
 # credentials (scripts/notarize.sh: MIRRORWALL_NOTARY_*), the app and then the disk image are
 # also notarized and stapled, so macOS opens them without "Open Anyway".
 set -euo pipefail
@@ -15,7 +15,7 @@ if [ ! -x MirrorWall.app/Contents/Resources/receiver/bin/uxplay ]; then
 fi
 
 NOTARIZE=0
-if [ -n "${MIRRORWALL_PROVISIONING_PROFILE:-}" ] && [ -n "${MIRRORWALL_NOTARY_KEY:-}" ]; then NOTARIZE=1; fi
+if [ "${MIRRORWALL_DEVELOPER_ID:-0}" = 1 ] && [ -n "${MIRRORWALL_NOTARY_KEY:-}" ]; then NOTARIZE=1; fi
 if [ "$NOTARIZE" = 1 ]; then scripts/notarize.sh MirrorWall.app; fi
 
 STAGING="$(mktemp -d)"
@@ -26,7 +26,7 @@ cp THIRD_PARTY_NOTICES.md "$STAGING/Licenses and Source Code.txt"
 
 rm -f MirrorWall.dmg
 hdiutil create -quiet -volname "Mirror Wall" -srcfolder "$STAGING" -format UDZO MirrorWall.dmg
-if [ -n "${MIRRORWALL_PROVISIONING_PROFILE:-}" ]; then
+if [ "${MIRRORWALL_DEVELOPER_ID:-0}" = 1 ]; then
     DMG_SIGN=(codesign --force --sign "${MIRRORWALL_SIGN_IDENTITY:?a Developer ID build needs MIRRORWALL_SIGN_IDENTITY}" --timestamp)
     if [ -n "${MIRRORWALL_SIGN_KEYCHAIN:-}" ]; then DMG_SIGN+=(--keychain "$MIRRORWALL_SIGN_KEYCHAIN"); fi
     "${DMG_SIGN[@]}" MirrorWall.dmg

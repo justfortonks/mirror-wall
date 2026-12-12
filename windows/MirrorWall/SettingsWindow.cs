@@ -128,23 +128,6 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(stagePhones);
         Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
-        if (StageCamera.IsAvailable)
-        {
-            Header("Stage as Camera");
-            content.Children.Add(new TextBlock { Text = "Frame rate", Margin = new Thickness(0, 0, 0, 4) });
-            var cameraRate = new ComboBox { Width = 260, HorizontalAlignment = HorizontalAlignment.Left };
-            cameraRate.Items.Add("30 per second");
-            cameraRate.Items.Add("15 per second");
-            cameraRate.SelectedIndex = Settings.Current.StageCameraFrameRate == 15 ? 1 : 0;
-            cameraRate.SelectionChanged += (_, _) =>
-            {
-                Settings.Current.StageCameraFrameRate = cameraRate.SelectedIndex == 1 ? 15 : 30;
-                Settings.Current.Save();
-            };
-            content.Children.Add(cameraRate);
-            Note("Fewer pictures a second takes less of a poor connection. On a very poor one, pick “Mirror Wall Stage (Small)” in Teams.", "The camera's picture is 1280 × 720. “Mirror Wall Stage (Small)” always sends 640 × 360 at 15 a second. Teams and Zoom choose how much to compress either one for your connection. A change applies at once.");
-        }
-
         Header("Standby picture");
         content.Children.Add(new TextBlock { Text = "Show", Margin = new Thickness(0, 0, 0, 4) });
         var choices = new ComboBox { Width = 200, HorizontalAlignment = HorizontalAlignment.Left };

@@ -88,16 +88,6 @@ jobs:
           cmake -S windows/MirrorSpout -B "$env:RUNNER_TEMP\spout-build" -A x64 -DSPOUT_DIR="$env:RUNNER_TEMP\Spout2"
           cmake --build "$env:RUNNER_TEMP\spout-build" --config Release
 
-      # The Stage as a camera for Teams and Zoom: the cameras Windows' Frame Server loads (the full
-      # one and a small one for a poor connection), the sender the app feeds them through, and tests
-      # that open each camera the way Frame Server does.
-      - name: Build MirrorCamera.dll and MirrorCameraSmall.dll
-        shell: pwsh
-        run: |
-          cmake -S windows/MirrorCamera -B "$env:RUNNER_TEMP\camera-build" -A x64
-          cmake --build "$env:RUNNER_TEMP\camera-build" --config Release
-          if ($LASTEXITCODE -ne 0) { throw "The camera didn't build" }
-
       - uses: actions/download-artifact@v4
         with:
           name: receiver
@@ -116,8 +106,6 @@ jobs:
             -p:Version=0.$count -p:InformationalVersion="0.$count$beta+$commit.$date" `
             -p:IncludeSourceRevisionInInformationalVersion=false -o windows/dist/MirrorWall
           Copy-Item "$env:RUNNER_TEMP\spout-build\Release\MirrorSpout.dll" windows/dist/MirrorWall/
-          Copy-Item "$env:RUNNER_TEMP\camera-build\Release\MirrorCamera.dll" windows/dist/MirrorWall/
-          Copy-Item "$env:RUNNER_TEMP\camera-build\Release\MirrorCameraSmall.dll" windows/dist/MirrorWall/
           Copy-Item LICENSE windows/dist/MirrorWall/LICENSE.txt
           Copy-Item THIRD_PARTY_NOTICES.md "windows/dist/MirrorWall/Licenses and Source Code.txt"
           Copy-Item "$env:RUNNER_TEMP\Spout2\LICENSE" windows/dist/MirrorWall/Spout2-LICENSE.txt
@@ -160,31 +148,6 @@ jobs:
             "$name`: $($rule.Profile), from $address"
             if ($name -like '*(Public)' -and "$address" -ne 'LocalSubnet') { throw "'$name' isn't limited to the local subnet" }
           }
-          # The camera: registered where Windows' Frame Server will find it, and working when opened the
-          # way Frame Server opens it (the test is the app sending red pictures and Frame Server asking
-          # for them).
-          $clsid = '{7A3E9C52-4D18-4F6B-9E21-5B8C0D1F6A47}'
-          $dll = "${env:ProgramFiles}\Mirror Wall\MirrorCamera.dll"
-          $key = "HKLM:\SOFTWARE\Classes\CLSID\$clsid\InprocServer32"
-          if (-not (Test-Path $key)) { throw "The installer didn't register the camera" }
-          $registered = (Get-Item $key).GetValue('')
-          "camera registered as $registered"
-          if ($registered -ne $dll) { throw "The camera is registered as $registered, not $dll" }
-          $test = & "$env:RUNNER_TEMP\camera-build\Release\MirrorCameraTest.exe" $dll 2>&1
-          $test | ForEach-Object { "  $_" }
-          if ($LASTEXITCODE -ne 0) { throw "The camera test failed ($LASTEXITCODE)" }
-          # The small camera ("Mirror Wall Stage (Small)", 640 x 360) is registered and works the same way.
-          $smallClsid = '{3C8F5A71-B2D4-4E96-8A13-6F0D9E7C4B52}'
-          $smallDll = "${env:ProgramFiles}\Mirror Wall\MirrorCameraSmall.dll"
-          $smallKey = "HKLM:\SOFTWARE\Classes\CLSID\$smallClsid\InprocServer32"
-          if (-not (Test-Path $smallKey)) { throw "The installer didn't register the small camera" }
-          $smallRegistered = (Get-Item $smallKey).GetValue('')
-          "small camera registered as $smallRegistered"
-          if ($smallRegistered -ne $smallDll) { throw "The small camera is registered as $smallRegistered, not $smallDll" }
-          $test = & "$env:RUNNER_TEMP\camera-build\Release\MirrorCameraSmallTest.exe" $smallDll 2>&1
-          $test | ForEach-Object { "  $_" }
-          if ($LASTEXITCODE -ne 0) { throw "The small camera test failed ($LASTEXITCODE)" }
-          if (Test-Path "$env:ProgramData\Mirror Wall\camera.log") { "--- camera.log"; Get-Content "$env:ProgramData\Mirror Wall\camera.log" -Tail 40 }
           $uninstaller = Get-ChildItem "${env:ProgramFiles}\Mirror Wall\unins*.exe" | Select-Object -First 1
           # The uninstaller hands over to a copy of itself and returns at once; wait for the folder to go.
           Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
@@ -192,8 +155,6 @@ jobs:
           Start-Sleep -Seconds 2
           $left = Get-NetFirewallRule -DisplayName 'Mirror Wall*' -ErrorAction SilentlyContinue
           if ($left) { throw "The uninstaller left firewall rules: $($left.DisplayName -join ', ')" }
-          if (Test-Path $key) { throw "The uninstaller left the camera registered" }
-          if (Test-Path $smallKey) { throw "The uninstaller left the small camera registered" }
 
       - uses: actions/upload-artifact@v4
         with:

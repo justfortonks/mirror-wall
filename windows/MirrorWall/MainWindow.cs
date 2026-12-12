@@ -170,7 +170,7 @@ internal sealed class MainWindow : Window
             Menus.Submenu("Stage Scenes", stageMenus.Scenes()),
             Menus.Submenu("Add to Stage", stageMenus.Add()),
             Menus.Submenu("Phones on Stage", stageMenus.PhonesOnStage()),
-        }.Concat(Menus.StageCameraItems(store, this))));
+        }));
         menu.Items.Add(Menus.Dynamic("_Window", () => WindowItems()));
         menu.Items.Add(Menus.Dynamic("_Help", () => new object[]
         {

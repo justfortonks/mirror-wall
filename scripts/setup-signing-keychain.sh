@@ -7,14 +7,14 @@
 # MIRRORWALL_SIGN_IDENTITY (the certificate's SHA-1) and MIRRORWALL_SIGN_KEYCHAIN, in $GITHUB_ENV
 # when that exists (the Release workflow), otherwise as `export` lines on standard output.
 #
-# With a Developer ID Application certificate (a paid Apple Developer account: the Stage camera needs
-# one; its secrets are MAC_DEVELOPER_ID_P12_BASE64 and MAC_DEVELOPER_ID_P12_PASSWORD, used instead of
-# the two above when they exist) it also sets up what the camera and Apple's notarization need, from more secrets:
-#   MAC_PROVISIONING_PROFILE_BASE64   the Developer ID provisioning profile (base64 of the .provisionprofile)
+# With a Developer ID Application certificate (a paid Apple Developer account; its secrets are
+# MAC_DEVELOPER_ID_P12_BASE64 and MAC_DEVELOPER_ID_P12_PASSWORD, used instead of the two above when they
+# exist) it also sets MIRRORWALL_DEVELOPER_ID=1 (the hardened-runtime build, scripts/build-app.sh) and
+# sets up what Apple's notarization needs, from more secrets:
 #   MAC_NOTARY_KEY_BASE64             the App Store Connect API key (base64 of AuthKey_XXXX.p8)
 #   MAC_NOTARY_KEY_ID, MAC_NOTARY_ISSUER_ID
-# and sets MIRRORWALL_PROVISIONING_PROFILE and MIRRORWALL_NOTARY_KEY, _KEY_ID and _ISSUER the same way
-# (scripts/build-app.sh, scripts/notarize.sh). Without them a Developer ID build is signed but has no camera.
+# and sets MIRRORWALL_NOTARY_KEY, _KEY_ID and _ISSUER the same way (scripts/notarize.sh). Without them a
+# Developer ID build is signed but not notarized.
 # Pass the folder to keep the keychain in as $1 (default: a new temporary folder). Under GitHub Actions the
 # keychain is also put on the search list, which codesign needs to find the certificate.
 set -euo pipefail
@@ -84,12 +84,7 @@ case "$NAME" in
         security import "$DIR/DeveloperIDG2CA.cer" -k "$KEYCHAIN" >/dev/null || true
         rm -f "$DIR/DeveloperIDG2CA.cer"
     fi
-    if [ -n "${MAC_PROVISIONING_PROFILE_BASE64:-}" ]; then
-        printf '%s' "$MAC_PROVISIONING_PROFILE_BASE64" | base64 -D > "$DIR/MirrorWall.provisionprofile"
-        emit MIRRORWALL_PROVISIONING_PROFILE "$DIR/MirrorWall.provisionprofile"
-    else
-        echo "note: no MAC_PROVISIONING_PROFILE_BASE64, so this build has no Stage camera." >&2
-    fi
+    emit MIRRORWALL_DEVELOPER_ID 1
     if [ -n "${MAC_NOTARY_KEY_BASE64:-}" ] && [ -n "${MAC_NOTARY_KEY_ID:-}" ] && [ -n "${MAC_NOTARY_ISSUER_ID:-}" ]; then
         printf '%s' "$MAC_NOTARY_KEY_BASE64" | base64 -D > "$DIR/notary-key.p8"
         chmod 600 "$DIR/notary-key.p8"
@@ -101,8 +96,8 @@ case "$NAME" in
     fi
     ;;
 *)
-    if [ -n "${MAC_PROVISIONING_PROFILE_BASE64:-}${MAC_NOTARY_KEY_BASE64:-}" ]; then
-        echo "note: the certificate isn't a Developer ID Application one, so the provisioning profile and notarization key are left unused." >&2
+    if [ -n "${MAC_NOTARY_KEY_BASE64:-}" ]; then
+        echo "note: the certificate isn't a Developer ID Application one, so the notarization key is left unused." >&2
     fi
     ;;
 esac

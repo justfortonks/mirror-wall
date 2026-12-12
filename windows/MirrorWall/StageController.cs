@@ -33,14 +33,8 @@ internal sealed class StageController : IStageHost
     private readonly Dictionary<string, BitmapImage> backgroundImages = new();
     private DeviceWatcher? cameraWatcher;
     private bool syncPending;
-    /// <summary>Whether the Stage window is open.</summary>
-    private bool windowOpen;
-    /// <summary>Whether an app is using the Stage as a camera (<see cref="StageCamera"/>).</summary>
-    private bool outputRunning;
-
-    /// <summary>Whether cameras and window captures run: while the Stage window is open, or an app has the
-    /// Stage as its camera.</summary>
-    private bool isVisible => windowOpen || outputRunning;
+    /// <summary>Whether the Stage window is open, which is when cameras and window captures run.</summary>
+    private bool isVisible;
 
     public StageController(SlotStore store)
     {
@@ -376,44 +370,20 @@ internal sealed class StageController : IStageHost
     /// <summary>The Stage window opened: cameras and windows start.</summary>
     public void Resume()
     {
-        windowOpen = true;
-        Activate();
-    }
-
-    /// <summary>The Stage window closed: cameras (and their lights) and window captures stop, and start
-    /// again when it opens (unless an app is using the Stage as its camera, which keeps them going).
-    /// A chosen window stays chosen.</summary>
-    public void Suspend()
-    {
-        windowOpen = false;
-        Model.Suspend();
-        Deactivate();
-    }
-
-    /// <summary>An app started or stopped using the Stage as a camera: the pictures it needs run without the
-    /// Stage window being open.</summary>
-    public void SetOutputRunning(bool running)
-    {
-        if (outputRunning == running) return;
-        outputRunning = running;
-        if (running) Activate();
-        else Deactivate();
-    }
-
-    private void Activate()
-    {
+        isVisible = true;
         StartWatchingCameras();
         ReconcileSources();
         _ = RefreshCamerasAsync();
     }
 
-    private void Deactivate()
+    /// <summary>The Stage window closed: cameras (and their lights) and window captures stop, and start
+    /// again when it opens. A chosen window stays chosen.</summary>
+    public void Suspend()
     {
-        if (!isVisible)
-        {
-            if (memorySaveTimer != null) SaveWindowMemory();
-            StopWatchingCameras();
-        }
+        isVisible = false;
+        if (memorySaveTimer != null) SaveWindowMemory();
+        StopWatchingCameras();
+        Model.Suspend();
         ReconcileSources();
     }
 
@@ -452,8 +422,7 @@ internal sealed class StageController : IStageHost
     /// the first few calls have nothing new to say.</summary>
     private async Task RefreshCamerasAsync(bool notify = false)
     {
-        // Not this app's own camera (the Stage as a camera): it would show the Stage inside the Stage.
-        var found = (await StageCameraSource.DevicesAsync()).Where(device => !StageCamera.IsOwnCamera(device.Name)).ToList();
+        var found = await StageCameraSource.DevicesAsync();
         bool same = found.Count == Cameras.Count && found.Zip(Cameras).All(pair => pair.First == pair.Second);
         Cameras = found;
         if (same && !notify) return;

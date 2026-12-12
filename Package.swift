@@ -18,10 +18,6 @@ var targets: [Target] = [
         resources: [.copy("Resources/AppIcon.png"), .copy("Resources/Bezels")],
         linkerSettings: hasSyphon ? [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])] : []
     ),
-    // The Mac camera: a Core Media I/O camera extension that scripts/build-app.sh puts inside the app,
-    // so Teams, Zoom and other apps can list the Stage as a camera. It only runs once signed with the
-    // Developer ID certificate, but it's built (and so compile-checked) in every build.
-    .executableTarget(name: "MirrorWallCamera"),
     .testTarget(name: "MirrorCoreTests", dependencies: ["MirrorCore"]),
 ]
 if hasSyphon {

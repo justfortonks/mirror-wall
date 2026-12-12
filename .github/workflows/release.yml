@@ -58,16 +58,15 @@ jobs:
 
       # With the MAC_SIGNING_P12_BASE64 and MAC_SIGNING_P12_PASSWORD secrets the app is signed with a
       # certificate, so macOS keeps its permissions across updates; without them it's signed ad hoc, as
-      # before. A Developer ID Application certificate (MAC_DEVELOPER_ID_P12_*, scripts/make-developer-id-secrets.sh) plus
-      # MAC_PROVISIONING_PROFILE_BASE64 also gives the app the Stage camera, and plus the MAC_NOTARY_*
-      # secrets has Apple notarize the DMG (not on pull requests: that takes minutes and Apple counts them).
+      # before. A Developer ID Application certificate (MAC_DEVELOPER_ID_P12_*, scripts/make-developer-id-secrets.sh)
+      # makes it a build for distribution, and with the MAC_NOTARY_* secrets as well Apple notarizes the
+      # app and the DMG (not on pull requests: that takes minutes and Apple counts them).
       - name: Set up Mac code signing
         env:
           MAC_SIGNING_P12_BASE64: ${{ secrets.MAC_SIGNING_P12_BASE64 }}
           MAC_SIGNING_P12_PASSWORD: ${{ secrets.MAC_SIGNING_P12_PASSWORD }}
           MAC_DEVELOPER_ID_P12_BASE64: ${{ secrets.MAC_DEVELOPER_ID_P12_BASE64 }}
           MAC_DEVELOPER_ID_P12_PASSWORD: ${{ secrets.MAC_DEVELOPER_ID_P12_PASSWORD }}
-          MAC_PROVISIONING_PROFILE_BASE64: ${{ secrets.MAC_PROVISIONING_PROFILE_BASE64 }}
           MAC_NOTARY_KEY_BASE64: ${{ github.event_name != 'pull_request' && secrets.MAC_NOTARY_KEY_BASE64 || '' }}
           MAC_NOTARY_KEY_ID: ${{ secrets.MAC_NOTARY_KEY_ID }}
           MAC_NOTARY_ISSUER_ID: ${{ secrets.MAC_NOTARY_ISSUER_ID }}
@@ -95,23 +94,18 @@ jobs:
 
       # A Developer ID build: what Apple and macOS will look at, in the log, and whether the signed app starts.
       - name: Check the signed app
-        if: env.MIRRORWALL_PROVISIONING_PROFILE != ''
+        if: env.MIRRORWALL_DEVELOPER_ID == '1'
         run: |
           codesign --verify --deep --strict --verbose=2 MirrorWall.app
           codesign -dvv MirrorWall.app 2>&1 | grep -E "Identifier|Authority|TeamIdentifier|flags|Timestamp"
           codesign -d --entitlements - MirrorWall.app 2>&1
-          EXT=MirrorWall.app/Contents/Library/SystemExtensions/com.justfortonks.mirrorwall.camera-extension.systemextension
-          test -d "$EXT"
-          codesign -dvv "$EXT" 2>&1 | grep -E "Identifier|Authority|TeamIdentifier|flags"
-          codesign -d --entitlements - "$EXT" 2>&1
-          plutil -p "$EXT/Contents/Info.plist"
           if [ -n "${MIRRORWALL_NOTARY_KEY:-}" ]; then
             spctl --assess --type execute --verbose=4 MirrorWall.app
             xcrun stapler validate MirrorWall.app
             xcrun stapler validate MirrorWall.dmg
             echo notarized > notarized.txt
           fi
-          # A provisioning profile that doesn't match the certificate makes macOS kill the app at once.
+          # A signature macOS doesn't accept makes it kill the app at once.
           MirrorWall.app/Contents/MacOS/MirrorWall > launch.log 2>&1 &
           PID=$!
           sleep 10
@@ -235,7 +229,7 @@ jobs:
           NOTES
           sed -i "s/TAG/$TAG/g" notes.md
           if [[ -f notarized.txt ]]; then
-            MAC_NOTE="Mirror Wall is signed by its developer and checked by Apple, so it opens normally. When it asks to find devices on your local network, allow it. Keep it in the Applications folder: Stage as Camera (View menu) needs that to add its camera, and macOS asks for your OK once."
+            MAC_NOTE="Mirror Wall is signed by its developer and checked by Apple, so it opens normally. When it asks to find devices on your local network, allow it."
           else
             MAC_NOTE="The app isn't signed by a registered Apple developer, so the first time you open it macOS blocks it: go to System Settings › Privacy & Security, find the message about Mirror Wall and click **Open Anyway**. This is needed once per Mac. When it asks to find devices on your local network, allow it."
           fi

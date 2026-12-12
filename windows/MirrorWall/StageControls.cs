@@ -10,9 +10,9 @@ namespace MirrorWall;
 /// <summary>
 /// The Stage's control bar: a chip per connected phone, window and camera (click it to show or hide that
 /// picture; its arrow has the picture's options), then add slot, add to the Stage, layout, scenes, edit,
-/// bezels, record, camera and more. They're stacked in sections (Scenes, On the Stage, Arrange, Phones):
-/// down the Stage's left side on a card that fades with the mouse (<see cref="Docked"/>), or in a window of
-/// their own (<see cref="Panel"/>). Built afresh whenever what they show changes; see <see cref="StageWindow"/>.
+/// bezels, record and more. They're stacked in sections (Scenes, On the Stage, Arrange, Phones): down the
+/// Stage's left side on a card that fades with the mouse (<see cref="Docked"/>), or in a window of their
+/// own (<see cref="Panel"/>). Built afresh whenever what they show changes; see <see cref="StageWindow"/>.
 /// </summary>
 internal sealed class StageControls
 {
@@ -96,7 +96,6 @@ internal sealed class StageControls
         var phones = new WrapPanel();
         phones.Children.Add(BezelsButton());
         phones.Children.Add(RecordButton());
-        if (CameraButton() is { } camera) phones.Children.Add(camera);
         phones.Children.Add(MoreMenu());
         stack.Children.Add(Section("Phones", phones));
         return stack;
@@ -247,28 +246,17 @@ internal sealed class StageControls
             fill: Themes.RedBrush(), tip: recording ? "Stop all recordings" : "Record every phone");
     }
 
-    /// <summary>Stage as Camera, one click: lit while the camera is on. Nothing before Windows 11.</summary>
-    private UIElement? CameraButton()
-    {
-        if (!StageCamera.IsAvailable) return null;
-        bool on = store.Camera.IsOn;
-        return HudButton("Stage as Camera", Glyphs.Video, () => store.Camera.Toggle(owner()), isOn: on,
-            tip: on ? "Stage as Camera is on. Click to turn it off" : "Show the Stage as a camera in Teams, Zoom and other apps");
-    }
-
     private UIElement MoreMenu() =>
         HudMenuButton("More", Glyphs.Settings, () => new object[]
         {
             Menus.Item("Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption),
             Menus.Submenu("Background", menus.Background()),
             Menus.Item("Controls in Their Own Window", () => Stage.SetControlsPoppedOut(!Stage.ControlsPoppedOut), isChecked: Stage.ControlsPoppedOut),
-        }.Concat(Menus.StageCameraItems(store, owner())).Concat(new object[]
-        {
             Menus.Item("Screenshot All Phones", store.ScreenshotAll, enabled: store.Slots.Any(slot => slot.ShowsPicture)),
             new Separator(),
             Menus.Item("Show Wall", MainWindow.ShowMain),
             Menus.Item("Settings…", () => SettingsWindow.Show(owner(), store)),
-        }));
+        });
 
     // MARK: Scenes
 

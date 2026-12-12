@@ -55,7 +55,6 @@ internal static class LogCollector
         lines.Add("");
         lines.Add("slot-N.log is slot N's log since it last started.");
         lines.Add("phone-<name>-<id>.log is the log an Android phone sent when it connected or stopped sharing.");
-        lines.Add("camera.log is the Stage as a camera, as the app saw it; camera-service-camera.log is the same, from Windows' camera service.");
         lines.Add($"History holds slot logs from the last {LogBundle.HistoryDays} days that were replaced since.");
         lines.Add("");
         return string.Join("\r\n", lines);
@@ -124,22 +123,6 @@ internal static class LogCollector
                 entry.LastWriteTime = file.Modified;
                 using var target = entry.Open();
                 source.CopyTo(target);
-            }
-        }
-        // The camera's own log, written by the Windows service that runs it, so it isn't in the logs folder.
-        string common = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Mirror Wall");
-        foreach (string log in new[] { "camera.log", "camera.log.old" })
-        {
-            try
-            {
-                using var source = new FileStream(Path.Combine(common, log), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                var entry = archive.CreateEntry($"{name}/camera-service-{log}", CompressionLevel.Optimal);
-                using var target = entry.Open();
-                source.CopyTo(target);
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-            {
-                // no camera log (the camera was never used), or one that can't be read
             }
         }
         var about = archive.CreateEntry($"{name}/About these logs.txt", CompressionLevel.Optimal);
