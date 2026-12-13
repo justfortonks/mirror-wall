@@ -15,18 +15,18 @@ final class WindowMatcherTests: XCTestCase {
         let found = WindowMatcher.find(memory, in: [
             open("1", "com.google.Chrome", "Docs - Google Chrome"),
             open("2", "com.google.Chrome", "Inbox - me@example.com - Gmail - Google Chrome"),
-        ], allowOnlyWindow: false)
+        ])
         XCTAssertEqual(found?.id, "2")
     }
 
     func testOtherAppsNeverMatch() {
         let memory = remember("com.apple.Notes", "Shopping")
-        XCTAssertNil(WindowMatcher.find(memory, in: [open("1", "com.apple.Pages", "Shopping")], allowOnlyWindow: true))
+        XCTAssertNil(WindowMatcher.find(memory, in: [open("1", "com.apple.Pages", "Shopping")]))
     }
 
     func testAppsAreComparedWithoutCase() {
         let memory = remember("com.Google.Chrome", "Maps")
-        XCTAssertEqual(WindowMatcher.find(memory, in: [open("1", "com.google.chrome", "Maps")], allowOnlyWindow: false)?.id, "1")
+        XCTAssertEqual(WindowMatcher.find(memory, in: [open("1", "com.google.chrome", "Maps")])?.id, "1")
     }
 
     func testCountsAndUnsavedMarksDontMakeADifferentWindow() {
@@ -37,28 +37,26 @@ final class WindowMatcherTests: XCTestCase {
     }
 
     func testTwoPagesInOneBrowserAreNotAlikeForSharingItsName() {
-        XCTAssertLessThan(WindowMatcher.titleScore("Gmail - Microsoft Edge", "Docs - Microsoft Edge"), WindowMatcher.minimumScore)
-        XCTAssertLessThan(WindowMatcher.titleScore("Chat | John | Microsoft Teams", "Chat | Jane | Microsoft Teams"), WindowMatcher.minimumScore)
+        XCTAssertEqual(WindowMatcher.titleScore("Gmail - Microsoft Edge", "Docs - Microsoft Edge"), 0)
+        XCTAssertEqual(WindowMatcher.titleScore("Chat | John | Microsoft Teams", "Chat | Jane | Microsoft Teams"), 0)
     }
 
-    func testAnEditedTitleStillMatchesByItsWords() {
-        let score = WindowMatcher.titleScore("Quarterly Report - Google Docs - Google Chrome", "Quarterly Report (Draft) - Google Docs - Google Chrome")
-        XCTAssertGreaterThanOrEqual(score, WindowMatcher.minimumScore)
-        XCTAssertGreaterThanOrEqual(WindowMatcher.titleScore("Q4 Report - Google Docs - Google Chrome", "Quarterly Report - Google Docs - Google Chrome"), WindowMatcher.minimumScore)
+    func testSimilarTitlesNeedAnExplicitChoice() {
+        let memory = remember("browser", "Quarterly Report")
+        for title in ["Quarterly Report (Draft)", "Quarterly Report — Private", "Quarterly Expense Report"] {
+            XCTAssertNil(WindowMatcher.find(memory, in: [open("1", "browser", title)]))
+        }
     }
 
-    func testOneTitleInsideAnotherIsALikelyMatch() {
-        XCTAssertEqual(WindowMatcher.titleScore("Studio Mac", "Studio Mac — Screen Sharing"), 70)
-    }
-
-    func testABrowserWindowWhoseTabChangedIsTakenWhenItsTheOnlyOne() {
-        let memory = remember("com.google.Chrome", "Gmail - Google Chrome")
-        let only = [open("7", "com.google.Chrome", "Maps - Google Chrome")]
-        XCTAssertEqual(WindowMatcher.find(memory, in: only, allowOnlyWindow: true)?.id, "7")
-        // Not when the caller says another window is looking for the same app too.
-        XCTAssertNil(WindowMatcher.find(memory, in: only, allowOnlyWindow: false))
-        // And not when there's more than one to choose from and none fits.
-        XCTAssertNil(WindowMatcher.find(memory, in: only + [open("8", "com.google.Chrome", "News - Google Chrome")], allowOnlyWindow: true))
+    func testLastUnmatchedBrowserWindowIsNotAutomaticallyShared() {
+        let slides = open("1", "browser", "Team presentation")
+        let messages = open("2", "browser", "Private messages")
+        let dashboard = remember("browser", "Live dashboard")
+        XCTAssertEqual(WindowMatcher.find(remember("browser", slides.title), in: [slides, messages])?.id, "1")
+        // The first window is already in use. A retry sees just the unrelated one.
+        XCTAssertNil(WindowMatcher.find(dashboard, in: [messages]))
+        let returned = open("3", "browser", "Live dashboard")
+        XCTAssertEqual(WindowMatcher.find(dashboard, in: [messages, returned])?.id, "3")
     }
 
     func testAnOlderTitleStillFindsTheWindow() {
@@ -66,19 +64,19 @@ final class WindowMatcherTests: XCTestCase {
         let found = WindowMatcher.find(memory, in: [
             open("1", "com.google.Chrome", "News - Google Chrome"),
             open("2", "com.google.Chrome", "Gmail - Google Chrome"),
-        ], allowOnlyWindow: false)
+        ])
         XCTAssertEqual(found?.id, "2")
     }
 
-    func testListedFirstWinsATie() {
+    func testIdenticalTitlesNeedAnExplicitChoice() {
         let memory = remember("app", "Same")
-        let found = WindowMatcher.find(memory, in: [open("front", "app", "Same"), open("back", "app", "Same")], allowOnlyWindow: false)
-        XCTAssertEqual(found?.id, "front")
+        let found = WindowMatcher.find(memory, in: [open("front", "app", "Same"), open("back", "app", "Same")])
+        XCTAssertNil(found)
     }
 
     func testANoMatchIsNil() {
-        XCTAssertNil(WindowMatcher.find(remember("app", "One"), in: [], allowOnlyWindow: true))
-        XCTAssertNil(WindowMatcher.find(remember("app", ""), in: [open("1", "app", ""), open("2", "app", "x")], allowOnlyWindow: false))
+        XCTAssertNil(WindowMatcher.find(remember("app", "One"), in: []))
+        XCTAssertNil(WindowMatcher.find(remember("app", ""), in: [open("1", "app", ""), open("2", "app", "x")]))
     }
 
     func testTheWindowsTitleGoesToTheFrontOfWhatsRemembered() {

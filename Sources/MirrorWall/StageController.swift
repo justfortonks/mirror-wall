@@ -680,9 +680,7 @@ final class StageController: ObservableObject {
             var best: (key: String, match: WindowMatch)?
             for key in pending {
                 guard let memory = windowMemory[key] else { continue }
-                // An app's only window is taken whatever its title says, unless two remembered windows want it.
-                let onlyOne = pending.filter { windowMemory[$0]?.program.caseInsensitiveCompare(memory.program) == .orderedSame }.count == 1
-                if let match = WindowMatcher.match(memory, in: candidates, allowOnlyWindow: onlyOne), match.score > (best?.match.score ?? -1) {
+                if let match = WindowMatcher.match(memory, in: candidates), match.score > (best?.match.score ?? -1) {
                     best = (key, match)
                 }
             }

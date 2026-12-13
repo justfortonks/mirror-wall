@@ -341,9 +341,7 @@ internal sealed class StageController : IStageHost
             foreach (string key in pending)
             {
                 var memory = windowMemory[key];
-                // A program's only window is taken whatever its title says, unless two remembered windows want it.
-                bool onlyOne = pending.Count(other => string.Equals(windowMemory[other].Program, memory.Program, StringComparison.OrdinalIgnoreCase)) == 1;
-                var match = WindowMatcher.Match(memory, candidates, onlyOne);
+                var match = WindowMatcher.Match(memory, candidates);
                 if (match != null && (best == null || match.Score > best.Score))
                 {
                     best = match;

@@ -17,7 +17,7 @@ public class WindowMatcherTests
         var found = WindowMatcher.Find(memory, [
             Open("1", "chrome.exe", "Docs - Google Chrome"),
             Open("2", "chrome.exe", "Inbox - me@example.com - Gmail - Google Chrome"),
-        ], allowOnlyWindow: false);
+        ]);
         Assert.Equal("2", found?.Id);
     }
 
@@ -25,14 +25,14 @@ public class WindowMatcherTests
     public void OtherProgramsNeverMatch()
     {
         var memory = Remember("notepad.exe", "notes.txt - Notepad");
-        Assert.Null(WindowMatcher.Find(memory, [Open("1", "code.exe", "notes.txt - Notepad")], allowOnlyWindow: true));
+        Assert.Null(WindowMatcher.Find(memory, [Open("1", "code.exe", "notes.txt - Notepad")]));
     }
 
     [Fact]
     public void ProgramsAreComparedWithoutCase()
     {
         var memory = Remember("Chrome.exe", "Maps");
-        Assert.Equal("1", WindowMatcher.Find(memory, [Open("1", "chrome.EXE", "Maps")], allowOnlyWindow: false)?.Id);
+        Assert.Equal("1", WindowMatcher.Find(memory, [Open("1", "chrome.EXE", "Maps")])?.Id);
     }
 
     [Fact]
@@ -48,34 +48,29 @@ public class WindowMatcherTests
     public void TwoPagesInOneBrowserAreNotAlikeForSharingItsName()
     {
         // "Microsoft Edge" at the end is the same in both; it isn't what makes them alike.
-        Assert.True(WindowMatcher.TitleScore("Gmail - Microsoft Edge", "Docs - Microsoft Edge") < WindowMatcher.MinimumScore);
-        Assert.True(WindowMatcher.TitleScore("Chat | John | Microsoft Teams", "Chat | Jane | Microsoft Teams") < WindowMatcher.MinimumScore);
+        Assert.True(WindowMatcher.TitleScore("Gmail - Microsoft Edge", "Docs - Microsoft Edge") == 0);
+        Assert.True(WindowMatcher.TitleScore("Chat | John | Microsoft Teams", "Chat | Jane | Microsoft Teams") == 0);
     }
 
     [Fact]
-    public void AnEditedTitleStillMatchesByItsWords()
+    public void SimilarTitlesNeedAnExplicitChoice()
     {
-        int score = WindowMatcher.TitleScore("Quarterly Report - Google Docs - Google Chrome", "Quarterly Report (Draft) - Google Docs - Google Chrome");
-        Assert.True(score >= WindowMatcher.MinimumScore, $"score {score}");
-        Assert.True(WindowMatcher.TitleScore("Q4 Report - Google Docs - Google Chrome", "Quarterly Report - Google Docs - Google Chrome") >= WindowMatcher.MinimumScore);
+        var memory = Remember("browser", "Quarterly Report");
+        foreach (var title in new[] { "Quarterly Report (Draft)", "Quarterly Report — Private", "Quarterly Expense Report" })
+            Assert.Null(WindowMatcher.Find(memory, [Open("1", "browser", title)]));
     }
 
     [Fact]
-    public void OneTitleInsideAnotherIsALikelyMatch()
+    public void LastUnmatchedBrowserWindowIsNotAutomaticallyShared()
     {
-        Assert.Equal(70, WindowMatcher.TitleScore("Studio Mac", "Studio Mac — Screen Sharing"));
-    }
-
-    [Fact]
-    public void ABrowserWindowWhoseTabChangedIsTakenWhenItsTheOnlyOne()
-    {
-        var memory = Remember("chrome.exe", "Gmail - Google Chrome");
-        var only = new[] { Open("7", "chrome.exe", "Maps - Google Chrome") };
-        Assert.Equal("7", WindowMatcher.Find(memory, only, allowOnlyWindow: true)?.Id);
-        // Not when the caller says another window is looking for the same program too.
-        Assert.Null(WindowMatcher.Find(memory, only, allowOnlyWindow: false));
-        // And not when there's more than one to choose from and none fits.
-        Assert.Null(WindowMatcher.Find(memory, [only[0], Open("8", "chrome.exe", "News - Google Chrome")], allowOnlyWindow: true));
+        var slides = Open("1", "browser", "Team presentation");
+        var messages = Open("2", "browser", "Private messages");
+        var dashboard = Remember("browser", "Live dashboard");
+        Assert.Equal("1", WindowMatcher.Find(Remember("browser", slides.Title), [slides, messages])?.Id);
+        // The first window is already in use. A retry sees just the unrelated one.
+        Assert.Null(WindowMatcher.Find(dashboard, [messages]));
+        var returned = Open("3", "browser", "Live dashboard");
+        Assert.Equal("3", WindowMatcher.Find(dashboard, [messages, returned])?.Id);
     }
 
     [Fact]
@@ -83,23 +78,23 @@ public class WindowMatcherTests
     {
         // The window has had two titles; the newer one is gone but the older is back.
         var memory = Remember("chrome.exe", "Maps - Google Chrome", "Gmail - Google Chrome");
-        var found = WindowMatcher.Find(memory, [Open("1", "chrome.exe", "News - Google Chrome"), Open("2", "chrome.exe", "Gmail - Google Chrome")], allowOnlyWindow: false);
+        var found = WindowMatcher.Find(memory, [Open("1", "chrome.exe", "News - Google Chrome"), Open("2", "chrome.exe", "Gmail - Google Chrome")]);
         Assert.Equal("2", found?.Id);
     }
 
     [Fact]
-    public void ListedFirstWinsATie()
+    public void IdenticalTitlesNeedAnExplicitChoice()
     {
         var memory = Remember("app.exe", "Same");
-        var found = WindowMatcher.Find(memory, [Open("front", "app.exe", "Same"), Open("back", "app.exe", "Same")], allowOnlyWindow: false);
-        Assert.Equal("front", found?.Id);
+        var found = WindowMatcher.Find(memory, [Open("front", "app.exe", "Same"), Open("back", "app.exe", "Same")]);
+        Assert.Null(found);
     }
 
     [Fact]
     public void ANoMatchIsNull()
     {
-        Assert.Null(WindowMatcher.Find(Remember("app.exe", "One"), [], allowOnlyWindow: true));
-        Assert.Null(WindowMatcher.Find(Remember("app.exe", ""), [Open("1", "app.exe", ""), Open("2", "app.exe", "x")], allowOnlyWindow: false));
+        Assert.Null(WindowMatcher.Find(Remember("app.exe", "One"), []));
+        Assert.Null(WindowMatcher.Find(Remember("app.exe", ""), [Open("1", "app.exe", ""), Open("2", "app.exe", "x")]));
     }
 
     [Fact]

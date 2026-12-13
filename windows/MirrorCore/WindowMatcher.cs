@@ -45,43 +45,32 @@ public sealed record RememberedWindow
 /// <param name="Id">Whatever the caller uses to tell it from the others (a window handle, say).</param>
 public sealed record WindowCandidate(string Id, string Program, string Title);
 
-/// <summary>The window that fits, and how well (0 to 100; 0 for the program's only window taken without
-/// its title fitting).</summary>
+/// <summary>A remembered title match, ranked by how recently the title was seen.</summary>
 public sealed record WindowMatch(WindowCandidate Candidate, int Score);
 
 public static class WindowMatcher
 {
-    /// <summary>The least a title's score can be for its window to be taken.</summary>
-    public const int MinimumScore = 30;
+    /// <summary>An unmatched or ambiguous window stays off Stage until the person chooses it.</summary>
+    public static WindowCandidate? Find(RememberedWindow memory, IEnumerable<WindowCandidate> candidates) =>
+        Match(memory, candidates)?.Candidate;
 
-    /// <summary>
-    /// The open window that's most likely the remembered one, or null if none is.
-    /// </summary>
-    /// <param name="allowOnlyWindow">Take the program's one open window even when its title says something
-    /// quite different (a browser window whose tab changed). The caller says no when more than one
-    /// remembered window is looking for the same program.</param>
-    public static WindowCandidate? Find(RememberedWindow memory, IEnumerable<WindowCandidate> candidates, bool allowOnlyWindow) =>
-        Match(memory, candidates, allowOnlyWindow)?.Candidate;
-
-    /// <summary>The same, with how well it fits, so several remembered windows looking at once can give
-    /// each open window to the one it fits best.</summary>
-    public static WindowMatch? Match(RememberedWindow memory, IEnumerable<WindowCandidate> candidates, bool allowOnlyWindow)
+    public static WindowMatch? Match(RememberedWindow memory, IEnumerable<WindowCandidate> candidates)
     {
-        var same = candidates.Where(candidate => string.Equals(candidate.Program, memory.Program, StringComparison.OrdinalIgnoreCase)).ToList();
-        WindowCandidate? best = null;
-        int bestScore = 0;
-        foreach (var candidate in same)
+        WindowMatch? best = null;
+        bool tied = false;
+        foreach (var candidate in candidates)
         {
-            int score = Score(memory, candidate.Title);
-            // The first of equals wins: callers list windows front to back.
-            if (score > bestScore)
+            if (!string.Equals(candidate.Program, memory.Program, StringComparison.OrdinalIgnoreCase)) continue;
+            int rank = Score(memory, candidate.Title);
+            if (rank == 0) continue;
+            if (best == null || rank > best.Score)
             {
-                best = candidate;
-                bestScore = score;
+                best = new WindowMatch(candidate, rank);
+                tied = false;
             }
+            else if (rank == best.Score) tied = true;
         }
-        if (best != null && bestScore >= MinimumScore) return new WindowMatch(best, bestScore);
-        return allowOnlyWindow && same.Count == 1 ? new WindowMatch(same[0], 0) : null;
+        return tied ? null : best;
     }
 
     /// <summary>How well a window's title says it's the remembered window, 0 to 100: the best of the
@@ -96,41 +85,13 @@ public static class WindowMatcher
         return best;
     }
 
-    /// <summary>How alike two titles are, 0 to 100. The same title is 100. The same but for case, a
-    /// count of unread things before it ("(3) Inbox") or an unsaved mark is 95. One inside the other is
-    /// 70. Otherwise it's the share of words they have, ignoring what both have (a browser's name at
-    /// the end, say), so two pages in one browser aren't alike for being in it.</summary>
+    /// <summary>Ignore cosmetic changes only. Shared words can belong to a different document.</summary>
     public static int TitleScore(string remembered, string current)
     {
         if (string.Equals(remembered.Trim(), current.Trim(), StringComparison.OrdinalIgnoreCase)) return remembered.Trim().Length == 0 ? 0 : 100;
         string a = Normalize(remembered), b = Normalize(current);
-        if (a.Length == 0 || b.Length == 0) return 0;
-        if (a == b) return 95;
-        if (Math.Min(a.Length, b.Length) >= 4 && (a.Contains(b, StringComparison.Ordinal) || b.Contains(a, StringComparison.Ordinal))) return 70;
-
-        var first = Segments(a);
-        var second = Segments(b);
-        int shared = 0;
-        while (first.Count > 1 && second.Count > 1 && first[^1] == second[^1])
-        {
-            first.RemoveAt(first.Count - 1);
-            second.RemoveAt(second.Count - 1);
-            shared++;
-        }
-        while (first.Count > 1 && second.Count > 1 && first[0] == second[0])
-        {
-            first.RemoveAt(0);
-            second.RemoveAt(0);
-            shared++;
-        }
-        var wordsA = Words(first);
-        var wordsB = Words(second);
-        if (wordsA.Count == 0 || wordsB.Count == 0) return 0;
-        double alike = (double)wordsA.Intersect(wordsB).Count() / wordsA.Union(wordsB).Count();
-        return (int)(80 * alike) + Math.Min(shared, 3) * 5;
+        return a.Length > 0 && a == b ? 95 : 0;
     }
-
-    private static readonly string[] Separators = [" - ", " – ", " — ", " | ", " · ", " • "];
 
     /// <summary>Lower case, without a leading count in brackets, unsaved marks or doubled spaces.</summary>
     public static string Normalize(string title)
@@ -156,34 +117,5 @@ public static class WindowMatcher
             builder.Append(letter);
         }
         return builder.ToString();
-    }
-
-    private static List<string> Segments(string normalized)
-    {
-        string text = normalized;
-        foreach (string separator in Separators) text = text.Replace(separator, "\u0001", StringComparison.Ordinal);
-        return text.Split('\u0001').Select(part => part.Trim()).Where(part => part.Length > 0).ToList();
-    }
-
-    /// <summary>The words (letters and digits together), leaving out numbers on their own.</summary>
-    private static HashSet<string> Words(IEnumerable<string> segments)
-    {
-        var words = new HashSet<string>();
-        var current = new System.Text.StringBuilder();
-        void Finish()
-        {
-            if (current.Length > 0 && !current.ToString().All(char.IsAsciiDigit)) words.Add(current.ToString());
-            current.Clear();
-        }
-        foreach (string segment in segments)
-        {
-            foreach (char letter in segment)
-            {
-                if (char.IsLetterOrDigit(letter)) current.Append(letter);
-                else Finish();
-            }
-            Finish();
-        }
-        return words;
     }
 }

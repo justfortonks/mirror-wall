@@ -48,42 +48,32 @@ public struct WindowCandidate: Equatable, Sendable {
     }
 }
 
-/// The window that fits, and how well (0 to 100; 0 for the app's only window taken without its
-/// title fitting).
+/// A remembered title match, ranked by how recently the title was seen.
 public struct WindowMatch: Equatable, Sendable {
     public var candidate: WindowCandidate
     public var score: Int
 }
 
 public enum WindowMatcher {
-    /// The least a title's score can be for its window to be taken.
-    public static let minimumScore = 30
-
-    /// The open window that's most likely the remembered one, or nil if none is.
-    /// `allowOnlyWindow`: take the app's one open window even when its title says something quite
-    /// different (a browser window whose tab changed). The caller says no when more than one
-    /// remembered window is looking for the same app.
-    public static func find(_ memory: RememberedWindow, in candidates: [WindowCandidate], allowOnlyWindow: Bool) -> WindowCandidate? {
-        match(memory, in: candidates, allowOnlyWindow: allowOnlyWindow)?.candidate
+    /// An unmatched or ambiguous window stays off Stage until the person chooses it.
+    public static func find(_ memory: RememberedWindow, in candidates: [WindowCandidate]) -> WindowCandidate? {
+        match(memory, in: candidates)?.candidate
     }
 
-    /// The same, with how well it fits, so several remembered windows looking at once can give each
-    /// open window to the one it fits best.
-    public static func match(_ memory: RememberedWindow, in candidates: [WindowCandidate], allowOnlyWindow: Bool) -> WindowMatch? {
-        let same = candidates.filter { $0.program.caseInsensitiveCompare(memory.program) == .orderedSame }
-        var best: WindowCandidate?
-        var bestScore = 0
-        for candidate in same {
-            let candidateScore = score(memory, title: candidate.title)
-            // The first of equals wins: callers list windows front to back.
-            if candidateScore > bestScore {
-                best = candidate
-                bestScore = candidateScore
+    public static func match(_ memory: RememberedWindow, in candidates: [WindowCandidate]) -> WindowMatch? {
+        var best: WindowMatch?
+        var tied = false
+        for candidate in candidates where candidate.program.caseInsensitiveCompare(memory.program) == .orderedSame {
+            let rank = score(memory, title: candidate.title)
+            guard rank > 0 else { continue }
+            if rank > (best?.score ?? 0) {
+                best = WindowMatch(candidate: candidate, score: rank)
+                tied = false
+            } else if rank == best?.score {
+                tied = true
             }
         }
-        if let best, bestScore >= minimumScore { return WindowMatch(candidate: best, score: bestScore) }
-        if allowOnlyWindow, same.count == 1 { return WindowMatch(candidate: same[0], score: 0) }
-        return nil
+        return tied ? nil : best
     }
 
     /// How well a window's title says it's the remembered window, 0 to 100: the best of the
@@ -96,10 +86,7 @@ public enum WindowMatcher {
         return best
     }
 
-    /// How alike two titles are, 0 to 100. The same title is 100. The same but for case, a count of
-    /// unread things before it ("(3) Inbox") or an unsaved mark is 95. One inside the other is 70.
-    /// Otherwise it's the share of words they have, ignoring what both have (a browser's name at the
-    /// end, say), so two pages in one browser aren't alike for being in it.
+    /// Ignore cosmetic changes only. Shared words can belong to a different document.
     public static func titleScore(_ remembered: String, _ current: String) -> Int {
         let rememberedTrimmed = remembered.trimmingCharacters(in: .whitespacesAndNewlines)
         let currentTrimmed = current.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -108,31 +95,8 @@ public enum WindowMatcher {
         }
         let a = normalize(remembered)
         let b = normalize(current)
-        if a.isEmpty || b.isEmpty { return 0 }
-        if a == b { return 95 }
-        if min(a.count, b.count) >= 4, a.range(of: b) != nil || b.range(of: a) != nil { return 70 }
-
-        var first = segments(a)
-        var second = segments(b)
-        var shared = 0
-        while first.count > 1, second.count > 1, first.last == second.last {
-            first.removeLast()
-            second.removeLast()
-            shared += 1
-        }
-        while first.count > 1, second.count > 1, first.first == second.first {
-            first.removeFirst()
-            second.removeFirst()
-            shared += 1
-        }
-        let wordsA = words(first)
-        let wordsB = words(second)
-        if wordsA.isEmpty || wordsB.isEmpty { return 0 }
-        let alike = Double(wordsA.intersection(wordsB).count) / Double(wordsA.union(wordsB).count)
-        return Int(80 * alike) + min(shared, 3) * 5
+        return !a.isEmpty && a == b ? 95 : 0
     }
-
-    private static let separators = [" - ", " – ", " — ", " | ", " · ", " • "]
 
     /// Lower case, without a leading count in brackets, unsaved marks or doubled spaces.
     public static func normalize(_ title: String) -> String {
@@ -146,30 +110,5 @@ public enum WindowMatcher {
         }
         text = text.trimmingCharacters(in: CharacterSet(charactersIn: "*•● "))
         return text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-    }
-
-    private static func segments(_ normalized: String) -> [String] {
-        var text = normalized
-        for separator in separators { text = text.replacingOccurrences(of: separator, with: "\u{1}") }
-        return text.components(separatedBy: "\u{1}")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-    }
-
-    /// The words (letters and digits together), leaving out numbers on their own.
-    private static func words(_ segments: [String]) -> Set<String> {
-        var found = Set<String>()
-        var current = ""
-        func finish() {
-            if !current.isEmpty, !current.allSatisfy({ $0.isASCII && $0.isNumber }) { found.insert(current) }
-            current = ""
-        }
-        for segment in segments {
-            for letter in segment {
-                if letter.isLetter || letter.isNumber { current.append(letter) } else { finish() }
-            }
-            finish()
-        }
-        return found
     }
 }

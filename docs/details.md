@@ -61,10 +61,9 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   Window to OBS, open Mirror Wall's own list of open windows (`MacWindowPicker.swift`), each with a
   picture, its app and its title, and a search box. The Stage remembers each window by its app (bundle
   ID) and title, and looks for it again each time it opens and every couple of seconds after (and
-  again if the window is closed and reopened). The match (`WindowMatcher` in `MirrorCore`, tested) is
-  the same title, then the same title but for a count or unsaved mark, then one title inside the
-  other, then shared words; an app's only open window is taken even if its title changed, unless two
-  remembered windows want it. Listing windows, their titles and pictures needs Screen Recording access:
+  again if the window is closed and reopened). A single best match to a remembered title comes back automatically,
+  allowing for unread counts and unsaved marks. If the title is unfamiliar or several windows match
+  equally well, use **Choose Window…**. Listing windows, their titles and pictures needs Screen Recording access:
   the list shows a button for it when it's missing, and macOS's own picker (button at the bottom)
   still works without it, though a window chosen there can only be found again once access is given.
   Releases are signed with Mirror Wall's Developer ID certificate, so macOS keeps that access across updates (a build signed ad hoc, such as `scripts/build-app.sh` without the certificate, is a new app to macOS each time and asks again). A window macOS isn't
