@@ -42,6 +42,8 @@ class MainActivity : Activity() {
     private lateinit var slotList: LinearLayout
     private lateinit var emptyHint: TextView
     private lateinit var nameField: EditText
+    private lateinit var scanSlotButton: Button
+    private lateinit var addressButton: Button
     private lateinit var addressField: EditText
     private lateinit var backgroundRow: LinearLayout
     /** The dialog asking for a computer's pairing code, while one is open. */
@@ -104,6 +106,8 @@ class MainActivity : Activity() {
     // MARK: Sharing
 
     private fun share(slot: Slot) {
+        // A QR address lookup may finish after a different slot has connected.
+        if (CastStatus.sharing || pending != null) return
         Phone.setName(this, nameField.text.toString())
         pending = slot
         // Battery saving can end sharing on an idle phone; ask once before the first share.
@@ -133,6 +137,10 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (CastStatus.sharing) {
+            pending = null
+            return
+        }
         if (requestCode == 3) {
             AppLog.write("Run in the background: ${if (Background.isUnrestricted(this)) "allowed" else "not allowed"}")
             showBackground()
@@ -143,7 +151,7 @@ class MainActivity : Activity() {
         pending = null
         if (requestCode != 1 || resultCode != RESULT_OK || data == null) {
             AppLog.write("Screen sharing not allowed on the phone")
-            CastStatus.set(false, "Sharing needs Android's permission each time.")
+            CastStatus.showWhenIdle("Sharing needs Android's permission each time.")
             return
         }
         startForegroundService(
@@ -169,7 +177,11 @@ class MainActivity : Activity() {
             .addOnCanceledListener { AppLog.write("QR scan cancelled") }
             .addOnFailureListener { error ->
                 AppLog.error("QR scan failed", error)
-                CastStatus.set(false, "Couldn't scan (${error.message}). Type the address instead.")
+                if (CastStatus.pairingWith != null) {
+                    showPairingDialog(rescan = "Couldn't scan. Type the six digits from the pairing window instead.")
+                } else {
+                    CastStatus.showWhenIdle("Couldn't scan (${error.message}). Type the address instead.")
+                }
             }
     }
 
@@ -182,7 +194,7 @@ class MainActivity : Activity() {
         if (code != null) {
             if (CastStatus.pairingWith == null) {
                 AppLog.write("Scanned a pairing code, but no computer is waiting for one")
-                CastStatus.set(CastStatus.sharing, "That's a pairing code. Share to the slot first; scan it when this app asks.")
+                CastStatus.showWhenIdle("That's a pairing code. Share to the slot first; scan it when this app asks.")
             } else {
                 AppLog.write("Pairing code scanned")
                 CastStatus.answerCode(code)
@@ -203,15 +215,15 @@ class MainActivity : Activity() {
      * says what went wrong).
      */
     private fun shareToLink(text: String?) {
+        if (CastStatus.sharing) return
         val link = ConnectLink.parse(text)
         if (link == null) {
             AppLog.write("That QR code isn't from Mirror Wall")
-            CastStatus.set(false, "That QR code isn't from Mirror Wall. Scan the one in a slot's Android Address window.")
+            CastStatus.showWhenIdle("That QR code isn't from Mirror Wall. Scan the one in a slot's Android Address window.")
             return
         }
-        if (CastStatus.sharing) return
         AppLog.write("QR code names ${link.name} at ${link.hosts.joinToString()} port ${link.port}")
-        CastStatus.set(false, "Looking for ${link.name}…")
+        CastStatus.showWhenIdle("Looking for ${link.name}…")
         Thread({
             val host = link.hosts.firstOrNull { answers(it, link.port) } ?: link.hosts.first()
             runOnUiThread { share(Slot(link.name, host, link.port)) }
@@ -226,6 +238,7 @@ class MainActivity : Activity() {
     }
 
     private fun shareToTypedAddress() {
+        if (CastStatus.sharing) return
         val text = addressField.text.toString().trim()
         if (text.isEmpty()) return
         Phone.setLastAddress(this, text)
@@ -345,6 +358,9 @@ class MainActivity : Activity() {
         status.text = CastStatus.text.ifEmpty { "Pick a Mirror Wall slot to share this screen." }
         stopButton.visibility = if (CastStatus.sharing) View.VISIBLE else View.GONE
         sendLogButton.isEnabled = CastStatus.sharing
+        scanSlotButton.isEnabled = !CastStatus.sharing
+        addressField.isEnabled = !CastStatus.sharing
+        addressButton.isEnabled = !CastStatus.sharing
         slotList.isEnabled = !CastStatus.sharing
         for (index in 0 until slotList.childCount) slotList.getChildAt(index).isEnabled = !CastStatus.sharing
         if (CastStatus.pairingWith != null) {
@@ -483,11 +499,12 @@ class MainActivity : Activity() {
             text = "On the Mac or PC, open the slot's ⋯ menu and choose Android Address."
             textSize = 12f
         })
-        column.addView(Button(this).apply {
+        scanSlotButton = Button(this).apply {
             text = "Scan QR code"
             isAllCaps = false
             setOnClickListener { scanQrCode() }
-        }, spaced())
+        }
+        column.addView(scanSlotButton, spaced())
         column.addView(heading("Or type the address it shows"))
         val addressRow = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
         addressField = EditText(this).apply {
@@ -499,10 +516,11 @@ class MainActivity : Activity() {
             setOnEditorActionListener { _, _, _ -> shareToTypedAddress(); true }
         }
         addressRow.addView(addressField, LinearLayout.LayoutParams(0, WRAP_CONTENT, 1f))
-        addressRow.addView(Button(this).apply {
+        addressButton = Button(this).apply {
             text = "Share"
             setOnClickListener { shareToTypedAddress() }
-        }, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) })
+        }
+        addressRow.addView(addressButton, LinearLayout.LayoutParams(WRAP_CONTENT, WRAP_CONTENT).apply { marginStart = dp(12) })
         column.addView(addressRow)
 
         column.addView(heading("This phone's name on Mirror Wall"))
