@@ -5,9 +5,11 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
-## December 13, 2026: Separate movies when phones switch slots (Mac and Windows)
+## December 13, 2026: Separate movies, a steadier Android Stop button, and Stage windows (Mac, Windows and Android)
 
 - When another Android phone takes over a recording slot, it gets a separate movie under its own name, even if it connects immediately.
+- Android: while sharing, Mirror Wall Cast keeps **Stop sharing** available and disables controls for connecting to a different slot. You can still scan a pairing code when prompted.
+- Stage: when a scene remembers two or more windows from one app, an unrelated leftover window of that app is no longer put in the place of a window that's closed. Its place offers **Choose Window…** until the window comes back.
 
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 
