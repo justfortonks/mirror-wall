@@ -13,3 +13,4 @@ windows/**/obj/
 windows/dist/
 android/.gradle/
 android/local.properties
+MirrorWallLite.zip
