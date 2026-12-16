@@ -1,7 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using Microsoft.Win32;
 using MirrorWall.Core;
 
 namespace MirrorWall;
@@ -37,12 +36,7 @@ public partial class LiteWindow
 
     private string? Folder(LiteSaveKind kind) => folders.Get(kind, Writable, () =>
     {
-        var dialog = new OpenFolderDialog
-        {
-            Title = kind == LiteSaveKind.Screenshot ? "Save screenshots to" : "Save recordings to",
-            AddToRecent = false,
-        };
-        return dialog.ShowDialog(this) == true ? dialog.FolderName : null;
+        return FolderPicker.Show(this, kind == LiteSaveKind.Screenshot ? "Save screenshots to" : "Save recordings to");
     });
 
     private bool Writable(string folder)
@@ -61,7 +55,7 @@ public partial class LiteWindow
     }
 
     private static bool Inside(string folder, string root) =>
-        (Path.TrimEndingDirectorySeparator(folder) + Path.DirectorySeparatorChar)
+        (folder.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar)
             .StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase);
 
     private void TakeScreenshot(object sender, RoutedEventArgs e)

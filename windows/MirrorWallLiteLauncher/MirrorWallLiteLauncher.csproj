@@ -17,6 +17,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="..\MirrorWallLite\Instance.cs" Link="Instance.cs" />
+    <Compile Include="..\MirrorWallLite\TestLog.cs" Link="TestLog.cs" />
     <!-- package.ps1 supplies the just-built distribution zip. -->
     <EmbeddedResource Include="$(AppZip)" LogicalName="app.zip" Condition="'$(AppZip)' != ''" />
   </ItemGroup>

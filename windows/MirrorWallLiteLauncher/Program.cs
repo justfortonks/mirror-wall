@@ -20,6 +20,7 @@ internal static class Program
             // already be running directly from the portable zip.
             if (!Instance.Take(launcher) || AppRunning())
             {
+                if (test) TestLog.Write("Another launcher or viewer is running.");
                 Instance.Activate();
                 return test ? 1 : 0;
             }
@@ -52,7 +53,8 @@ internal static class Program
         }
         catch (Exception error)
         {
-            if (!test) MessageBoxW(0, error.Message, "Mirror Wall Lite couldn’t start", 0x10);
+            if (test) TestLog.Write($"Launcher failed: {error.Message}");
+            else MessageBoxW(0, error.Message, "Mirror Wall Lite couldn’t start", 0x10);
             return 1;
         }
     }

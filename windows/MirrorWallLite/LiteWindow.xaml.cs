@@ -1,5 +1,7 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using MirrorWall.Core;
 
@@ -16,7 +18,7 @@ public partial class LiteWindow : Window
     private ReceiverProcess? receiver;
     private UdpReceiver? udp;
     private volatile int generation;
-    private bool socketReady, advertised;
+    private bool socketReady, advertised, testingMedia;
     private bool? allowed;
     private bool checking;
     private double nextCheck, deadline;
@@ -27,18 +29,32 @@ public partial class LiteWindow : Window
 
     public LiteWindow(bool selfTest)
     {
+        if (selfTest) TestLog.Pin = identity.Pin;
         InitializeComponent();
         this.selfTest = selfTest;
         ReceiverName.Text = identity.Name;
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
         string tag = version.Split('+')[0];
-        VersionLabel.Text = BuildNumber.FromTag(tag)?.Version ?? tag;
+        VersionLabel.Text = tag.Replace("-beta.", " beta ");
         renderer.PropertyChanged += (_, _) =>
         {
             if (connection.HasPicture) Video.Source = renderer.Bitmap;
         };
         renderer.OnPicture = Append;
         timer.Tick += (_, _) => Tick();
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr window, int attribute, ref int value, int size);
+
+    protected override void OnSourceInitialized(EventArgs e)
+    {
+        base.OnSourceInitialized(e);
+        int dark = 1;
+        var handle = new WindowInteropHelper(this).Handle;
+        // DWMWA_USE_IMMERSIVE_DARK_MODE was 19 on earlier Windows 10 builds.
+        if (DwmSetWindowAttribute(handle, 20, ref dark, sizeof(int)) < 0)
+            DwmSetWindowAttribute(handle, 19, ref dark, sizeof(int));
     }
 
     public void Start()
@@ -59,6 +75,7 @@ public partial class LiteWindow : Window
         try
         {
             temp ??= CreateTempFolder();
+            if (selfTest) TestLog.Write("Loading FFmpeg libraries.");
             FFmpegLibraries.Load();
             int port = LiteReceiver.BasePort(ReceiverProcess.Available);
             int run = generation;
@@ -66,6 +83,7 @@ public partial class LiteWindow : Window
             udp = ReceiverProcess.Listen((data, count) => Receive(data, count, packets, run));
             receiver = new ReceiverProcess();
             connection.Start(Clock.Now, disconnected);
+            if (selfTest) TestLog.Write("Starting receiver and waiting for socket and DNS-SD.");
             receiver.Start(identity.Arguments(port, udp.Port), temp,
                 line => { if (run == generation) ReadLine(line); },
                 code =>
@@ -87,13 +105,24 @@ public partial class LiteWindow : Window
     {
         if (selfTest)
         {
-            if (Passed) return;
+            if (testingMedia) return;
+            if (line.Contains("Missing GStreamer element") || line.Contains("gst_parse_launch failed"))
+            {
+                Fail("GStreamer could not build the H.264 RTP pipeline.");
+                return;
+            }
             socketReady |= line.Contains("Initialized server socket");
             advertised |= line.Contains("register_dnssd");
             if (socketReady && advertised && receiver?.Running == true && Clock.Now < deadline)
             {
-                Passed = true;
-                Close();
+                testingMedia = true;
+                TestLog.Write("Receiver ready. Decoding H.264.");
+                try
+                {
+                    MediaSelfTest.Decode(renderer);
+                    Dispatcher.InvokeAsync(CheckMedia, DispatcherPriority.Background);
+                }
+                catch (Exception error) { Fail(error.Message); }
             }
             return;
         }
@@ -110,10 +139,26 @@ public partial class LiteWindow : Window
         else if (before != connection.State) Refresh();
     }
 
+    private void CheckMedia()
+    {
+        if (stopped) return;
+        try
+        {
+            MediaSelfTest.CheckPicture(renderer);
+            TestLog.Write("Decoded red bitmap. Recording synthetic frames.");
+            MediaSelfTest.Record(temp!, TestLog.Write);
+            if (receiver?.Running != true) throw new InvalidOperationException("Receiver exited during media test.");
+            Passed = true;
+        }
+        catch (Exception error) { Fail(error.Message); return; }
+        Close();
+    }
+
     // The linked renderer owns the decoded pixels. Only post state changes to the UI
     // after its bitmap update, and ignore queued work from a previous receiver.
     private void Receive(byte[] data, int count, Depacketizer packets, int run)
     {
+        if (selfTest) return; // Only the known sample may supply the test bitmap.
         if (RtpPacket.Parse(data.AsSpan(0, count)) is not { } packet) return;
         lock (streamGate)
         {
@@ -147,7 +192,7 @@ public partial class LiteWindow : Window
         double now = Clock.Now;
         if (selfTest)
         {
-            if (now >= deadline) Close();
+            if (now >= deadline) Fail($"Timed out (socket ready={socketReady}, DNS-SD={advertised}, media started={testingMedia}).");
             return;
         }
         if (connection.State != LiteState.Failed && connection.Silent(now))
@@ -191,9 +236,10 @@ public partial class LiteWindow : Window
 
     private void Fail(string reason)
     {
+        if (selfTest) TestLog.Write("Failed: " + reason);
         StopReceiver();
         connection.Fail();
-        Reason.Text = reason.ReplaceLineEndings(" ");
+        Reason.Text = reason.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
         Refresh();
         if (selfTest) Close();
     }
@@ -224,7 +270,7 @@ public partial class LiteWindow : Window
         const string prefix = "MirrorWallLite-";
         string root = Path.GetTempPath();
         foreach (string previous in Directory.EnumerateDirectories(root, prefix + "*"))
-            if (Guid.TryParseExact(Path.GetFileName(previous)[prefix.Length..], "N", out _)) DeleteTemp(previous);
+            if (Guid.TryParseExact(Path.GetFileName(previous).Substring(prefix.Length), "N", out _)) DeleteTemp(previous);
         return Directory.CreateDirectory(Path.Combine(root, prefix + Guid.NewGuid().ToString("N"))).FullName;
     }
 

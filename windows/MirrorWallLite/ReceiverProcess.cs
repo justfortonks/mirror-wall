@@ -20,11 +20,21 @@ internal static partial class Native
     public static void AttachReceiver(Process child)
     {
         EndWithApp(child);
-        if (job == 0 || !IsProcessInJob(child.Handle, job, out bool assigned) || !assigned ||
+        if (job == IntPtr.Zero || !IsProcessInJob(child.Handle, job, out bool assigned) || !assigned ||
             !QueryInformationJobObject(job, JobObjectExtendedLimitInformation, out var limits,
                 (uint)Marshal.SizeOf<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>(), 0) ||
             (limits.BasicLimitInformation.LimitFlags & JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE) == 0)
             throw new InvalidOperationException("Windows couldn’t manage the receiver process.");
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern bool TerminateJobObject(IntPtr handle, uint exitCode);
+
+    public static void KillReceiver(Process child)
+    {
+        // Lite owns just one receiver job, including the plugin scanner.
+        if (job == IntPtr.Zero || !IsProcessInJob(child.Handle, job, out bool assigned) || !assigned ||
+            !TerminateJobObject(job, 1)) child.Kill();
     }
 }
 
@@ -76,14 +86,16 @@ internal sealed class ReceiverProcess
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var arg in arguments) info.ArgumentList.Add(arg);
+        info.Arguments = LiteReceiver.CommandLine(arguments);
         // Keep a host GStreamer installation's registry, log files and debug options out.
         var inherited = info.Environment.Where(pair => !pair.Key.StartsWith("GST_", StringComparison.OrdinalIgnoreCase))
             .ToDictionary(pair => pair.Key, pair => pair.Value ?? "", StringComparer.OrdinalIgnoreCase);
         var environment = PackagedReceiver.Environment(Executable, inherited, Path.Combine(temp, "registry.bin"), Directory.Exists)
             ?? throw new InvalidOperationException("Missing receiver plugins.");
         info.Environment.Clear();
-        foreach (var (key, value) in environment) info.Environment[key] = value;
+        foreach (var pair in environment) info.Environment[pair.Key] = pair.Value;
+        info.Environment["MIRROR_WALL_LITE_RTP"] = "1";
+        info.Environment.Remove("MIRRORWALL_LITE_SELFTEST_LOG");
         foreach (string key in new[] { "HOME", "USERPROFILE", "XDG_CONFIG_HOME", "XDG_CACHE_HOME", "TMP", "TEMP" })
             info.Environment[key] = temp;
 
@@ -105,7 +117,7 @@ internal sealed class ReceiverProcess
         {
             process.WaitForExit();
             int code = process.ExitCode;
-            dispatcher.BeginInvoke(() => exited(code));
+            dispatcher.InvokeAsync(() => exited(code));
         });
     }
 
@@ -120,7 +132,7 @@ internal sealed class ReceiverProcess
             catch (IOException) { }
             if (!process.WaitForExit(1500))
             {
-                try { process.Kill(entireProcessTree: true); }
+                try { Native.KillReceiver(process); }
                 catch (InvalidOperationException) { }
             }
         }

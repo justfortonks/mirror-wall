@@ -43,12 +43,12 @@ public sealed class VideoFrame : IEquatable<VideoFrame>
     public bool Equals(VideoFrame? other) =>
         other != null && Timestamp == other.Timestamp && Codec == other.Codec &&
         NalUnits.Count == other.NalUnits.Count &&
-        NalUnits.Zip(other.NalUnits).All(pair => pair.First.AsSpan().SequenceEqual(pair.Second));
+        NalUnits.Zip(other.NalUnits, (a, b) => a.AsSpan().SequenceEqual(b)).All(equal => equal);
 
     public override bool Equals(object? obj) => Equals(obj as VideoFrame);
-    public override int GetHashCode() => HashCode.Combine(Timestamp, Codec, NalUnits.Count);
+    public override int GetHashCode() => (Timestamp, Codec, NalUnits.Count).GetHashCode();
     public override string ToString() =>
-        $"{Codec} frame @{Timestamp}: " + string.Join(" | ", NalUnits.Select(nal => Convert.ToHexString(nal)));
+        $"{Codec} frame @{Timestamp}: " + string.Join(" | ", NalUnits.Select(nal => BitConverter.ToString(nal).Replace("-", "")));
 }
 
 /// <summary>H.264 NAL unit types the app cares about.</summary>
@@ -241,7 +241,7 @@ public sealed class Depacketizer
             int size = payload[index] << 8 | payload[index + 1];
             index += 2;
             if (size <= 0 || index + size > payload.Length) break;
-            pending.Add(payload[index..(index + size)]);
+            pending.Add(payload.AsSpan(index, size).ToArray());
             index += size;
         }
     }

@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using MirrorWall.Core;
 
@@ -61,6 +62,36 @@ public class LiteReceiverTests
             "-vrtp", "config-interval=1 ! udpsink sync=false host=127.0.0.1 port=51111"
         }, args);
     }
+
+    [Fact]
+    public void WindowsCommandLineKeepsNamesAndPipelineTogether()
+    {
+        var receiver = new LiteReceiver("Büro 📱");
+        string[] args = receiver.Arguments(8310, 51111);
+        string command = LiteReceiver.CommandLine(args);
+        Assert.StartsWith("\"-n\" \"Mirror Wall - Büro 📱\" \"-nh\"", command);
+        Assert.EndsWith("\"-vrtp\" \"config-interval=1 ! udpsink sync=false host=127.0.0.1 port=51111\"", command);
+        Assert.Equal("\"\" \"a\\\"b\" \"c\\\\\"", LiteReceiver.CommandLine(["", "a\"b", "c\\"]));
+
+        if (!OperatingSystem.IsWindows()) return;
+        // Use the exact parser in uxplay-windows.patch, including its argv[0] rule.
+        string[] examples = ["-n", "Mirror Wall - 漢字 📱", "-vrtp", args.Last(), "", "a\\\"b", "c \\\\"];
+        IntPtr argv = CommandLineToArgvW("uxplay.exe " + LiteReceiver.CommandLine(examples), out int count);
+        Assert.NotEqual(IntPtr.Zero, argv);
+        try
+        {
+            Assert.Equal(examples.Length + 1, count);
+            for (int i = 1; i < count; i++)
+                Assert.Equal(examples[i - 1], Marshal.PtrToStringUni(Marshal.ReadIntPtr(argv, i * IntPtr.Size)));
+        }
+        finally { LocalFree(argv); }
+    }
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+    private static extern IntPtr CommandLineToArgvW(string command, out int count);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
 
     [Fact]
     public void FirstWholeGroupOfThreeFreePorts()

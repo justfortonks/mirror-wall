@@ -27,19 +27,19 @@ public static class LiteFiles
     public static string Safe(string? phone)
     {
         var result = new StringBuilder();
-        foreach (var rune in (phone ?? "").EnumerateRunes())
+        foreach (string scalar in LiteReceiver.Scalars(phone ?? ""))
         {
-            if (result.Length + rune.Utf16SequenceLength > 100) break;
-            if (Rune.GetUnicodeCategory(rune) is UnicodeCategory.Control or UnicodeCategory.Format ||
-                (rune.IsAscii && "\\/:*?\"<>|".Contains((char)rune.Value)))
+            if (result.Length + scalar.Length > 100) break;
+            if (CharUnicodeInfo.GetUnicodeCategory(scalar, 0) is UnicodeCategory.Control or UnicodeCategory.Format ||
+                "\\/:*?\"<>|".IndexOf(scalar[0]) >= 0)
                 result.Append('-');
-            else result.Append(rune.ToString());
+            else result.Append(scalar);
         }
         string name = result.ToString().Trim().TrimEnd(' ', '.');
         if (name.Length == 0) return "iPhone";
         string device = name.Split('.')[0].TrimEnd().ToUpperInvariant();
         if (device is "CON" or "PRN" or "AUX" or "NUL" or "CONIN$" or "CONOUT$" ||
-            (device.Length == 4 && (device[..3] is "COM" or "LPT") && "0123456789¹²³".Contains(device[3])))
+            (device.Length == 4 && (device.Substring(0, 3) is "COM" or "LPT") && "0123456789¹²³".IndexOf(device[3]) >= 0))
             return "_" + name;
         return name;
     }

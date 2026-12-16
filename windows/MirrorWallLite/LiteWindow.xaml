@@ -5,6 +5,34 @@
         WindowStartupLocation="CenterScreen" Background="Black" Foreground="#F4F4F6"
         FontFamily="Segoe UI" UseLayoutRounding="True">
     <Window.Resources>
+        <!-- Framework WPF has no Application.ThemeMode. Keep the actions dark
+             even when Windows uses a light theme. -->
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#F4F4F6"/>
+            <Setter Property="Background" Value="#343439"/>
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="4" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}" BorderBrush="#46464B" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#414147"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#28282C"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.48"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="Heading" TargetType="TextBlock">
             <Setter Property="FontSize" Value="24"/>
             <Setter Property="FontWeight" Value="SemiBold"/>
@@ -20,7 +48,30 @@
     </Window.Resources>
     <Grid Background="Black">
         <Grid.ContextMenu>
-            <ContextMenu>
+            <ContextMenu Background="#242428" Foreground="#F4F4F6" BorderBrush="#46464B">
+                <ContextMenu.ItemContainerStyle>
+                    <Style TargetType="MenuItem">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="MenuItem">
+                                    <Border Background="{TemplateBinding Background}" Padding="12,6" CornerRadius="4">
+                                        <ContentPresenter ContentSource="Header"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter Property="Background" Value="#414147"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.48"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Foreground" Value="#F4F4F6"/>
+                    </Style>
+                </ContextMenu.ItemContainerStyle>
                 <MenuItem x:Name="ScreenshotMenu" Header="Take Screenshot" Click="TakeScreenshot" IsEnabled="False"/>
                 <MenuItem x:Name="RecordMenu" Header="Record When a Phone Connects" Click="ToggleRecording"/>
             </ContextMenu>

@@ -8,6 +8,7 @@ MirrorWall.dmg
 Vendor/
 windows/receiver/work/
 windows/receiver/out/
+windows/receiver/out-lite/
 windows/**/bin/
 windows/**/obj/
 windows/dist/

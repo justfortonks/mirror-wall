@@ -14,8 +14,18 @@ public partial class App : Application
     {
         base.OnStartup(e);
         selfTest = e.Args.Contains("--self-test");
+        if (selfTest)
+        {
+            TestLog.Write("Starting Lite viewer.");
+            AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+            {
+                if (args.ExceptionObject is Exception error)
+                    TestLog.Write($"Unhandled {error.GetBaseException().GetType().Name}: {error.GetBaseException().Message}");
+            };
+        }
         if (!Instance.Take(instance))
         {
+            if (selfTest) TestLog.Write("Another viewer is running.");
             Instance.Activate();
             Shutdown(selfTest ? 1 : 0);
             return;

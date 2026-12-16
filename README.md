@@ -23,6 +23,7 @@ These requirements apply to the packaged releases.
 ## Mirror Wall Lite
 
 Mirror Wall Lite is a portable Mac and Windows app that shows one iPhone's screen over AirPlay.
+On x64 PCs, Lite requires Windows 10 (1903 or newer) or Windows 11. It uses the .NET Framework 4.8 or later supplied by Windows. Recording requires the Windows Media Foundation H.264 encoder.
 
 [Mac ZIP](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite.zip) · [Windows ZIP](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite-Windows.zip) · [Windows EXE](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite.exe)
 

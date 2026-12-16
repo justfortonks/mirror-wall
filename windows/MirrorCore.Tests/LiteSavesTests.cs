@@ -50,6 +50,8 @@ public class LiteSavesTests
     {
         string start = new('x', 99);
         Assert.Equal(start, LiteFiles.Safe(start + "📱"));
+        Assert.Equal("a-b", LiteFiles.Safe("a\U000E0001b")); // supplementary format character
+        Assert.Equal("a\uFFFDb", LiteFiles.Safe("a\uD800b"));
     }
 
     [Fact]

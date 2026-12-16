@@ -1,13 +1,13 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <TargetFramework>net10.0-windows</TargetFramework>
+    <TargetFramework>net48</TargetFramework>
     <UseWPF>true</UseWPF>
     <EnableWindowsTargeting>true</EnableWindowsTargeting>
-    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
-    <SelfContained>true</SelfContained>
-    <PublishReadyToRun>false</PublishReadyToRun>
-    <PublishTrimmed>false</PublishTrimmed>
+    <PlatformTarget>x64</PlatformTarget>
+    <Prefer32Bit>false</Prefer32Bit>
+    <LangVersion>latest</LangVersion>
+    <AutoGenerateBindingRedirects>true</AutoGenerateBindingRedirects>
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
     <DebugType>none</DebugType>
     <Nullable>enable</Nullable>
@@ -19,11 +19,23 @@
     <Version>0.0</Version>
     <ApplicationIcon>..\MirrorWall\AppIcon.ico</ApplicationIcon>
     <ApplicationManifest>..\MirrorWall\app.manifest</ApplicationManifest>
-    <NoWarn>$(NoWarn);WPF0001</NoWarn>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
-    <ProjectReference Include="..\MirrorCore\MirrorCore.csproj" />
+    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" GeneratePathProperty="true" />
+    <None Include="$(PkgFFmpeg_AutoGen)\LICENSE.txt" Link="FFmpeg.AutoGen-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
+    <PackageReference Include="System.Memory" Version="4.6.3" />
+    <Reference Include="Microsoft.CSharp" />
+    <!-- Only the portable receiver and stream types. Keep the full app and tests on net10. -->
+    <Compile Include="..\MirrorCore\LiteConnection.cs" Link="Core\LiteConnection.cs" />
+    <Compile Include="..\MirrorCore\LiteReceiver.cs" Link="Core\LiteReceiver.cs" />
+    <Compile Include="..\MirrorCore\LiteSaves.cs" Link="Core\LiteSaves.cs" />
+    <Compile Include="..\MirrorCore\PackagedReceiver.cs" Link="Core\PackagedReceiver.cs" />
+    <Compile Include="..\MirrorCore\UxPlayEvent.cs" Link="Core\UxPlayEvent.cs" />
+    <Compile Include="..\MirrorCore\RtpPacket.cs" Link="Core\RtpPacket.cs" />
+    <Compile Include="..\MirrorCore\Depacketizer.cs" Link="Core\Depacketizer.cs" />
+    <Compile Include="..\MirrorCore\PlayoutClock.cs" Link="Core\PlayoutClock.cs" />
+    <Compile Include="..\MirrorCore\RecordingClock.cs" Link="Core\RecordingClock.cs" />
+    <Compile Include="..\MirrorCore\StreamMeter.cs" Link="Core\StreamMeter.cs" />
     <Compile Include="..\MirrorWall\Usings.cs" Link="Usings.cs" />
     <Compile Include="..\MirrorWall\Native.cs" Link="Native.cs" />
     <Compile Include="..\MirrorWall\UdpReceiver.cs" Link="UdpReceiver.cs" />
