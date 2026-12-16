@@ -38,7 +38,7 @@ public sealed record RtpPacket(byte PayloadType, bool Marker, ushort SequenceNum
             (ushort)(bytes[2] << 8 | bytes[3]),
             (uint)(bytes[4] << 24 | bytes[5] << 16 | bytes[6] << 8 | bytes[7]),
             (uint)(bytes[8] << 24 | bytes[9] << 16 | bytes[10] << 8 | bytes[11]),
-            bytes[offset..end].ToArray());
+            bytes.Slice(offset, end - offset).ToArray());
     }
 
     /// <summary>Serializes the packet (no CSRCs, extension or padding). Used by tests.</summary>

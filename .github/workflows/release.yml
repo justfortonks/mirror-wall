@@ -125,6 +125,34 @@ jobs:
             build/UxPlay-source-*.tar.gz
             notarized.txt
 
+      - name: Build Mirror Wall Lite
+        run: scripts/build-lite-app.sh
+
+      - name: Check the packaged Mirror Wall Lite app
+        run: |
+          work=$(mktemp -d "$RUNNER_TEMP/mirror-wall-lite.XXXXXX")
+          trap 'rm -rf "$work"' EXIT
+          ditto -x -k MirrorWallLite.zip "$work"
+          app="$work/Mirror Wall Lite.app"
+          receiver="$app/Contents/Resources/receiver/bin/uxplay"
+          if [[ ! -f "$receiver" || ! -x "$receiver" ]]; then
+            echo "::error::MirrorWallLite.zip is missing an executable receiver/bin/uxplay"
+            exit 1
+          fi
+          if [[ "${MIRRORWALL_DEVELOPER_ID:-}" == 1 ]]; then
+            codesign --verify --deep --strict --verbose=2 "$app"
+            if [[ -n "${MIRRORWALL_NOTARY_KEY:-}" ]]; then
+              spctl --assess --type execute --verbose=4 "$app"
+              xcrun stapler validate "$app"
+            fi
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirrorWallLite
+          path: MirrorWallLite.zip
+          if-no-files-found: error
+
   windows:
     if: startsWith(github.ref, 'refs/tags/') || inputs.publish
     uses: ./.github/workflows/windows.yml
@@ -157,6 +185,14 @@ jobs:
         with:
           name: MirrorWall-Setup
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: MirrorWallLite
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: MirrorWallLite-Windows
+
       - if: ${{ !inputs.beta }}
         uses: actions/download-artifact@v4
         with:
@@ -169,6 +205,13 @@ jobs:
           BETA: ${{ inputs.beta && github.run_number || '' }}
           TITLE: ${{ inputs.title }}
         run: |
+          lite_assets=(MirrorWallLite.zip MirrorWallLite-Windows.zip MirrorWallLite.exe)
+          for asset in "${lite_assets[@]}"; do
+            if [[ ! -s "$asset" ]]; then
+              echo "::error::Missing or empty release asset $asset"
+              exit 1
+            fi
+          done
           BUILD=$(git rev-list --count HEAD)
           if [[ -n "$BETA" ]]; then
             # A test build from a branch: a pre-release, which the download links and the Stable
@@ -185,7 +228,7 @@ jobs:
             # Check for Update lists each test build by what follows "Mirror Wall 0.N beta K: ".
             [[ -n "$TITLE" ]] || TITLE=$(gh pr list --head "$GITHUB_REF_NAME" --state all --limit 1 --json title --jq '.[0].title // ""')
             [[ -n "$TITLE" ]] || TITLE=$(git log -1 --format=%s)
-            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe \
+            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe "${lite_assets[@]}" \
               --prerelease --target "$GITHUB_SHA" --title "Mirror Wall 0.$BUILD beta $BETA: $TITLE" --notes-file notes.md
             exit 0
           fi
@@ -223,6 +266,12 @@ jobs:
 
           Mirror Wall Cast shares an Android phone's screen to a Mirror Wall slot. Needs Android 10 or later, on the same network as the Mac or PC. Open it, pick a slot and approve Android's screen-sharing prompt. Each new version installs over the last one. A version signed with a different key (such as the early public test key) has to be uninstalled once first.
 
+          ### Mirror Wall Lite
+
+          [Mac ZIP](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWallLite.zip) · [Windows ZIP](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWallLite-Windows.zip) · [Windows EXE](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWallLite.exe)
+
+          Open Lite, then on your iPhone on the same Wi-Fi, choose the computer in Control Center › Screen Mirroring and enter the PIN shown in Lite.
+
           ### Licence
 
           Mirror Wall is free software under the GNU GPL v3. Its receiver is UxPlay; the exact UxPlay source it was built from, with Mirror Wall's patches, is attached below. See "Licenses and Source Code.txt" in the DMG or the Windows install folder.
@@ -235,8 +284,8 @@ jobs:
           fi
           MAC_NOTE="$MAC_NOTE" python3 -c 'import os; t = open("notes.md").read().replace("@@MACNOTE@@", os.environ["MAC_NOTE"]); open("notes.md", "w").write(t)'
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz --clobber
+            gh release upload "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz "${lite_assets[@]}" --clobber
           else
-            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz \
+            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz "${lite_assets[@]}" \
               --target "$GITHUB_SHA" --title "Mirror Wall ${TAG#v}" --notes-file notes.md
           fi

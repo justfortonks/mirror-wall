@@ -7,8 +7,9 @@ install folder). It comes with no warranty.
 
 Mirror Wall's source code, including the changes it makes to UxPlay, is at
 <https://github.com/justfortonks/mirror-wall>. Each release on that page also carries the exact
-UxPlay source its receiver was built from (`UxPlay-source-<commit>.tar.gz`; the Windows
-receiver also has `uxplay-windows.patch`, included in that archive, applied on top). If you were given
+UxPlay source for the main receiver (`UxPlay-source-<commit>.tar.gz`). The archive includes
+`uxplay-windows.patch` for Windows. Windows Lite also includes its extra patch in
+`receiver\licenses\uxplay-rtp.patch`. If you were given
 the app some other way and can't reach that page, ask whoever gave it to you for the source:
 under the GPL they must provide it.
 
@@ -24,6 +25,9 @@ affiliated with or endorsed by Zebra Technologies, Honeywell or Spectralink, who
 product names are their trademarks.
 
 ## What the app includes
+
+Mirror Wall Lite uses the same UxPlay source revision. Its Windows build has a smaller set of libraries.
+Syphon, Spout2 and QRCoder ship with the main app only.
 
 ### UxPlay (GNU GPL v3)
 
@@ -97,12 +101,40 @@ of the patches above.
   lists the MSYS2 package and version each one came from, with each package's licence files
   beside it; their source is on MSYS2's package pages. They are separate DLLs in the `receiver`
   folder that you can replace with your own builds. The app itself decodes and records with the
-  same FFmpeg DLLs, through [FFmpeg.AutoGen](https://github.com/Ruslan-B/FFmpeg.AutoGen) (LGPL v3).
+  same FFmpeg DLLs, through [FFmpeg.AutoGen](https://github.com/Ruslan-B/FFmpeg.AutoGen) (MIT, version 9.0.1.1).
 - **Spout2** (BSD 2-clause licence, `Spout2-LICENSE.txt` in the install folder): the OBS feed's
   `MirrorSpout.dll` is built from [Spout2](https://github.com/leadedge/Spout2) release 2.007.018.
 - **.NET** (MIT licence): the app includes Microsoft's .NET runtime and WPF.
 - **QRCoder** (MIT licence, Copyright (c) 2013-2018 Raffael Herrmann): draws the QR code on a slot's
   Android Address window, from [QRCoder](https://github.com/codebude/QRCoder) 1.6.0.
+
+### Mirror Wall Lite for Windows
+
+Both Windows Lite downloads use the same portable viewer. The ZIP runs in place after extraction.
+The single executable includes a NativeAOT launcher that extracts the viewer under
+`%LOCALAPPDATA%\MirrorWallLite` and removes that folder on normal exit.
+
+- **UxPlay** (GPL v3) uses the patches above followed by
+  [the Lite RTP patch](https://github.com/justfortonks/mirror-wall/blob/HEAD/windows/lite/uxplay-rtp.patch).
+  The patch checks for the five GStreamer elements used by the silent H.264 receiver.
+- **GStreamer and supporting DLLs** come from MSYS2 UCRT64. The build strips symbols and
+  includes the app, coreelements, videoparsersbad, rtp and udp plugins. See
+  `receiver\licenses\packages.txt` for versions and `receiver\licenses\sources.txt` for
+  licences and package links. [MSYS2 build recipes](https://github.com/msys2/MINGW-packages)
+  identify the upstream sources and patches.
+- **FFmpeg** (LGPL v2.1 or later) is built from the unmodified
+  [9.0.3 release](https://ffmpeg.org/releases/ffmpeg-9.0.3.tar.xz).
+  [windows/lite/build-receiver.sh](https://github.com/justfortonks/mirror-wall/blob/HEAD/windows/lite/build-receiver.sh)
+  contains the checksum, configuration and build steps. The viewer dynamically loads avcodec,
+  avformat, avutil and swscale from `receiver`. You can replace these DLLs in the extracted ZIP.
+  The Windows Media Foundation encoder handles H.264 recording.
+- **[FFmpeg.AutoGen 9.0.1.1](https://www.nuget.org/packages/FFmpeg.AutoGen/9.0.1.1)**
+  is covered by `FFmpeg.AutoGen-LICENSE.txt` (MIT). The viewer uses Windows' .NET Framework
+  with [System.Memory](https://www.nuget.org/packages/System.Memory/4.6.3) 4.6.3,
+  System.Buffers 4.6.1, System.Numerics.Vectors 4.6.1 and System.Runtime.CompilerServices.Unsafe
+  6.1.2 from [Microsoft](https://github.com/dotnet/maintenance-packages).
+  See `dotnet-LICENSE.txt` (MIT) for these libraries and the
+  [NativeAOT runtime](https://github.com/dotnet/runtime) in the launcher.
 
 ## Mirror Wall Cast (Android)
 

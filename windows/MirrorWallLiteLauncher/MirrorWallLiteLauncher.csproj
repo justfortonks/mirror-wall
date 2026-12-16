@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <AssemblyName>MirrorWallLite</AssemblyName>
+    <Product>Mirror Wall Lite</Product>
+    <ApplicationIcon>..\MirrorWall\AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>..\MirrorWall\app.manifest</ApplicationManifest>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <PublishAot>true</PublishAot>
+    <SelfContained>true</SelfContained>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <DebugType>none</DebugType>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="..\MirrorWallLite\Instance.cs" Link="Instance.cs" />
+    <Compile Include="..\MirrorWallLite\TestLog.cs" Link="TestLog.cs" />
+    <!-- package.ps1 supplies the just-built distribution zip. -->
+    <EmbeddedResource Include="$(AppZip)" LogicalName="app.zip" Condition="'$(AppZip)' != ''" />
+  </ItemGroup>
+  <Target Name="RequirePayload" BeforeTargets="PrepareForPublish" Condition="!Exists('$(AppZip)')">
+    <Error Text="Run windows/lite/package.ps1 to build the app zip before publishing the launcher." />
+  </Target>
+</Project>

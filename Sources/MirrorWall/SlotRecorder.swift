@@ -25,6 +25,8 @@ import VideoToolbox
 /// Not thread-safe: the slot calls it under its own lock.
 final class SlotRecorder {
     private let folder: URL
+    private let createFolder: Bool
+    private let pendingWrites: DispatchGroup?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
@@ -66,9 +68,11 @@ final class SlotRecorder {
     private var failing = false
     private let failingLock = NSLock()
 
-    init(folder: URL, baseName: String) {
+    init(folder: URL, baseName: String, createFolder: Bool = true, pendingWrites: DispatchGroup? = nil) {
         self.folder = folder
         self.baseName = baseName
+        self.createFolder = createFolder
+        self.pendingWrites = pendingWrites
     }
 
     /// Adds a decoded picture stamped `rtpTimestamp` (nil if unknown) that arrived at `arrival`
@@ -165,13 +169,20 @@ final class SlotRecorder {
         adaptor = nil
         side = nil
         currentURL = nil
-        guard writer.status == .writing else { return }
+        guard writer.status == .writing else {
+            if pendingWrites != nil, writer.status == .failed { fail(writer) }
+            return
+        }
         input.markAsFinished()
         // Keep the last picture on screen until now, e.g. through a still screen that sent no frames.
         writer.endSession(atSourceTime: CMTime(seconds: clock.time(atArrival: arrival), preferredTimescale: Self.timescale))
         let done = DispatchSemaphore(value: 0)
-        writer.finishWriting { [weak self] in
-            if writer.status == .failed { self?.fail(writer) }
+        pendingWrites?.enter()
+        // Keep the error callback alive for a caller tracking completed files after Stop.
+        let reportingRecorder = pendingWrites == nil ? nil : self
+        writer.finishWriting { [weak self, pendingWrites, reportingRecorder] in
+            if writer.status == .failed { (reportingRecorder ?? self)?.fail(writer) }
+            pendingWrites?.leave()
             done.signal()
         }
         // When the app is quitting, wait so the file is complete before it exits.
@@ -186,7 +197,9 @@ final class SlotRecorder {
             startedAt = Date()
             stem = UniqueFileNames.claim(Self.stem(base: baseName, startedAt: startedAt), in: folder, fileExtension: "mov")
         }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if createFolder {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
         let url = folder.appendingPathComponent(Self.fileName(stem: stem, part: part))
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
@@ -274,7 +287,4 @@ final class SlotRecorder {
     static func fileName(stem: String, part: Int) -> String {
         stem + (part > 1 ? " part \(part)" : "") + ".mov"
     }
-
-    /// Where recordings go: Documents › MirrorWall › Recordings, or the folder chosen in Settings.
-    static var defaultFolder: URL { SaveFolders.recordings }
 }
