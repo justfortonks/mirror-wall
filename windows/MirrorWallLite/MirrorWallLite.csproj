@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishReadyToRun>false</PublishReadyToRun>
+    <PublishTrimmed>false</PublishTrimmed>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    <DebugType>none</DebugType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>MirrorWall</RootNamespace>
+    <AssemblyName>MirrorWallLite</AssemblyName>
+    <Product>Mirror Wall Lite</Product>
+    <Version>0.0</Version>
+    <ApplicationIcon>..\MirrorWall\AppIcon.ico</ApplicationIcon>
+    <ApplicationManifest>..\MirrorWall\app.manifest</ApplicationManifest>
+    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" Version="9.0.1.1" />
+    <ProjectReference Include="..\MirrorCore\MirrorCore.csproj" />
+    <Compile Include="..\MirrorWall\Usings.cs" Link="Usings.cs" />
+    <Compile Include="..\MirrorWall\Native.cs" Link="Native.cs" />
+    <Compile Include="..\MirrorWall\UdpReceiver.cs" Link="UdpReceiver.cs" />
+    <Compile Include="..\MirrorWall\VideoDecoder.cs" Link="VideoDecoder.cs" />
+    <Compile Include="..\MirrorWall\SlotRenderer.cs" Link="SlotRenderer.cs" />
+    <Compile Include="..\MirrorWall\SlotRecorder.cs" Link="SlotRecorder.cs" />
+  </ItemGroup>
+</Project>
