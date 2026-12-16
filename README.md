@@ -20,6 +20,18 @@ These requirements apply to the packaged releases.
 
 **Updating:** Mirror Wall › Check for Update… on a Mac, or Help › Check for Update… on Windows (also in the menu bar or notification area icon's menu), downloads the newest release, installs it and reopens Mirror Wall. It only checks when you ask. Settings › General › Updates can switch it to Beta, which lists every test build on offer (published as pre-releases) and the newest release, to install whichever you choose. Actions › Beta builds withdraws a test build from that list or offers it again. A Mac doesn't need Open Anyway again for an update installed this way; Windows asks once to let the installer make changes.
 
+## Mirror Wall Lite
+
+Mirror Wall Lite is a portable Mac and Windows app that shows one iPhone's screen over AirPlay.
+
+[Mac ZIP](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite.zip) · [Windows ZIP](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite-Windows.zip) · [Windows EXE](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite.exe)
+
+1. Unzip the download and open Mirror Wall Lite, or run the Windows EXE directly.
+2. Put your iPhone and computer on the same Wi-Fi, then on your iPhone open **Control Center › Screen Mirroring**.
+3. Choose `Mirror Wall - <computer name>` and enter the PIN shown in the app.
+
+On Windows, if SmartScreen appears, choose **More info › Run anyway**. Click **Allow** at the firewall prompt.
+
 ## Connect your phones
 
 Keep the computer and phones on the same local network, with device-to-device communication allowed.

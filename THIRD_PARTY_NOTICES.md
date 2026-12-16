@@ -25,6 +25,8 @@ product names are their trademarks.
 
 ## What the app includes
 
+Mirror Wall Lite uses the same UxPlay receiver and its bundled libraries. Syphon, Spout2 and QRCoder ship with the main app only.
+
 ### UxPlay (GNU GPL v3)
 
 The AirPlay receiver inside the app (`Contents/Resources/receiver/bin/uxplay`) is

@@ -5,6 +5,11 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 15, 2026: Mirror Wall Lite (Mac and Windows)
+
+- Mirror Wall Lite is a separate, portable app for mirroring one iPhone over AirPlay. Connect with
+  the PIN shown in the window, then take screenshots or record video if needed.
+
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 
 - Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top

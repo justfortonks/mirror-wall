@@ -160,3 +160,50 @@ jobs:
         with:
           name: MirrorWall-Setup
           path: windows/dist/MirrorWall-Setup.exe
+
+  lite:
+    needs: receiver
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number counts commits
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: receiver
+          path: ${{ runner.temp }}/lite-receiver
+
+      - name: Test the stream logic
+        run: dotnet test windows/MirrorCore.Tests
+
+      - name: Package Mirror Wall Lite
+        shell: pwsh
+        env:
+          BETA_NUMBER: ${{ inputs.beta }}
+        run: |
+          $count = git rev-list --count HEAD
+          $commit = git rev-parse --short HEAD
+          $date = git log -1 --format=%cs
+          $version = "0.$count"
+          $beta = if ($env:BETA_NUMBER) { "-beta.$env:BETA_NUMBER" } else { "" }
+          $receiver = Join-Path $env:RUNNER_TEMP 'lite-receiver'
+          windows/lite/package.ps1 -Receiver $receiver -Version $version `
+            -InformationalVersion "$version$beta+$commit.$date"
+
+      - name: Smoke-test Mirror Wall Lite
+        shell: pwsh
+        run: windows/lite/smoke-test.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirrorWallLite-Windows
+          path: |
+            windows/dist/MirrorWallLite-Windows.zip
+            windows/dist/MirrorWallLite.exe
+          if-no-files-found: error
