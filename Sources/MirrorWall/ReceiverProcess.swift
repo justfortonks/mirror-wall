@@ -84,6 +84,7 @@ final class ReceiverProcess {
         }
         if process.isRunning {
             kill(process.processIdentifier, SIGKILL)
+            process.waitUntilExit()
         }
     }
 

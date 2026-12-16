@@ -33,7 +33,7 @@ The Mac's own AirPlay Receiver (port 7000) can stay on; it doesn't conflict.
 - macOS 14 or later, Xcode (or the Swift toolchain).
 - A `uxplay` build that supports `-vrtp` (UxPlay 1.72 or later). Homebrew has no UxPlay
   formula; `scripts/build-uxplay.sh` builds the exact one releases use (UxPlay at a fixed commit
-  with all five patches below) into `build/UxPlay/build/uxplay`, after
+  with the patches below) into `build/UxPlay/build/uxplay`, after
   `brew install cmake pkgconf libplist openssl@3 gstreamer`.
   Run from the checkout, the app looks for it in `/opt/homebrew/bin`, `/usr/local/bin` and
   `~/Documents/Claude Code/casting app/UxPlay`, or you can pick it with **File › Choose uxplay…**.
@@ -64,6 +64,8 @@ The Mac's own AirPlay Receiver (port 7000) can stay on; it doesn't conflict.
   and parameter packets arrived from the phone, how many were flagged as stopping, and whether
   uxplay's video output is paused. With the app's own once-a-second counts (frames in, decoded,
   shown) a slot log shows where a frozen picture stops.
+- For Direct Connection (Mac only), build uxplay with `patches/uxplay-enforce-pin.patch`. With a PIN
+  set, the receiver only accepts iPhones that entered the PIN or are on the slot's remembered list.
 
 ## Build and run
 
