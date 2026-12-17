@@ -15,9 +15,7 @@ enum CastIdentity {
     static let fingerprint: String = Data(CastSecurity.fingerprint(publicKey)).base64EncodedString()
 
     private static var file: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("Mirror Wall/cast-identity.key")
+        MirrorWallStorage.applicationSupportFolder.appendingPathComponent("cast-identity.key")
     }
 
     private static func load() -> P256.Signing.PrivateKey {

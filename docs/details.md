@@ -109,10 +109,11 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   with `-pin`), for Wi-Fi that stops devices seeing each other (guest Wi-Fi). The phone and the Mac
   keep their own internet connection. It needs Wi-Fi and Bluetooth on and AirPlay Receiver turned on in
   System Settings; while that is off, Settings › Phones says so, and the slot offers the direct link
-  once it's on. Each iPhone asks once for the PIN (four digits, never 0000; Settings › Phones › Direct
-  connection), which the slot also shows on the wall while it waits for an iPhone (never in own windows,
-  the Stage, recordings or OBS). Changing the PIN restarts the slots using it, and the PIN is kept out
-  of the slot's log.
+  once it's on. Each iPhone asks once per slot for the PIN (0001–9999 in Settings › Phones › Direct
+  connection). The slot remembers the iPhone after Mirror Wall is reopened. Changing the PIN restarts
+  the slots using it and clears every slot's list of remembered iPhones. Removing a slot clears its
+  list too. A waiting slot shows the PIN on the wall. Own windows, the Stage, recordings, OBS and
+  the slot's log hide it.
 - The ⋯ menu's Troubleshooting submenu has Show Log, Restart Receiver, Open Logs Folder and Collect
   Logs…; Remove Slot is below it. Each slot's log is also written to
   `~/Library/Logs/MirrorWall/slot-N.log` (File › Open Logs Folder, or Open Logs Folder under the
