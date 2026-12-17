@@ -496,10 +496,17 @@ final class SlotStore: ObservableObject {
     }
 
     func remove(_ slot: Slot) {
+        slot.stop()
+        do {
+            try DirectConnectionPairing.shared.clearClients(for: slot.id)
+        } catch {
+            NSLog("Couldn't clear the Direct Connection list for slot \(slot.id): %@", error.localizedDescription)
+            if let uxplayURL { slot.start(uxplay: uxplayURL) }
+            return
+        }
         closeOwnWindow(slot)
         slot.setOBSFeed(false, name: "")
         slot.stopRecording()
-        slot.stop()
         StandbyPictures.discard(slot.config.standby)
         standbyWatchers[slot.id] = nil
         awakeWatchers[slot.id] = nil
@@ -638,12 +645,21 @@ final class SlotStore: ObservableObject {
     /// Slots using Direct Connection restart to apply it.
     func setDirectLinkPIN(_ pin: Int) {
         guard (1...9999).contains(pin), pin != directLinkPIN else { return }
+        let affected = slots.filter { $0.directLinkPIN != nil }
+        // Wait for the old receivers before clearing the lists they write.
+        affected.forEach { $0.stop() }
+        defer {
+            if let uxplayURL { affected.forEach { $0.start(uxplay: uxplayURL) } }
+        }
+        do {
+            try DirectConnectionPairing.shared.clearClients()
+        } catch {
+            NSLog("Couldn't clear the Direct Connection lists: %@", error.localizedDescription)
+            return
+        }
         directLinkPIN = pin
         defaults.set(pin, forKey: directLinkPINKey)
-        for slot in slots where slot.directLinkPIN != nil {
-            slot.directLinkPIN = pin
-            restart(slot)
-        }
+        affected.forEach { $0.directLinkPIN = pin }
     }
 
     /// Looks again at whether AirPlay Receiver is on, and restarts the slots whose Direct

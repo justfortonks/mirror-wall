@@ -5,7 +5,7 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
-## December 12, 2026: Windows decodes video on the graphics card
+## December 16, 2026: Windows decodes video on the graphics card
 
 - Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
   can, as the Mac always has, instead of on the processor. That is much lighter on the processor with
@@ -18,6 +18,13 @@ if it hasn't been released yet.
   to compare.
 - There is no switch for it in the app, to keep the Mac and Windows the same. To decode on the processor
   alone, set `"HardwareDecoding": false` in `%APPDATA%\Mirror Wall\settings.json`.
+
+## December 15, 2026: Direct Connection's PIN is required (Mac)
+
+- A slot with **Direct Connection** on now only accepts an iPhone that has entered the slot's PIN.
+  Before, a device could skip the PIN.
+- An iPhone enters the PIN once per slot and isn't asked again, even after you quit and reopen
+  Mirror Wall. After updating, or after you change the PIN, it enters it one more time.
 
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 

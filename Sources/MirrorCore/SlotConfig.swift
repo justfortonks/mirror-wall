@@ -146,8 +146,8 @@ public struct SlotConfig: Codable, Hashable, Identifiable {
     /// 3840×2160, and send portrait pictures twice as tall and wide as with H.264's 1920×1080.
     /// With `directLinkPIN` (1...9999), the receiver is also offered over the direct iPhone-to-Mac
     /// link AirDrop uses, for phones that aren't on the Mac's network; each phone types the PIN
-    /// the first time it connects.
-    public func uxplayArguments(maxFrameRate: Int, allowedDevices: [String]? = nil, sharpPicture: Bool = false, computer: UInt32 = 0, directLinkPIN: Int? = nil) -> [String] {
+    /// the first time it connects and is remembered in `pairing`.
+    public func uxplayArguments(maxFrameRate: Int, allowedDevices: [String]? = nil, sharpPicture: Bool = false, computer: UInt32 = 0, directLinkPIN: Int? = nil, pairing: DirectConnectionPairing = .shared) -> [String] {
         var arguments = [
             "-n", name,
             "-nh",                      // don't append "@hostname" to the name
@@ -171,7 +171,11 @@ public struct SlotConfig: Codable, Hashable, Identifiable {
         }
         if let directLinkPIN {
             // uxplay only allows -p2p with a PIN, since any nearby iPhone can then see the slot.
-            arguments += ["-p2p", "-pin", String(format: "%04d", min(max(directLinkPIN, 1), 9999))]
+            arguments += [
+                "-p2p", "-pin", String(format: "%04d", min(max(directLinkPIN, 1), 9999)),
+                "-key", pairing.keyFile(for: id).path,
+                "-reg", pairing.clientsFile(for: id).path,
+            ]
         }
         if let allowedDevices {
             arguments.append("-restrict")
