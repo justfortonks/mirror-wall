@@ -5,6 +5,11 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 18, 2026: Android phones find a Mac that has a second network address (Mac and Android)
+
+- The phone now tries the Mac's addresses in turn. Bonjour's first answer could be a self-assigned
+  169.254 address that goes nowhere. Update both the Android app and the Mac app.
+
 ## December 15, 2026: Direct Connection's PIN is required (Mac)
 
 - A slot with **Direct Connection** on now only accepts an iPhone that has entered the slot's PIN.

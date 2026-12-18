@@ -35,6 +35,7 @@ import java.net.Socket
  */
 class MainActivity : Activity() {
     private data class Slot(val name: String, val host: String, val port: Int)
+    private data class DiscoveredSlot(val name: String, val hosts: List<String>, val port: Int)
 
     private lateinit var status: TextView
     private lateinit var stopButton: Button
@@ -47,12 +48,13 @@ class MainActivity : Activity() {
     /** The dialog asking for a computer's pairing code, while one is open. */
     private var pairingDialog: AlertDialog? = null
 
-    private val slots = sortedMapOf<String, Slot>(String.CASE_INSENSITIVE_ORDER)
+    private val slots = sortedMapOf<String, DiscoveredSlot>(String.CASE_INSENSITIVE_ORDER)
     private var nsd: NsdManager? = null
     private var discovering = false
     /** Services found but not yet resolved; NsdManager resolves one at a time. */
     private val toResolve = ArrayDeque<NsdServiceInfo>()
     private var resolving = false
+    private var checkingAddress = false
     /** Where sharing goes once Android allows it. */
     private var pending: Slot? = null
     /** Asked this time the app opened to run in the background, so it isn't asked at every share. */
@@ -104,6 +106,7 @@ class MainActivity : Activity() {
     // MARK: Sharing
 
     private fun share(slot: Slot) {
+        if (checkingAddress || pending != null) return
         Phone.setName(this, nameField.text.toString())
         pending = slot
         // Battery saving can end sharing on an idle phone; ask once before the first share.
@@ -197,11 +200,7 @@ class MainActivity : Activity() {
         shareToLink(text)
     }
 
-    /**
-     * Shares to the slot a scanned (or opened) QR code names. The code lists every address the
-     * computer has; the first that answers is used, or the first listed if none does (sharing then
-     * says what went wrong).
-     */
+    /** Shares to the slot a scanned (or opened) QR code names. */
     private fun shareToLink(text: String?) {
         val link = ConnectLink.parse(text)
         if (link == null) {
@@ -211,11 +210,24 @@ class MainActivity : Activity() {
         }
         if (CastStatus.sharing) return
         AppLog.write("QR code names ${link.name} at ${link.hosts.joinToString()} port ${link.port}")
-        CastStatus.set(false, "Looking for ${link.name}…")
+        shareToAddresses(link.name, link.hosts, link.port)
+    }
+
+    /** Try the addresses away from the UI. If none answers, sharing reports the first one's error. */
+    private fun shareToAddresses(name: String, hosts: List<String>, port: Int) {
+        if (checkingAddress || pending != null || CastStatus.sharing) return
+        checkingAddress = true
+        CastStatus.set(false, "Looking for $name…")
         Thread({
-            val host = link.hosts.firstOrNull { answers(it, link.port) } ?: link.hosts.first()
-            runOnUiThread { share(Slot(link.name, host, link.port)) }
-        }, "Mirror Wall QR").start()
+            val host = hosts.firstOrNull { answers(it, port) } ?: hosts.first()
+            AppLog.write("Slot $name at ${hosts.joinToString()} port $port; using $host")
+            runOnUiThread {
+                checkingAddress = false
+                if (isFinishing || isDestroyed) return@runOnUiThread
+                showStatus()
+                if (!CastStatus.sharing) share(Slot(name, host, port))
+            }
+        }, "Mirror Wall address").start()
     }
 
     private fun answers(host: String, port: Int): Boolean = try {
@@ -286,8 +298,11 @@ class MainActivity : Activity() {
         nsd?.resolveService(service, object : NsdManager.ResolveListener {
             override fun onServiceResolved(info: NsdServiceInfo) {
                 runOnUiThread {
-                    info.host?.hostAddress?.let { host ->
-                        slots[info.serviceName] = Slot(info.serviceName, host, info.port)
+                    val addresses = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else emptyList()
+                    val nsdHosts = addresses.ifEmpty { listOfNotNull(info.host) }.mapNotNull { it.hostAddress }
+                    val hosts = CastDiscovery.candidates(info.attributes[CastProtocol.IPS_TXT_KEY], nsdHosts)
+                    if (hosts.isNotEmpty()) {
+                        slots[info.serviceName] = DiscoveredSlot(info.serviceName, hosts, info.port)
                         showSlots()
                     }
                     resolving = false
@@ -345,8 +360,9 @@ class MainActivity : Activity() {
         status.text = CastStatus.text.ifEmpty { "Pick a Mirror Wall slot to share this screen." }
         stopButton.visibility = if (CastStatus.sharing) View.VISIBLE else View.GONE
         sendLogButton.isEnabled = CastStatus.sharing
-        slotList.isEnabled = !CastStatus.sharing
-        for (index in 0 until slotList.childCount) slotList.getChildAt(index).isEnabled = !CastStatus.sharing
+        val canPickSlot = !CastStatus.sharing && !checkingAddress
+        slotList.isEnabled = canPickSlot
+        for (index in 0 until slotList.childCount) slotList.getChildAt(index).isEnabled = canPickSlot
         if (CastStatus.pairingWith != null) {
             if (pairingDialog == null) showPairingDialog()
         } else {
@@ -421,8 +437,8 @@ class MainActivity : Activity() {
             slotList.addView(Button(this).apply {
                 text = slot.name
                 isAllCaps = false
-                isEnabled = !CastStatus.sharing
-                setOnClickListener { share(slot) }
+                isEnabled = !CastStatus.sharing && !checkingAddress
+                setOnClickListener { shareToAddresses(slot.name, slot.hosts, slot.port) }
             }, spaced())
         }
     }
