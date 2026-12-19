@@ -28,8 +28,7 @@ internal sealed class SlotRecorder
 
     // Touched only on the recorder's thread.
     private Mp4Writer? writer;
-    private int part;
-    private DateTime startedAt = DateTime.Now;
+    private readonly RecordingParts parts = new();
     /// <summary>The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33",
     /// picked when its first file starts so no other recording has it.</summary>
     private string stem = "";
@@ -40,8 +39,8 @@ internal sealed class SlotRecorder
     private RecordingClock clock = new();
     private Picture? last;
 
-    /// <summary>Names later files, e.g. after the phone that's mirroring. Set on the UI thread.</summary>
-    public volatile string BaseName;
+    /// <summary>Set and read under the slot's recorder lock, before queueing work.</summary>
+    public RecordingSource Source { get; set; }
     /// <summary>Called (on any thread) with a message when writing fails.</summary>
     public Action<string>? OnError { get; set; }
     /// <summary>Called (on the recorder's thread) when a picture is written again after a failure.</summary>
@@ -53,10 +52,10 @@ internal sealed class SlotRecorder
     private double? endAt;
     private readonly object endGate = new();
 
-    public SlotRecorder(string folder, string baseName)
+    public SlotRecorder(string folder, RecordingSource source)
     {
         this.folder = folder;
-        BaseName = baseName;
+        Source = source;
         thread = new Thread(() =>
         {
             foreach (var job in work.GetConsumingEnumerable()) job();
@@ -74,8 +73,10 @@ internal sealed class SlotRecorder
     public void Append(Picture picture, uint? rtp, double arrival)
     {
         var held = picture.Retain();
+        // A queued picture must keep the identity it had when it arrived.
+        var source = Source;
         // Dropped if the encoder has fallen far behind, rather than holding up the stream.
-        if (!work.TryAdd(() => Write(held, rtp, arrival))) held.Release();
+        if (!work.TryAdd(() => Write(held, rtp, arrival, source))) held.Release();
     }
 
     /// <summary>Finishes the current file but keeps recording: the next picture starts a new one.
@@ -111,16 +112,17 @@ internal sealed class SlotRecorder
         thread.Join(5000);
     }
 
-    private void Write(Picture picture, uint? rtp, double arrival)
+    private void Write(Picture picture, uint? rtp, double arrival, RecordingSource source)
     {
         try
         {
             EndIfAsked(arrival);
+            if (writer != null && parts.NeedsNewFile(source)) Finish(arrival);
             if (writer == null)
             {
                 if (arrival < retryAfter) return;
                 clock = new RecordingClock();
-                Start(Mp4Writer.SideFor(picture.Width, picture.Height));
+                Start(Mp4Writer.SideFor(picture.Width, picture.Height), source);
                 if (writer == null)
                 {
                     retryAfter = arrival + RetryDelay;
@@ -148,13 +150,12 @@ internal sealed class SlotRecorder
         }
     }
 
-    private void Start(int side)
+    private void Start(int side, RecordingSource source)
     {
-        part++;
+        int part = parts.BeginFile(source);
         if (part == 1)
         {
-            startedAt = DateTime.Now;
-            stem = FileNames.Claim(Stem(BaseName, startedAt), folder, ".mp4");
+            stem = FileNames.Claim(Stem(source.Name, DateTime.Now), folder, ".mp4");
         }
         string path = Path.Combine(folder, FileName(stem, part));
         try

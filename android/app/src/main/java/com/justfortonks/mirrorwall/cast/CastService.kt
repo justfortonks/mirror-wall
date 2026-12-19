@@ -62,6 +62,14 @@ object CastStatus {
         listener?.invoke()
     }
 
+    /** Activity callbacks can arrive after the service has started sharing. Only the
+     * service can end that session or replace its status. */
+    fun showWhenIdle(message: String) {
+        if (sharing) return
+        text = message
+        listener?.invoke()
+    }
+
     /** Asks for the code `computer` shows; `take` gets it, or null if pairing is cancelled. */
     fun askForCode(computer: String, take: (Int?) -> Unit) {
         pairingWith = computer

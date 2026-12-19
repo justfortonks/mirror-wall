@@ -96,6 +96,7 @@ final class Slot: ObservableObject, Identifiable {
     var onPairingCode: ((CastPairingPrompt?) -> Void)?
 
     private var process: ReceiverProcess?
+    private var recordingDeviceID = ""
     /// Used on the UDP thread and the main queue, so guarded by `recorderLock`.
     private var recorder: SlotRecorder?
     private let recorderLock = NSLock()
@@ -423,7 +424,8 @@ final class Slot: ObservableObject, Identifiable {
 
     func startRecording() {
         guard recordingSince == nil else { return }
-        let recorder = SlotRecorder(folder: SlotRecorder.defaultFolder, baseName: phoneName ?? config.lastPhoneName ?? name)
+        let recorder = SlotRecorder(folder: SlotRecorder.defaultFolder, source: RecordingSource(
+            name: phoneName ?? config.lastPhoneName ?? name, deviceID: recordingDeviceID, session: generation))
         recorder.onError = { [weak self, weak recorder] message in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -738,6 +740,16 @@ final class Slot: ObservableObject, Identifiable {
     private func castPhoneLeft(_ phone: CastConnection) {
         if phone === castPhoneChecking { castPhoneChecking = nil }
         guard phone === castPhone else { return }
+        // The next phone can take this slot before the delayed receiver restart runs.
+        streamLock.withLock {
+            streamSession += 1
+            renderer.reset()
+        }
+        recorderLock.withLock { recorder?.endFile() }
+        hasPicture = false
+        lastFrameAt = nil
+        videoSize = nil
+        pictureStuckSince = nil
         castPhone = nil
         phoneTurns = nil
         append("\(phoneName ?? "The Android phone") disconnected")
@@ -818,7 +830,10 @@ final class Slot: ObservableObject, Identifiable {
             lastSignOfLifeAt = nil
             phoneName = name
             connectedSince = Date()
-            recorderLock.withLock { recorder?.baseName = name }
+            recordingDeviceID = deviceID
+            recorderLock.withLock {
+                recorder?.source = RecordingSource(name: name, deviceID: deviceID, session: generation)
+            }
             stats.phoneModel = model.isEmpty ? nil : phoneModelName(model)
             lookUpModelName(model)
             stats.connections += 1
