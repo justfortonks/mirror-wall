@@ -11,6 +11,10 @@ slot's name ("Mirror Wall 2 · MacBook Air"), on its cast port: 7350 for slot 1,
 and so on (the slot's AirPlay base port + 50). Networks that block multicast can still connect
 by address.
 
+On Mac, the Bonjour TXT key `ips` lists usable IPv4 addresses separated by commas and is refreshed
+when the Mac's addresses change. On a slot tap, Android tries those addresses before the ones it
+gets from discovery and puts self-assigned 169.254 addresses last.
+
 ## Messages
 
 One TCP connection per phone. Every message is:
