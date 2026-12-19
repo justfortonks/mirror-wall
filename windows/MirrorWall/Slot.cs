@@ -125,6 +125,7 @@ internal sealed class Slot : Observable
     internal Action<CastPairingPrompt?>? OnPairingCode { get; set; }
 
     private ReceiverProcess? process;
+    private string recordingDeviceId = "";
     /// <summary>Used on the UDP thread and the UI thread, so guarded by `recorderGate`.</summary>
     private SlotRecorder? recorder;
     private readonly object recorderGate = new();
@@ -480,7 +481,8 @@ internal sealed class Slot : Observable
     public void StartRecording()
     {
         if (RecordingSince != null) return;
-        var newRecorder = new SlotRecorder(SaveFolders.Recordings, PhoneName ?? Config.LastPhoneName ?? Name);
+        var newRecorder = new SlotRecorder(SaveFolders.Recordings,
+            new RecordingSource(PhoneName ?? Config.LastPhoneName ?? Name, recordingDeviceId, generation));
         newRecorder.OnError = message => dispatcher.BeginInvoke(() =>
         {
             Append($"Recording: {message}");
@@ -833,6 +835,16 @@ internal sealed class Slot : Observable
     {
         if (phone == castPhoneChecking) castPhoneChecking = null;
         if (phone != castPhone) return;
+        // The next phone can take this slot before the delayed receiver restart runs.
+        lock (streamGate)
+        {
+            streamingPhone = null;
+            Renderer.Reset();
+        }
+        lock (recorderGate) recorder?.EndFile();
+        HasPicture = false;
+        LastFrameAt = null;
+        VideoSize = null;
         castPhone = null;
         PhoneTurns = null;
         Append($"{PhoneName ?? "The Android phone"} disconnected");
@@ -903,7 +915,11 @@ internal sealed class Slot : Observable
                 lastSignOfLifeAt = null;
                 PhoneName = name;
                 ConnectedSince = DateTime.Now;
-                lock (recorderGate) { if (recorder != null) recorder.BaseName = name; }
+                recordingDeviceId = deviceId;
+                lock (recorderGate)
+                {
+                    if (recorder != null) recorder.Source = new RecordingSource(name, deviceId, generation);
+                }
                 Stats.PhoneModel = model.Length == 0 ? null : PhoneModels.Name(model);
                 LookUpModelName(model);
                 Stats.Connections++;

@@ -33,10 +33,8 @@ final class SlotRecorder {
     /// Fits each picture into the square, with black bars.
     private var transfer: VTPixelTransferSession?
     private var canvasPool: CVPixelBufferPool?
-    /// Names later files, e.g. after the phone that's mirroring.
-    var baseName: String
-    private var part = 0
-    private var startedAt = Date()
+    var source: RecordingSource
+    private var parts = RecordingParts()
     /// The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33", picked
     /// when its first file starts so no other recording has it.
     private var stem = ""
@@ -66,9 +64,9 @@ final class SlotRecorder {
     private var failing = false
     private let failingLock = NSLock()
 
-    init(folder: URL, baseName: String) {
+    init(folder: URL, source: RecordingSource) {
         self.folder = folder
-        self.baseName = baseName
+        self.source = source
     }
 
     /// Adds a decoded picture stamped `rtpTimestamp` (nil if unknown) that arrived at `arrival`
@@ -76,6 +74,7 @@ final class SlotRecorder {
     func append(image: CVImageBuffer, rtpTimestamp: UInt32?, arrival: Double) {
         let width = CVPixelBufferGetWidth(image)
         let height = CVPixelBufferGetHeight(image)
+        if writer != nil, parts.needsNewFile(for: source) { endFile(at: arrival) }
         if let writer, writer.status != .writing {
             // Failed between pictures (e.g. the encoder was lost while the Mac slept).
             abandonFile(writer, at: arrival)
@@ -181,10 +180,9 @@ final class SlotRecorder {
     private func startFile(side: Int, format: OSType, at arrival: Double) {
         // If this one can't start either, wait before trying again.
         retryAfter = arrival + Self.retryDelay
-        part += 1
+        let part = parts.beginFile(for: source)
         if part == 1 {
-            startedAt = Date()
-            stem = UniqueFileNames.claim(Self.stem(base: baseName, startedAt: startedAt), in: folder, fileExtension: "mov")
+            stem = UniqueFileNames.claim(Self.stem(base: source.name, startedAt: Date()), in: folder, fileExtension: "mov")
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let url = folder.appendingPathComponent(Self.fileName(stem: stem, part: part))

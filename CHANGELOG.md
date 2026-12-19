@@ -12,6 +12,12 @@ if it hasn't been released yet.
 - An iPhone enters the PIN once per slot and isn't asked again, even after you quit and reopen
   Mirror Wall. After updating, or after you change the PIN, it enters it one more time.
 
+## December 13, 2026: Separate movies, a steadier Android Stop button, and Stage windows (Mac, Windows and Android)
+
+- When another Android phone takes over a recording slot, it gets a separate movie under its own name, even if it connects immediately.
+- Android: while sharing, Mirror Wall Cast keeps **Stop sharing** available and disables controls for connecting to a different slot. You can still scan a pairing code when prompted.
+- Stage: when a scene remembers two or more windows from one app, an unrelated leftover window of that app is no longer put in the place of a window that's closed. Its place offers **Choose Window…** until the window comes back.
+
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 
 - Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top
