@@ -93,6 +93,14 @@ jobs:
           name: receiver
           path: windows/dist/MirrorWall/receiver
 
+      # The app's video decoder against the FFmpeg the receiver brings, on the runner's own (graphics-less)
+      # machine, so it also checks that asking for the graphics card falls back to the processor cleanly.
+      - name: Test the video decoder
+        shell: pwsh
+        env:
+          MIRRORWALL_FFMPEG_DIR: ${{ github.workspace }}\windows\dist\MirrorWall\receiver
+        run: dotnet test windows/MirrorWall.DecoderTests --logger "console;verbosity=detailed"
+
       - name: Build the app
         shell: pwsh
         run: |
