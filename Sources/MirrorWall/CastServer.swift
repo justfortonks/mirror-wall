@@ -2,18 +2,18 @@ import CryptoKit
 import Foundation
 import MirrorCore
 import Network
+import SystemConfiguration
 
 /// Listens on a slot's cast port for Android phones running the Mirror Wall Cast app, and
 /// advertises the slot on the network (`_mirrorwall._tcp`) under its name so the app can list it.
 ///
 /// Everything here runs on the server's own queue; callbacks arrive there too.
 final class CastServer {
-    static let serviceType = "_mirrorwall._tcp"
-
     let port: UInt16
     private let name: String
     private let queue: DispatchQueue
     private var listener: NWListener?
+    private var addressMonitor: SCDynamicStore?
     private var connections: [CastConnection] = []
     private let onConnection: (CastConnection) -> Void
     private var advertised = true
@@ -28,7 +28,39 @@ final class CastServer {
         }
     }
 
-    private var service: NWListener.Service { NWListener.Service(name: name, type: Self.serviceType) }
+    private var service: NWListener.Service {
+        NWListener.Service(name: name, type: CastProtocol.serviceType, txtRecord: Self.addressRecord())
+    }
+
+    private static func addressRecord() -> NWTXTRecord {
+        NWTXTRecord([CastProtocol.ipsTXTKey: CastDiscovery.addressesTXTValue(ComputerAddress.ipv4())])
+    }
+
+    private func monitorAddresses(for listener: NWListener) {
+        // Watch interface state so a DHCP change can refresh the listing even if the route is the same.
+        var context = SCDynamicStoreContext(
+            version: 0, info: Unmanaged.passUnretained(listener).toOpaque(),
+            retain: {
+                _ = Unmanaged<NWListener>.fromOpaque($0).retain()
+                return $0
+            },
+            release: { Unmanaged<NWListener>.fromOpaque($0).release() },
+            copyDescription: nil
+        )
+        guard let store = SCDynamicStoreCreate(nil, "Mirror Wall Cast" as CFString, { _, _, info in
+            guard let info else { return }
+            let listener = Unmanaged<NWListener>.fromOpaque(info).takeUnretainedValue()
+            guard var service = listener.service else { return }
+            let record = CastServer.addressRecord()
+            guard service.txtRecordObject != record else { return }
+            service.txtRecordObject = record
+            listener.service = service
+        }, &context) else { return }
+        let patterns = ["State:/Network/Interface/en[^/]+/(IPv4|Link)$"] as CFArray
+        guard SCDynamicStoreSetNotificationKeys(store, nil, patterns),
+              SCDynamicStoreSetDispatchQueue(store, queue) else { return }
+        addressMonitor = store
+    }
 
     init(port: UInt16, name: String, onConnection: @escaping (CastConnection) -> Void) {
         self.port = port
@@ -48,15 +80,18 @@ final class CastServer {
             self?.accept(connection)
         }
         queue.sync {
+            monitorAddresses(for: listener)
             listener.service = advertised ? service : nil
             self.listener = listener
+            listener.start(queue: queue)
         }
-        listener.start(queue: queue)
     }
 
     /// Stops listening and drops any phone that's connected.
     func stop() {
         queue.sync {
+            if let addressMonitor { SCDynamicStoreSetDispatchQueue(addressMonitor, nil) }
+            addressMonitor = nil
             listener?.cancel()
             listener = nil
             for connection in connections { connection.close() }

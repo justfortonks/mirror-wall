@@ -5,7 +5,7 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
-## December 16, 2026: Windows decodes video on the graphics card
+## December 19, 2026: Windows decodes video on the graphics card
 
 - Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
   can, as the Mac always has, instead of on the processor. That is much lighter on the processor with
@@ -19,12 +19,23 @@ if it hasn't been released yet.
 - There is no switch for it in the app, to keep the Mac and Windows the same. To decode on the processor
   alone, set `"HardwareDecoding": false` in `%APPDATA%\Mirror Wall\settings.json`.
 
+## December 18, 2026: Android phones find a Mac that has a second network address (Mac and Android)
+
+- The phone now tries the Mac's addresses in turn. Bonjour's first answer could be a self-assigned
+  169.254 address that goes nowhere. Update both the Android app and the Mac app.
+
 ## December 15, 2026: Direct Connection's PIN is required (Mac)
 
 - A slot with **Direct Connection** on now only accepts an iPhone that has entered the slot's PIN.
   Before, a device could skip the PIN.
 - An iPhone enters the PIN once per slot and isn't asked again, even after you quit and reopen
   Mirror Wall. After updating, or after you change the PIN, it enters it one more time.
+
+## December 13, 2026: Separate movies, a steadier Android Stop button, and Stage windows (Mac, Windows and Android)
+
+- When another Android phone takes over a recording slot, it gets a separate movie under its own name, even if it connects immediately.
+- Android: while sharing, Mirror Wall Cast keeps **Stop sharing** available and disables controls for connecting to a different slot. You can still scan a pairing code when prompted.
+- Stage: when a scene remembers two or more windows from one app, an unrelated leftover window of that app is no longer put in the place of a window that's closed. Its place offers **Choose Window…** until the window comes back.
 
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 

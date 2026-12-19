@@ -174,8 +174,9 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   it has them rather than their bursty arrival. The tile shows ● REC and the time (on the wall only,
   never in recordings, own windows, the Stage or OBS), and "⚠ REC … · not saving" in orange while a
   problem keeps the file from being written. A recording
-  carries on across disconnects and reconnects, starting a new file ("… part 2") each time. Two
-  phones with the same name recorded at once get separate files ("… 2"). Video only: the
+  continues across disconnects. Each connection gets a new file. A returning phone with the same
+  name and device ID continues the series ("… part 2"). A different phone starts its own series,
+  even if both phones use the same display name. Video only: the
   receivers run without audio. Quitting the app finishes any recording properly.
 - **Frame rate:** View › Frame Rate Limit asks phones for at most 30 (uxplay's default) or 60
   frames a second. A phone may still send fewer. Changing it restarts the receivers, so phones

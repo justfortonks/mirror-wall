@@ -53,6 +53,7 @@ object CastProtocol {
     const val COMPUTER_SEALED = 0x88
 
     const val SERVICE_TYPE = "_mirrorwall._tcp"
+    const val IPS_TXT_KEY = "ips"
     private const val MAX_PAYLOAD = 16 shl 20
 
     fun message(type: Int, payload: ByteArray = ByteArray(0)): ByteArray =

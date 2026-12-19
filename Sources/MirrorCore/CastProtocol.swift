@@ -1,5 +1,10 @@
 import Foundation
 
+public enum CastProtocol {
+    public static let serviceType = "_mirrorwall._tcp"
+    public static let ipsTXTKey = "ips"
+}
+
 /// Mirror Wall Cast: how the Android app sends its screen to a slot (see docs/mirror-wall-cast.md).
 ///
 /// One TCP connection per phone. Every message is a one-byte type, a four-byte big-endian payload
