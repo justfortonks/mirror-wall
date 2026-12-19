@@ -1,0 +1,429 @@
+diff --git a/lib/crypto.c b/lib/crypto.c
+index 762c648..9898d57 100644
+--- a/lib/crypto.c
++++ b/lib/crypto.c
+@@ -242,7 +242,7 @@ void x25519_key_destroy(x25519_key_t *key) {
+     }
+ }
+ 
+-void x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_key_t *ours, const x25519_key_t *theirs) {
++int x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_key_t *ours, const x25519_key_t *theirs) {
+     EVP_PKEY_CTX *pctx;
+ 
+     assert(ours);
+@@ -258,10 +258,9 @@ void x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_ke
+     if (!EVP_PKEY_derive_set_peer(pctx, theirs->pkey)) {
+         handle_error(__func__);
+     }
+-    if (!EVP_PKEY_derive(pctx, secret, &(size_t) {X25519_KEY_SIZE})) {
+-        handle_error(__func__);
+-    }
++    int ok = EVP_PKEY_derive(pctx, secret, &(size_t) {X25519_KEY_SIZE});
+     EVP_PKEY_CTX_free(pctx);
++    return ok;
+ }
+ 
+ // GCM AES 128
+diff --git a/lib/crypto.h b/lib/crypto.h
+index b999c92..afa5e61 100644
+--- a/lib/crypto.h
++++ b/lib/crypto.h
+@@ -69,7 +69,7 @@ void x25519_key_destroy(x25519_key_t *key);
+ int get_random_bytes(unsigned char *buf, int num);
+ void pk_to_base64(const unsigned char *pk, int pk_len, char *pk_base64, int len);
+   
+-void x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_key_t *ours, const x25519_key_t *theirs);
++int x25519_derive_secret(unsigned char secret[X25519_KEY_SIZE], const x25519_key_t *ours, const x25519_key_t *theirs);
+ 
+ // GCM AES 128
+ 
+diff --git a/lib/pairing.c b/lib/pairing.c
+index c38f191..e780918 100644
+--- a/lib/pairing.c
++++ b/lib/pairing.c
+@@ -173,7 +173,7 @@ pairing_session_handshake(pairing_session_t *session, const unsigned char ecdh_k
+ 
+     session->ecdh_ours = x25519_key_generate();
+ 
+-    x25519_derive_secret(session->ecdh_secret, session->ecdh_ours, session->ecdh_theirs);
++    if (x25519_derive_secret(session->ecdh_secret, session->ecdh_ours, session->ecdh_theirs) != 1) return -1;
+ 
+     session->status = STATUS_HANDSHAKE;
+     return 0;
+@@ -515,7 +515,7 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
+         return -2;
+     }
+ 
+-    get_random_bytes(session->srp->private_key, SRP_PRIVATE_KEY_SIZE);
++    if (get_random_bytes(session->srp->private_key, SRP_PRIVATE_KEY_SIZE) != 1) return -2;
+     
+     const unsigned char *srp_b = session->srp->private_key;
+     unsigned char * srp_B = NULL;
+@@ -530,14 +530,15 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
+                                        (const unsigned char **) &srp_s, &len_s,
+                                        (const unsigned char **) &srp_v, &len_v,
+                                        NULL, NULL);
+-    if (len_s != SRP_SALT_SIZE || len_v != SRP_VERIFIER_SIZE) {
++    /* BN_bn2bin drops leading zeroes. Pad a short verifier on the left. */
++    if (!len_s || len_s > SRP_SALT_SIZE || !len_v || len_v > SRP_VERIFIER_SIZE) {
+         return -3;
+     }
+ 
+-    memcpy(session->srp->salt, srp_s, SRP_SALT_SIZE);
+-    memcpy(session->srp->verifier, srp_v, SRP_VERIFIER_SIZE);
++    memcpy(session->srp->salt + SRP_SALT_SIZE - len_s, srp_s, len_s);
++    memcpy(session->srp->verifier + SRP_VERIFIER_SIZE - len_v, srp_v, len_v);
+ 
+-    *salt = (char *) session->srp->salt;
++    *salt = (char *) session->srp->salt + SRP_SALT_SIZE - len_s;
+     *len_salt = len_s;
+ 
+     srp_create_server_ephemeral_key(SRP_SHA, SRP_NG,
+@@ -546,6 +547,8 @@ srp_new_user(pairing_session_t *session, pairing_t *pairing, const char *device_
+                                     (const unsigned char **) &srp_B, &len_B,
+                                     NULL, NULL, 1);
+ 
++    free(srp_s);
++    free(srp_v);
+     *pk = (char *) srp_B;
+     *len_pk = len_B;
+ 
+@@ -571,6 +574,7 @@ srp_validate_proof(pairing_session_t *session, pairing_t *pairing, const unsigne
+                                                     b, len_b,
+                                                     &B, &len_B, NULL, NULL, 1);
+ 
++    if (!verifier) return -1;  /* invalid A */
+     srp_verifier_verify_session(verifier, proof, &M2);
+     authenticated = srp_verifier_is_authenticated(verifier);
+     if (authenticated == 0) {
+diff --git a/lib/raop.c b/lib/raop.c
+index 655f63c..40288a1 100644
+--- a/lib/raop.c
++++ b/lib/raop.c
+@@ -77,6 +77,7 @@ struct raop_s {
+      /* for temporary storage of pin during pair-pin start */
+     unsigned short pin;
+     bool use_pin;
++    bool enforce_pin;
+   
+      /* public key as string */
+     char pk_str[2*ED25519_KEY_SIZE + 1];
+@@ -120,6 +121,8 @@ struct raop_conn_s {
+ 
+     char *client_session_id;
+     bool authenticated;
++    enum { PIN_IDLE, PIN_CHALLENGE, PIN_PROVED, PIN_VERIFYING, PIN_VERIFIED } pin_state;
++    char *pin_key;  /* authenticated by pair-setup-pin on this connection */
+     bool have_active_remote;
+ };
+ typedef struct raop_conn_s raop_conn_t;
+@@ -269,6 +272,22 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+     const char *host = http_request_get_header(request, "Host");
+     hls_request =  (host && !cseq && !client_session_id);
+ 
++    /* Before dispatch (including HLS and DACP side effects), allow only discovery
++     * and PIN pairing. Never let plain pair-setup change the handshake state. */
++    if (raop->enforce_pin) {
++        bool verified = conn->pin_state == PIN_VERIFIED;
++        bool discovery = !strcmp(method, "OPTIONS") ||
++                         (!strcmp(method, "GET") && !strncmp(url, "/info", 5));
++        bool pairing = !strcmp(method, "POST") && (!strcmp(url, "/pair-pin-start") ||
++                       !strcmp(url, "/pair-setup-pin") || !strcmp(url, "/pair-verify"));
++        if (client_session_id || hls_request || strcmp(protocol, "RTSP/1.0") ||
++            !strcmp(url, "/pair-setup") || (pairing ? verified : (!verified && !discovery))) {
++            *response = http_response_create();
++            http_response_init(*response, protocol, 470, "Client Authentication Failure");
++            goto finish;
++        }
++    }
++
+     if (conn->connection_type == CONNECTION_TYPE_UNKNOWN) {
+         if (cseq || ble) {
+             if (httpd_count_connection_type(raop->httpd, CONNECTION_TYPE_RAOP)) {
+@@ -339,7 +358,7 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+ 	    http_response_add_header(*response, "Audio-Jack-Status", "connected; type=digital");
+     }
+ 
+-    if (!conn->have_active_remote) {
++    if (!conn->have_active_remote && (!raop->enforce_pin || conn->pin_state == PIN_VERIFIED)) {
+         const char *active_remote = http_request_get_header(request, "Active-Remote");
+         if (active_remote) {
+             conn->have_active_remote = true;
+@@ -365,7 +384,7 @@ conn_request(void *ptr, http_request_t *request, http_response_t **response) {
+         if (request_data) {
+             if (request_datalen > 0) {
+                 /* logger has a buffer limit of 4096 */
+-                if (data_is_plist) {
++                if (data_is_plist && !raop->enforce_pin) {
+                     plist_t req_root_node = NULL;
+                     plist_from_bin(request_data, request_datalen, &req_root_node);
+                     char * plist_xml = NULL;
+@@ -571,6 +590,7 @@ conn_destroy(void *ptr) {
+         raop->callbacks.video_flush(raop->callbacks.cls);
+     }
+ 
++    free(conn->pin_key);
+     free(conn->local);
+     free(conn->remote);
+     pairing_session_destroy(conn->session);
+@@ -764,6 +784,9 @@ int raop_set_plist(raop_t *raop, const char *plist_item, const int value) {
+     } else if (strcmp(plist_item, "pin") == 0) {
+         raop->pin = value;
+         raop->use_pin = true;
++#ifndef _WIN32
++        raop->enforce_pin = true;
++#endif
+     } else if (strcmp(plist_item, "hls") == 0) {
+         raop->hls_support = (value > 0 ? true : false);
+     } else {
+diff --git a/lib/raop_handlers.h b/lib/raop_handlers.h
+index faa4d40..e177e03 100644
+--- a/lib/raop_handlers.h
++++ b/lib/raop_handlers.h
+@@ -254,6 +254,7 @@ raop_handler_pairpinstart(raop_conn_t *conn,
+                           char **response_data, int *response_datalen) {
+     raop_t *raop = conn->raop;
+     logger_log(raop->logger, LOGGER_INFO, "client sent PAIR-PIN-START request");
++    if (raop->enforce_pin) conn->pin_state = PIN_IDLE;
+     int pin_4 = 0;
+     if (raop->pin > 9999) {
+         pin_4 = raop->pin % 10000;
+@@ -300,6 +301,10 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+     /* process the pair-setup-pin request */
+     plist_t req_root_node = NULL;
+     plist_from_bin(request_data, request_datalen, &req_root_node);
++    if (raop->enforce_pin && !PLIST_IS_DICT(req_root_node)) {
++        plist_free(req_root_node);
++        goto authentication_failed;
++    }
+     plist_t req_method_node = plist_dict_get_item(req_root_node, "method");
+     plist_t req_user_node = plist_dict_get_item(req_root_node, "user");
+     plist_t req_pk_node = plist_dict_get_item(req_root_node, "pk");
+@@ -316,6 +321,11 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+         char *method = NULL;
+         char *user = NULL;
+         plist_get_string_val(req_method_node, &method);
++        if (raop->enforce_pin && (!raop->pin || !method || strcmp(method, "pin"))) {
++            plist_mem_free(method);
++            plist_free(req_root_node);
++            goto authentication_failed;
++        }
+         if (strncmp(method, "pin", strlen (method))) {
+             logger_log(raop->logger, LOGGER_ERR, "error, required method is \"pin\", client requested \"%s\"", method);
+             free (method);
+@@ -340,8 +350,10 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+             goto authentication_failed;
+         }
+         plist_t res_root_node = plist_new_dict();
++        if (raop->enforce_pin) conn->pin_state = PIN_CHALLENGE;
+         plist_t res_salt_node = plist_new_data(salt, len_salt);
+         plist_t res_pk_node = plist_new_data(pk, len_pk);
++        free((void *) pk);
+         plist_dict_set_item(res_root_node, "pk", res_pk_node);	
+         plist_dict_set_item(res_root_node, "salt", res_salt_node);
+         plist_to_bin(res_root_node, response_data, (uint32_t*) response_datalen);
+@@ -352,12 +364,19 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+         /* this is the second part of pair-setup-pin request */
+         char *client_pk = NULL;
+         char *client_proof = NULL;
+-        unsigned char proof[64] = { '\0' };
++        unsigned char proof[20] = { '\0' };
+         memset(proof, 0, sizeof(proof));
+         uint64_t client_pk_len = 0;
+         uint64_t client_proof_len = 0;
+         plist_get_data_val(req_pk_node, &client_pk, &client_pk_len); 
+         plist_get_data_val(req_proof_node, &client_proof, &client_proof_len);
++        if (raop->enforce_pin && (conn->pin_state != PIN_CHALLENGE || !client_pk ||
++            !client_pk_len || client_pk_len > SRP_PK_SIZE || !client_proof || client_proof_len != sizeof(proof))) {
++            plist_mem_free(client_pk);
++            plist_mem_free(client_proof);
++            plist_free(req_root_node);
++            goto authentication_failed;
++        }
+         if (logger_debug) {
+             char *str = utils_data_to_string((const unsigned char *) client_proof, client_proof_len, 20);
+             logger_log(raop->logger, LOGGER_DEBUG, "client SRP6a proof <M> :\n%s", str);	    
+@@ -379,6 +398,7 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+             free (str);
+         }
+         plist_t res_root_node = plist_new_dict();
++        if (raop->enforce_pin) conn->pin_state = PIN_PROVED;
+         plist_t res_proof_node = plist_new_data((const char *) proof, 20);
+         plist_dict_set_item(res_root_node, "proof", res_proof_node);	
+         plist_to_bin(res_root_node, response_data, (uint32_t*) response_datalen);
+@@ -396,6 +416,13 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+         int ret = 0;
+         plist_get_data_val(req_epk_node, &client_epk, &client_epk_len); 
+         plist_get_data_val(req_authtag_node, &client_authtag, &client_authtag_len);
++        if (raop->enforce_pin && (conn->pin_state != PIN_PROVED || !client_epk ||
++            client_epk_len != sizeof(epk) || !client_authtag || client_authtag_len != sizeof(authtag))) {
++            plist_mem_free(client_epk);
++            plist_mem_free(client_authtag);
++            plist_free(req_root_node);
++            goto authentication_failed;
++        }
+ 
+         if (logger_debug) {
+             char *str = utils_data_to_string((const unsigned char *) client_epk, client_epk_len, 16);
+@@ -417,6 +444,23 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+         } else {
+             logger_log(raop->logger, LOGGER_DEBUG, "pair-pin-setup success\n");
+         }
++        if (raop->enforce_pin) {
++            /* iOS can reconnect before verify or SETUP. Commit the authenticated
++             * Ed25519 key now, independently of the later media metadata. */
++            char *user = NULL;
++            free(conn->pin_key);
++            get_pairing_session_client_data(conn->session, &user, &conn->pin_key);
++            if (!conn->pin_key || ret != ED25519_KEY_SIZE) goto authentication_failed;
++            if (raop->callbacks.check_register) {
++                raop->callbacks.register_client(raop->callbacks.cls, "", conn->pin_key, "");
++                if (!raop->callbacks.check_register(raop->callbacks.cls, conn->pin_key)) {
++                    free(conn->pin_key);
++                    conn->pin_key = NULL;
++                    goto authentication_failed;
++                }
++            }
++            conn->pin_state = PIN_IDLE;
++        }
+         pairing_session_set_setup_status(conn->session);
+         plist_t res_root_node = plist_new_dict();
+         plist_t res_epk_node = plist_new_data((const char *) epk, 32);
+@@ -428,7 +472,9 @@ raop_handler_pairsetup_pin(raop_conn_t *conn,
+         http_response_add_header(response, "Content-Type", "application/x-apple-binary-plist");
+         return;
+     }
++    plist_free(req_root_node);
+  authentication_failed:;
++    if (raop->enforce_pin) conn->pin_state = PIN_IDLE;
+     http_response_init(response, "RTSP/1.0", 470, "Client Authentication Failure");
+ }
+ 
+@@ -467,7 +513,7 @@ raop_handler_pairverify(raop_conn_t *conn,
+ {
+     raop_t *raop = conn->raop;
+     bool register_check = false;  
+-    if (pairing_session_check_handshake_status(conn->session)) {
++    if (!raop->enforce_pin && pairing_session_check_handshake_status(conn->session)) {
+         if (raop->use_pin) {
+             pairing_session_set_setup_status(conn->session);
+             register_check = true;
+@@ -481,6 +527,25 @@ raop_handler_pairverify(raop_conn_t *conn,
+     int datalen = 0;
+ 
+     data = (unsigned char *) http_request_get_data(request, &datalen);
++    if (raop->enforce_pin) {
++        bool pending = conn->pin_state == PIN_VERIFYING;
++        conn->pin_state = PIN_IDLE;  /* every attempt consumes the previous challenge */
++        if (!data || datalen != 4 + PAIRING_SIG_SIZE || data[0] > 1 ||
++            data[1] || data[2] || data[3]) goto denied;
++        if (data[0] == 1) {
++            char *pk = NULL;
++            ed25519_pk_to_base64(data + 4 + X25519_KEY_SIZE, &pk);
++            bool trusted = conn->pin_key ? !strcmp(conn->pin_key, pk) :
++                (raop->callbacks.check_register && raop->callbacks.check_register(raop->callbacks.cls, pk));
++            free(pk);
++            if (!trusted) goto denied;
++            pairing_session_destroy(conn->session);
++            conn->session = pairing_session_init(raop->pairing);
++            if (!conn->session) goto denied;
++        } else if (!pending) {
++            goto denied;
++        }
++    }
+     if (datalen < 4) {
+         logger_log(raop->logger, LOGGER_ERR, "Invalid pair-verify data");
+         return;
+@@ -494,12 +559,15 @@ raop_handler_pairverify(raop_conn_t *conn,
+         /* We can fall through these errors, the result will just be garbage... */
+         if (pairing_session_handshake(conn->session, data + 4, data + 4 + X25519_KEY_SIZE)) {
+             logger_log(raop->logger, LOGGER_ERR, "Error initializing pair-verify handshake");
++            if (raop->enforce_pin) goto denied;
+         }
+         if (pairing_session_get_public_key(conn->session, public_key)) {
+             logger_log(raop->logger, LOGGER_ERR, "Error getting ECDH public key");
++            if (raop->enforce_pin) goto denied;
+         }
+         if (pairing_session_get_signature(conn->session, signature)) {
+             logger_log(raop->logger, LOGGER_ERR, "Error getting ED25519 signature");
++            if (raop->enforce_pin) goto denied;
+         }
+         if (register_check) {
+             bool registered_client = true;
+@@ -521,6 +589,7 @@ raop_handler_pairverify(raop_conn_t *conn,
+             memcpy(*response_data, public_key, sizeof(public_key));
+             memcpy(*response_data + sizeof(public_key), signature, sizeof(signature));
+             *response_datalen = sizeof(public_key) + sizeof(signature);
++            if (raop->enforce_pin) conn->pin_state = PIN_VERIFYING;
+         }
+         break;
+     case 0:
+@@ -532,13 +601,18 @@ raop_handler_pairverify(raop_conn_t *conn,
+ 
+         if (pairing_session_finish(conn->session, data + 4)) {
+             logger_log(raop->logger, LOGGER_ERR, "Incorrect pair-verify signature");
++            if (raop->enforce_pin) goto denied;
+             http_response_set_disconnect(response, 1);
+             return;
+         }
++        if (raop->enforce_pin) conn->pin_state = PIN_VERIFIED;
+         logger_log(raop->logger, LOGGER_DEBUG, "pair-verify: signature is verified");	    
+         http_response_add_header(response, "Content-Type", "application/octet-stream");
+         break;
+     }
++    return;
++denied:
++    http_response_init(response, "RTSP/1.0", 470, "Client Authentication Failure");
+ }
+ 
+ static void
+@@ -760,7 +834,7 @@ raop_handler_setup(raop_conn_t *conn,
+         if (raop->callbacks.report_client_request) {
+             raop->callbacks.report_client_request(raop->callbacks.cls, deviceID, model, name, &admit_client);
+         }
+-        if (admit_client && deviceID && name && raop->callbacks.register_client) {
++        if (!raop->enforce_pin && admit_client && deviceID && name && raop->callbacks.register_client) {
+             char *client_device_id = NULL;
+             char *client_pk = NULL;   /* encoded as null-terminated  base64 string, must be freed*/
+             get_pairing_session_client_data(conn->session, &client_device_id, &client_pk);
+diff --git a/uxplay.cpp b/uxplay.cpp
+index be41031..5b2f393 100644
+--- a/uxplay.cpp
++++ b/uxplay.cpp
+@@ -2963,6 +2963,18 @@ extern "C" void register_client(void *cls, const char *device_id, const char *cl
+       /* we are not maintaining a list of registered clients */
+         return;
+     }
++#ifndef _WIN32
++    if (pin_pw == 1) {
++        if (std::find(registered_keys.begin(), registered_keys.end(), client_pk) != registered_keys.end()) return;
++        FILE *fp = fopen(pairing_register.c_str(), "a");
++        if (!fp) return;
++        /* Keep the upstream CSV format without copying untrusted device metadata. */
++        bool saved = fprintf(fp, "%s,,\n", client_pk) > 0 && !fflush(fp) && !fsync(fileno(fp));
++        if (fclose(fp) || !saved) return;
++        registered_keys.push_back(client_pk);
++        return;
++    }
++#endif
+     LOGI("registered new client: %s DeviceID = %s PK = \n%s", client_name, device_id, client_pk);
+     registered_keys.push_back(client_pk);
+     if (strlen(pairing_register.c_str())) {
+@@ -3110,6 +3122,9 @@ static int start_raop_server (unsigned short display[5], unsigned short tcp[3],
+     raop_cbs.display_pin = display_pin;
+     raop_cbs.register_client = register_client;
+     raop_cbs.check_register = check_register;
++#ifndef _WIN32
++    if (pin_pw == 1 && !registration_list) raop_cbs.check_register = NULL;
++#endif
+     raop_cbs.passwd = passwd;
+     raop_cbs.export_dacp = export_dacp;
+     raop_cbs.video_reset = video_reset;
+@@ -3533,6 +3548,7 @@ int main (int argc, char *argv[]) {
+             std::string line;
+             while (std::getline(file, line)) {
+                 /*32 bytes pk -> base64 -> strlen(pk64) = 44 chars = line[0:43]; add '\0' at line[44] */ 
++                if (line.size() <= 44 || line[44] != ',') continue;
+                 line[44] = '\0';
+                 std::string pk = line.c_str();
+                 registered_keys.push_back(key.assign(pk));

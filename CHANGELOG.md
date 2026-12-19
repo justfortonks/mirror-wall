@@ -5,6 +5,13 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 15, 2026: Direct Connection's PIN is required (Mac)
+
+- A slot with **Direct Connection** on now only accepts an iPhone that has entered the slot's PIN.
+  Before, a device could skip the PIN.
+- An iPhone enters the PIN once per slot and isn't asked again, even after you quit and reopen
+  Mirror Wall. After updating, or after you change the PIN, it enters it one more time.
+
 ## December 13, 2026: Separate movies, a steadier Android Stop button, and Stage windows (Mac, Windows and Android)
 
 - When another Android phone takes over a recording slot, it gets a separate movie under its own name, even if it connects immediately.

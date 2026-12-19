@@ -129,10 +129,22 @@ final class SlotConfigTests: XCTestCase {
         XCTAssertFalse(args.contains("-h265"))
         XCTAssertEqual(args[args.firstIndex(of: "-nc")! + 1], "no")
         XCTAssertTrue(SlotConfig(id: 2, name: "x").uxplayArguments(maxFrameRate: 30, sharpPicture: true).contains("-h265"))
-        XCTAssertFalse(args.contains("-p2p"))
-        let direct = SlotConfig(id: 2, name: "x").uxplayArguments(maxFrameRate: 30, directLinkPIN: 42)
-        XCTAssertTrue(direct.contains("-p2p"))
-        XCTAssertEqual(direct[direct.firstIndex(of: "-pin")! + 1], "0042")
+    }
+
+    func testDirectConnectionArgumentsIncludePairingFilesOnlyWithPIN() {
+        let slot = SlotConfig(id: 2, name: "x")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Direct Connection")
+        let pairing = DirectConnectionPairing(directory: folder)
+        let args = slot.uxplayArguments(maxFrameRate: 30, pairing: pairing)
+        XCTAssertEqual(args, slot.uxplayArguments)
+        XCTAssertTrue(Set(args).isDisjoint(with: ["-p2p", "-pin", "-key", "-reg"]))
+
+        let direct = slot.uxplayArguments(maxFrameRate: 30, directLinkPIN: 42, pairing: pairing)
+        XCTAssertEqual(direct, args + [
+            "-p2p", "-pin", "0042",
+            "-key", folder.appendingPathComponent("slot-2.pem").path,
+            "-reg", folder.appendingPathComponent("slot-2.clients").path,
+        ])
         let logged = SlotConfig.loggable(direct)
         XCTAssertEqual(logged[logged.firstIndex(of: "-pin")! + 1], "****")
         XCTAssertFalse(logged.contains("0042"))

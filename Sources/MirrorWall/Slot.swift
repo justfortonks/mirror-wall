@@ -186,6 +186,16 @@ final class Slot: ObservableObject, Identifiable {
             log.lines = []
             openLogFile()
         }
+        if directLinkPIN != nil {
+            do {
+                try DirectConnectionPairing.shared.createDirectory()
+            } catch {
+                append("Couldn't create the Direct Connection pairing folder: \(error.localizedDescription)")
+                state = .failed("couldn't start uxplay: \(error.localizedDescription)")
+                return
+            }
+        }
+        let arguments = config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN)
         streamLock.withLock { streamSession += 1 }
         depacketizer.reset()
         meter.reset()
@@ -204,7 +214,7 @@ final class Slot: ObservableObject, Identifiable {
 
         let process = ReceiverProcess(
             executable: uxplay,
-            arguments: config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN),
+            arguments: arguments,
             onLine: { [weak self] line in
                 guard let self, self.generation == currentGeneration else { return }
                 self.append(line, fromReceiver: true)
@@ -228,7 +238,7 @@ final class Slot: ObservableObject, Identifiable {
         startWatchdog()
         viaDirectLink = false
         stats.link = nil
-        append("Started: uxplay \(SlotConfig.loggable(config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN)).joined(separator: " "))")
+        append("Started: uxplay \(SlotConfig.loggable(arguments).joined(separator: " "))")
         state = .waiting
     }
 
