@@ -77,7 +77,7 @@ final class WindowFeedLog {
     func write(_ message: String) {
         queue.async { [self] in
             if file == nil { openFile() }
-            file?.write(Data("\(formatter.string(from: Date())) \(message)\n".utf8))
+            try? file?.write(contentsOf: Data("\(formatter.string(from: Date())) \(message)\n".utf8))
         }
     }
 
@@ -284,7 +284,10 @@ final class WindowFeed: ObservableObject, Identifiable {
         Task {
             do {
                 try await stream.startCapture()
+                // A stop while starting may have run before there was anything to stop.
+                if self.stream !== stream { try? await stream.stopCapture() }
             } catch {
+                guard self.stream === stream else { return }
                 finish("Couldn't start: \(error.localizedDescription)")
             }
         }

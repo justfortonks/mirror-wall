@@ -168,8 +168,8 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
 - **Recording:** a tile's ⋯ menu has Start Recording (File › Record All, ⇧⌘R, does every
   slot). Recording starts at once with the picture on screen and writes to `~/Documents/MirrorWall/Recordings`.
   It records the pictures decoded for the tile and compresses them again with the Mac's video
-  encoder (HEVC, or H.264 on a Mac that can't encode HEVC), because the phone's own video can
-  only be copied from a keyframe, and an iPhone sends one only when mirroring starts, the screen
+  encoder (HEVC, or H.264 if HEVC is unavailable or fails to start), because the phone's own video
+  can only be copied from a keyframe, and an iPhone sends one only when mirroring starts, the screen
   wakes or it rotates. The video is a square with black bars, big enough for the phone either way
   up, so rotating doesn't start a new file. Frames are timed from the stream's timestamps where
   it has them rather than their bursty arrival. The tile shows ● REC and the time (on the wall only,

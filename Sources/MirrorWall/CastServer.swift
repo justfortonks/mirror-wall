@@ -29,9 +29,15 @@ final class CastServer {
     private let requestPairingCooldown: RequestPairingCooldown
     private var listener: NWListener?
     private var addressMonitor: SCDynamicStore?
+    private static let listenRetryLimit = 4
+    private var listenRetriesLeft = 0
+    private var listenRetry: DispatchWorkItem?
+    private var listenFailure: DispatchWorkItem?
     private var connections: [CastConnection] = []
     private let onConnection: (CastConnection) -> Void
     private var advertised = true
+    /// Set before starting. Called on the main queue if the listener runs out of retries.
+    var onListenFailed: (() -> Void)?
 
     /// Whether the slot is listed on the network. A listing withdrawn while a phone is connected
     /// doesn't affect that phone, which already has the address. Safe from any queue.
@@ -87,30 +93,78 @@ final class CastServer {
     }
 
     func start() throws {
+        try queue.sync { try openListener(retriesLeft: Self.listenRetryLimit) }
+    }
+
+    private func openListener(retriesLeft: Int) throws {
         let parameters = NWParameters.tcp
         parameters.allowLocalEndpointReuse = true
         if let options = parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             options.noDelay = true
         }
         let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
-        listener.newConnectionHandler = { [weak self] connection in
-            self?.accept(connection)
+        listener.newConnectionHandler = { [weak self, weak listener] connection in
+            guard let self, let listener, self.listener === listener else {
+                connection.cancel()
+                return
+            }
+            self.accept(connection)
         }
-        queue.sync {
-            monitorAddresses(for: listener)
-            listener.service = advertised ? service : nil
-            self.listener = listener
-            listener.start(queue: queue)
+        listener.stateUpdateHandler = { [weak self, weak listener] state in
+            guard let self, let listener, self.listener === listener else { return }
+            switch state {
+            case .ready:
+                // A later failure gets a fresh set of retries once the port has opened.
+                self.listenRetriesLeft = Self.listenRetryLimit
+            case .failed:
+                self.closeListener()
+                self.retryListening(retriesLeft: self.listenRetriesLeft)
+            default: break
+            }
         }
+        monitorAddresses(for: listener)
+        listener.service = advertised ? service : nil
+        self.listener = listener
+        listenRetriesLeft = retriesLeft
+        listener.start(queue: queue)
+    }
+
+    private func retryListening(retriesLeft: Int) {
+        guard retriesLeft > 0 else {
+            let failure = DispatchWorkItem { [weak self] in self?.onListenFailed?() }
+            listenFailure = failure
+            DispatchQueue.main.async(execute: failure)
+            return
+        }
+        // Canceling a listener can take a moment to free the port, even on the same slot.
+        let retry = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.listenRetry = nil
+            do {
+                try self.openListener(retriesLeft: retriesLeft - 1)
+            } catch {
+                self.retryListening(retriesLeft: retriesLeft - 1)
+            }
+        }
+        listenRetry = retry
+        queue.asyncAfter(deadline: .now() + 0.5, execute: retry)
+    }
+
+    private func closeListener() {
+        if let addressMonitor { SCDynamicStoreSetDispatchQueue(addressMonitor, nil) }
+        addressMonitor = nil
+        listener?.cancel()
+        listener = nil
     }
 
     /// Stops listening and drops any phone that's connected.
     func stop() {
         queue.sync {
-            if let addressMonitor { SCDynamicStoreSetDispatchQueue(addressMonitor, nil) }
-            addressMonitor = nil
-            listener?.cancel()
-            listener = nil
+            listenRetry?.cancel()
+            listenRetry = nil
+            listenFailure?.cancel()
+            listenFailure = nil
+            closeListener()
             for connection in connections { connection.close() }
             connections = []
         }

@@ -66,6 +66,8 @@ final class Slot: ObservableObject, Identifiable {
     @Published private(set) var recordingError: String?
     /// When the last screenshot was saved, for a moment's confirmation in the tile.
     @Published private(set) var screenshotSavedAt: Date?
+    /// Why Android phones can't reach this slot, shown in place of the QR code.
+    @Published private(set) var androidProblem: String?
 
     let renderer = H264Renderer()
     /// The slot's OBS feed, while it's on.
@@ -279,6 +281,7 @@ final class Slot: ObservableObject, Identifiable {
         closePairingCode()
         castServer?.stop()
         castServer = nil
+        androidProblem = nil
         castPhone = nil
         castPhoneHello = nil
         phoneTurns = nil
@@ -651,17 +654,25 @@ final class Slot: ObservableObject, Identifiable {
     // MARK: - Android phones (Mirror Wall Cast)
 
     private func startCastServer() {
+        androidProblem = nil
+        let port = config.castPort
         let server = CastServer(
-            port: config.castPort, name: config.name, requestPairingCooldown: requestPairingCooldown
+            port: port, name: config.name, requestPairingCooldown: requestPairingCooldown
         ) { [weak self] phone in
             self?.castPhoneConnected(phone)
+        }
+        server.onListenFailed = { [weak self, weak server] in
+            guard let self, let server, self.castServer === server else { return }
+            self.androidProblem = "Port \(port) couldn't be opened"
+            self.append("Android phones can't connect to this slot: couldn't listen on port \(port)")
         }
         do {
             server.setAdvertised(!carriesPhoneFrames)
             try server.start()
             castServer = server
         } catch {
-            append("Android phones can't connect to this slot: couldn't listen on port \(config.castPort) (\(error))")
+            androidProblem = "Port \(port) couldn't be opened"
+            append("Android phones can't connect to this slot: couldn't listen on port \(port) (\(error))")
         }
     }
 
@@ -854,7 +865,7 @@ final class Slot: ObservableObject, Identifiable {
                 // A new day: start a new file, so History holds one file per slot per day.
                 openLogFile()
             }
-            logFile?.write(Data((stamp + " " + line + "\n").utf8))
+            try? logFile?.write(contentsOf: Data((stamp + " " + line + "\n").utf8))
             // Once-a-second counts go to the file only, so they don't crowd the log window.
             if !line.hasPrefix("Mirror Wall app counts:") && !line.contains("Mirror Wall receiver counts:") {
                 log.lines.append(line)
