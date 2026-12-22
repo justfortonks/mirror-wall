@@ -243,7 +243,7 @@ public sealed class StageModel
 
     public void SetAutomatic(StageLayout layout)
     {
-        if (arrangement.Automatic == layout) return;
+        if (IsLocked || arrangement.Automatic == layout) return;
         arrangement = arrangement with { Automatic = layout };
         Persist();
     }
@@ -254,7 +254,7 @@ public sealed class StageModel
     /// <summary>Switches to a free arrangement, keeping every picture where it is now.</summary>
     public void BeginFreeArrangement(double width, double height)
     {
-        if (arrangement.Automatic == null || width <= 0 || height <= 0) return;
+        if (IsLocked || arrangement.Automatic == null || width <= 0 || height <= 0) return;
         var items = arrangement.Items.ToList();
         foreach (var entry in PlacedItems(width, height))
         {
@@ -328,7 +328,7 @@ public sealed class StageModel
     public void SetPicture(Guid id, StageRect rect, double width, double height)
     {
         int index = IndexOf(id);
-        if (width <= 0 || height <= 0 || index < 0) return;
+        if (IsLocked || width <= 0 || height <= 0 || index < 0) return;
         var items = arrangement.Items.ToList();
         items[index] = items[index] with { Frame = rect.Scaled(1 / width, 1 / height) };
         arrangement = arrangement with { Items = items };
@@ -351,7 +351,7 @@ public sealed class StageModel
     public void MoveItem(Guid id, int step)
     {
         int index = IndexOf(id);
-        if (step == 0 || index < 0) return;
+        if (IsLocked || step == 0 || index < 0) return;
         int target = index + step;
         while (target >= 0 && target < arrangement.Items.Count && !IsOnView(arrangement.Items[target])) target += step;
         if (target < 0 || target >= arrangement.Items.Count) return;
@@ -366,7 +366,7 @@ public sealed class StageModel
     public bool CanMoveItem(Guid id, int step)
     {
         int index = IndexOf(id);
-        if (index < 0) return false;
+        if (IsLocked || index < 0) return false;
         int target = index + step;
         while (target >= 0 && target < arrangement.Items.Count && !IsOnView(arrangement.Items[target])) target += step;
         return target >= 0 && target < arrangement.Items.Count;
@@ -443,7 +443,7 @@ public sealed class StageModel
     public void Rotate(Guid id, int step)
     {
         int index = IndexOf(id);
-        if (index < 0) return;
+        if (IsLocked || index < 0) return;
         var items = arrangement.Items.ToList();
         int turns = ((items[index].QuarterTurns + step) % 4 + 4) % 4;
         items[index] = items[index] with { Turns = turns == 0 ? null : turns };

@@ -166,9 +166,9 @@ internal sealed class MainWindow : Window
             Menus.Submenu("Own Window Size", Menus.PopOutSizeItems(store)),
             new Separator(),
             Menus.Item("Show Stage", store.ShowStage, shortcut: "Ctrl+1"),
-            Menus.Submenu("Stage Layout", stageMenus.Layout()),
+            Menus.Submenu("Stage Layout", stageMenus.Layout(), enabled: !store.Stage.Model.IsLocked),
             Menus.Submenu("Stage Scenes", stageMenus.Scenes()),
-            Menus.Submenu("Add to Stage", stageMenus.Add()),
+            Menus.Submenu("Add to Stage", stageMenus.Add(), enabled: !store.Stage.Model.IsLocked),
             Menus.Submenu("Phones on Stage", stageMenus.PhonesOnStage()),
         }));
         menu.Items.Add(Menus.Dynamic("_Window", () => WindowItems()));

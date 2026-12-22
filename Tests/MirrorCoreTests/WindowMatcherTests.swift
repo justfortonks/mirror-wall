@@ -2,6 +2,21 @@ import XCTest
 @testable import MirrorCore
 
 final class WindowMatcherTests: XCTestCase {
+    func testSharedKeyRequiresThePickedWindowToBeTheOnlyStrongMatch() {
+        let memory = RememberedWindow(program: "app", titles: ["Inbox"])
+        let picked = WindowCandidate(id: "1", program: "APP", title: "(3) Inbox")
+        let otherProgram = WindowCandidate(id: "2", program: "other", title: "Inbox")
+        let partial = WindowCandidate(id: "3", program: "app", title: "My Inbox")
+        let duplicate = WindowCandidate(id: "4", program: "app", title: "(3) Inbox")
+
+        XCTAssertTrue(WindowMatcher.isOnlyStrongMatch(memory, picked: picked, in: [picked, otherProgram, partial]))
+        XCTAssertFalse(WindowMatcher.isOnlyStrongMatch(memory, picked: picked, in: [picked, duplicate]))
+        XCTAssertFalse(WindowMatcher.isOnlyStrongMatch(memory, picked: picked, in: [duplicate]))
+        XCTAssertFalse(WindowMatcher.isOnlyStrongMatch(memory, picked: picked, in: []))
+        XCTAssertFalse(WindowMatcher.isOnlyStrongMatch(memory, picked: partial, in: [partial]))
+        XCTAssertFalse(WindowMatcher.isOnlyStrongMatch(memory, picked: otherProgram, in: [otherProgram]))
+    }
+
     private func remember(_ program: String, _ titles: String...) -> RememberedWindow {
         RememberedWindow(program: program, programName: program, titles: titles)
     }

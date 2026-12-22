@@ -275,6 +275,9 @@ final class StageWindowSource: ObservableObject {
 
     var isRunning: Bool { stream != nil }
 
+    /// When the picker gave no window ID, keep treating the capture as occupied.
+    var windowExists: Bool { windowID.map(Self.exists) ?? true }
+
     func start() {
         guard stream == nil else { return }
         let configuration = makeConfiguration()

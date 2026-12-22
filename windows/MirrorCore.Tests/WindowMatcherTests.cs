@@ -11,6 +11,23 @@ public class WindowMatcherTests
     private static WindowCandidate Open(string id, string program, string title) => new(id, program, title);
 
     [Fact]
+    public void SharedKeyRequiresThePickedWindowToBeTheOnlyStrongMatch()
+    {
+        var memory = Remember("app.exe", "Inbox");
+        var picked = Open("1", "APP.EXE", "(3) Inbox");
+        var otherProgram = Open("2", "other.exe", "Inbox");
+        var partial = Open("3", "app.exe", "My Inbox");
+        var duplicate = Open("4", "app.exe", "(3) Inbox");
+
+        Assert.True(WindowMatcher.IsOnlyStrongMatch(memory, picked, [picked, otherProgram, partial]));
+        Assert.False(WindowMatcher.IsOnlyStrongMatch(memory, picked, [picked, duplicate]));
+        Assert.False(WindowMatcher.IsOnlyStrongMatch(memory, picked, [duplicate]));
+        Assert.False(WindowMatcher.IsOnlyStrongMatch(memory, picked, []));
+        Assert.False(WindowMatcher.IsOnlyStrongMatch(memory, partial, [partial]));
+        Assert.False(WindowMatcher.IsOnlyStrongMatch(memory, otherProgram, [otherProgram]));
+    }
+
+    [Fact]
     public void TheSameTitleIsTheBestMatch()
     {
         var memory = Remember("chrome.exe", "Inbox - me@example.com - Gmail - Google Chrome");

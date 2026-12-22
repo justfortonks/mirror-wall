@@ -179,14 +179,28 @@ public sealed record SlotConfig
     /// <summary>
     /// Titles for the slots' own windows, which their OBS feeds also go by: "MacMirror-" plus the
     /// slot's name if someone renamed it, else the last phone's name, or the slot's name before any
-    /// phone has connected. Slots whose names would
-    /// clash get "-&lt;slot number&gt;". The same names as on the Mac, so OBS scenes match.
+    /// phone has connected. Reserve unique names first, then give clashing names "-&lt;slot number&gt;"
+    /// and, if needed, another number so they can't take a name another slot already uses.
     /// </summary>
     public static Dictionary<int, string> WindowTitles(IEnumerable<SlotConfig> slots)
     {
         var bases = slots.Select(slot => (slot.Id, Title: "MacMirror-" + (slot.HasCustomName || string.IsNullOrEmpty(slot.LastPhoneName) ? slot.Name : slot.LastPhoneName))).ToList();
         var counts = bases.GroupBy(entry => entry.Title).ToDictionary(group => group.Key, group => group.Count());
-        return bases.ToDictionary(entry => entry.Id, entry => counts[entry.Title] > 1 ? $"{entry.Title}-{entry.Id}" : entry.Title);
+        var titles = bases.Where(entry => counts[entry.Title] == 1).ToDictionary(entry => entry.Id, entry => entry.Title);
+        var used = titles.Values.ToHashSet();
+        foreach (var (id, basename) in bases.OrderBy(entry => entry.Id).Where(entry => counts[entry.Title] > 1))
+        {
+            string numbered = $"{basename}-{id}";
+            string title = numbered;
+            int number = 2;
+            while (!used.Add(title))
+            {
+                title = $"{numbered}-{number}";
+                number++;
+            }
+            titles[id] = title;
+        }
+        return titles;
     }
 }
 

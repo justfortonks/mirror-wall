@@ -207,6 +207,23 @@ public class WindowFeedNameTests
         Assert.Equal("Edge 2", WindowFeedName.Unique("Edge", ["Edge"]));
         Assert.Equal("Edge 3", WindowFeedName.Unique("Edge", ["Edge", "Edge 2"]));
     }
+
+    [Fact]
+    public void StageKeyReusesASavedMatchEvenWhenTheBaseIsFree()
+    {
+        var saved = new HashSet<string> { "Edge 2", "Edge 10" };
+        Assert.Equal("Edge 2", WindowFeedName.Choose("Edge", new HashSet<string>(), saved, _ => true));
+        Assert.Equal("Edge 10", WindowFeedName.Choose("Edge", new HashSet<string> { "Edge 2" }, saved, _ => true));
+        Assert.Equal("Edge", WindowFeedName.Choose("Edge", new HashSet<string>(), new HashSet<string> { "Edge" }, _ => true));
+    }
+
+    [Fact]
+    public void StageKeySkipsWindowsOnStageAndSavedKeysForOtherWindows()
+    {
+        Assert.Equal("Edge 4", WindowFeedName.Choose("Edge", new HashSet<string> { "Edge 2" }, new HashSet<string> { "Edge", "Edge 3" }, _ => false));
+        var otherFamilies = new HashSet<string> { "Edge 02", "Edge 1", "Edge 2 3", "Edge News" };
+        Assert.Equal("Edge", WindowFeedName.Choose("Edge", new HashSet<string>(), otherFamilies, _ => true));
+    }
 }
 
 /// <summary>A stand-in for the app: slots that can be on the Stage, and pictures that exist or not.</summary>
@@ -420,6 +437,33 @@ public class StageModelTests
         model.ToggleEditing();
         Assert.True(model.IsLocked);
         Assert.False(model.IsEditing);
+    }
+
+    [Fact]
+    public void LockedScenesRejectLayoutChangesButAllowTemporarySourceChanges()
+    {
+        var model = NewModel(new FakeStageHost("1"));
+        var window = model.AddItem(StageSourceKind.Window, "Window", "Window");
+        model.AddItem(StageSourceKind.Camera, "Camera", "Camera");
+        model.CreateScene("Demo");
+        model.SetLocked(true);
+        var saved = model.Arrangement;
+
+        model.SetAutomatic(StageLayout.Grid);
+        model.MakeFree();
+        model.BeginFreeArrangement(1600, 900);
+        model.MoveItem(window.Id, 1);
+        model.Rotate(window.Id, 1);
+        model.SetPicture(window.Id, new StageRect(10, 10, 100, 100), 1600, 900);
+        Assert.Equal(saved, model.Arrangement);
+        Assert.False(model.CanMoveItem(window.Id, 1));
+
+        model.AddPhone("1");
+        model.ChangeSource(window.Id, "Another Window", "Another Window");
+        Assert.True(model.DiffersFromLockedScene);
+        Assert.Equal(saved, model.CurrentScene!.Arrangement);
+        model.Apply(model.CurrentScene!);
+        Assert.Equal(saved, model.Arrangement);
     }
 
     [Fact]

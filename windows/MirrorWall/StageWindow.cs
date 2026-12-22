@@ -544,8 +544,8 @@ internal sealed class StageWindow : Window
     private IEnumerable<object> StageMenuItems()
     {
         bool locked = Model.IsLocked;
-        yield return Disabled(Menus.Submenu("Add to Stage", menus.Add()), locked);
-        yield return Disabled(Menus.Submenu("Layout", menus.Layout()), locked);
+        yield return Menus.Submenu("Add to Stage", menus.Add(), enabled: !locked);
+        yield return Menus.Submenu("Layout", menus.Layout(), enabled: !locked);
         yield return Menus.Submenu("Scenes", menus.Scenes());
         yield return Menus.Submenu("Background", menus.Background());
         yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing);
@@ -556,12 +556,6 @@ internal sealed class StageWindow : Window
         yield return new Separator();
         yield return Menus.Item("Show Wall", MainWindow.ShowMain);
         yield return Menus.Item("Close Stage", Close);
-    }
-
-    private static MenuItem Disabled(MenuItem item, bool disabled)
-    {
-        item.IsEnabled = !disabled;
-        return item;
     }
 
     // MARK: One picture on the Stage

@@ -791,9 +791,15 @@ final class SlotStore: ObservableObject {
     }
 
     func setShowsOnStage(_ slot: Slot, on: Bool) {
-        slot.setShowsOnStage(on)
+        setShowsOnStage([(slot, on)], syncStage: true)
+    }
+
+    /// Applies a scene's slot switches before saving them or letting the Stage sync.
+    func setShowsOnStage(_ changes: [(Slot, Bool)], syncStage: Bool) {
+        guard !changes.isEmpty else { return }
+        for (slot, on) in changes { slot.setShowsOnStage(on) }
         save()
-        stage.syncPhones()
+        if syncStage { stage.syncPhones() }
     }
 
     func closeOwnWindow(_ slot: Slot) {
