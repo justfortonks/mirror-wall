@@ -595,6 +595,61 @@ final class ChangeLogTests: XCTestCase {
 }
 
 final class CastProtocolTests: XCTestCase {
+    func testConnectionDecisionWithoutUsableOffer() {
+        let legacy = CastHello(name: "HC50", model: "Zebra", deviceID: "phone")
+        let legacyWithOffer = CastHello(protocol: 1, name: "HC50", model: "Zebra", deviceID: "phone",
+                                        secure: CastHelloSecure(key: "phone key", ephemeral: "ephemeral", require: true))
+        let modernWithoutOffer = CastHello(protocol: 3, name: "HC50", model: "Zebra", deviceID: "phone")
+        for hello in [legacy, legacyWithOffer, modernWithoutOffer] {
+            XCTAssertEqual(CastSecurity.connectionDecision(for: hello, requirePairing: false, pairedKeys: ["phone key"],
+                                                           pairedDeviceIDs: [], computerFingerprint: "computer"), .plain)
+            XCTAssertEqual(CastSecurity.connectionDecision(for: hello, requirePairing: false, pairedKeys: ["phone key"],
+                                                           pairedDeviceIDs: ["phone"], computerFingerprint: "computer"), .pairedPhoneRequiresEncryption)
+            XCTAssertEqual(CastSecurity.connectionDecision(for: hello, requirePairing: true, pairedKeys: ["phone key"],
+                                                           pairedDeviceIDs: ["phone"], computerFingerprint: "computer"), .pairingRequired)
+        }
+    }
+
+    func testConnectionDecisionWithOffer() {
+        func decide(requirePairing: Bool = false, phoneRequires: Bool? = nil,
+                    held: Bool = false, known: [String]? = nil, savedID: Bool = false) -> CastSecurity.ConnectionDecision {
+            let offer = CastHelloSecure(key: "phone key", ephemeral: "ephemeral", require: phoneRequires, known: known)
+            let hello = CastHello(protocol: 2, name: "HC50", model: "Zebra", deviceID: "phone", secure: offer)
+            return CastSecurity.connectionDecision(for: hello, requirePairing: requirePairing,
+                                                   pairedKeys: held ? ["phone key"] : [], pairedDeviceIDs: savedID ? ["phone"] : [],
+                                                   computerFingerprint: "computer")
+        }
+        XCTAssertEqual(decide(), .plain)
+        XCTAssertEqual(decide(phoneRequires: false, known: ["computer"]), .plain)
+        XCTAssertEqual(decide(requirePairing: true), .secure(paired: false))
+        XCTAssertEqual(decide(phoneRequires: true), .secure(paired: false)) // Mirror Wall Cast 0.208
+        XCTAssertEqual(decide(held: true), .secure(paired: false)) // missing known
+        XCTAssertEqual(decide(held: true, known: []), .secure(paired: false))
+        XCTAssertEqual(decide(held: true, known: ["other computer"]), .secure(paired: false))
+        XCTAssertEqual(decide(held: true, known: ["other computer", "computer"]), .secure(paired: true))
+        XCTAssertEqual(decide(known: ["computer"], savedID: true), .secure(paired: false)) // new key
+    }
+
+    func testReaderPayloadLimitCanBeRaisedWhenSlotAcceptsPhone() throws {
+        let limit = 64 << 10
+        let atLimit = CastMessage.log(Array(repeating: 0, count: limit))
+        let overLimit = CastMessage.log(Array(repeating: 0, count: limit + 1))
+        let encoded = overLimit.encoded()
+
+        let reader = CastReader(payloadLimit: limit)
+        XCTAssertEqual(try reader.push(atLimit.encoded()), [atLimit])
+        XCTAssertEqual(try reader.push(Array(encoded.prefix(4))), [])
+        XCTAssertThrowsError(try reader.push([encoded[4]])) {
+            XCTAssertEqual($0 as? CastReader.Failure, .tooLarge(limit + 1))
+        }
+
+        let accepted = CastReader(payloadLimit: limit)
+        XCTAssertEqual(try accepted.push(Array(encoded.prefix(4))), [])
+        accepted.payloadLimit = CastReader.maxPayload
+        XCTAssertEqual(try accepted.push(Array(encoded.dropFirst(4))), [overLimit])
+        XCTAssertEqual(try CastReader().push(encoded), [overLimit])
+    }
+
     func testRoundTripsEveryMessageOneByteAtATime() throws {
         let messages: [CastMessage] = [
             .hello(CastHello(name: "Front Desk", model: "Zebra HC50", deviceID: "abc123")),

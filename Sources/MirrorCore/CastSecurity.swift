@@ -15,6 +15,30 @@ public enum CastSecurity {
     public static let nonceSize = 16
     public static let commitmentSize = 32
 
+    public enum ConnectionDecision: Equatable {
+        case plain
+        case secure(paired: Bool)
+        case pairingRequired
+        case pairedPhoneRequiresEncryption
+    }
+
+    /// A saved key or device ID keeps the connection encrypted. Only recognition on both sides
+    /// lets the phone skip the code; it still has to prove it holds the saved key.
+    public static func connectionDecision(
+        for hello: CastHello, requirePairing: Bool, pairedKeys: Set<String>,
+        pairedDeviceIDs: Set<String>, computerFingerprint: String
+    ) -> ConnectionDecision {
+        let knownDevice = pairedDeviceIDs.contains(hello.deviceID)
+        guard hello.protocol >= 2, let offer = hello.secure else {
+            if requirePairing { return .pairingRequired }
+            if knownDevice { return .pairedPhoneRequiresEncryption }
+            return .plain
+        }
+        let held = pairedKeys.contains(offer.key)
+        guard requirePairing || offer.require == true || held || knownDevice else { return .plain }
+        return .secure(paired: held && offer.known?.contains(computerFingerprint) == true)
+    }
+
     private static let transcriptLabel = Array("Mirror Wall Cast secure 1".utf8)
     private static let keysLabel = Array("Mirror Wall Cast keys 1".utf8)
     private static let phoneLabel = Array("Mirror Wall Cast pair phone".utf8)
