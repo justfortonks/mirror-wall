@@ -120,13 +120,21 @@ app, nothing here depends on a signature), so SmartScreen may warn on a first do
    `windows/MirrorSpout`), publishes the app with .NET's runtime included, puts the receiver in
    its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup.
 
-The app decodes and records with the FFmpeg libraries that come with the receiver. Builds are
-numbered 0.&lt;commit count&gt;, like the Mac's; Help › About shows the commit and date.
+The app decodes and records with the FFmpeg libraries that come with the receiver. Decoding goes to
+the PC's graphics card through FFmpeg's Direct3D 11 video decoding (`VideoDecoder.cs`): the card decodes,
+the picture is copied back to memory and turned into BGRA as before, since the tile, the OBS feed and the
+recording all take BGRA pixels. Where the card has no decoder for a stream, FFmpeg decodes it on the
+processor, and a card that stops mid-stream is replaced by a processor decoder caught up on the frames
+since the last keyframe (`HardwareDecodeWatch` and `FrameReplay` in `MirrorCore` decide when). The slot's
+log says which is in use; Stats for Nerds has a **Decoder** row. `"HardwareDecoding": false` in
+settings.json turns the card off. Builds are numbered 0.&lt;commit count&gt;, like the Mac's; Help › About
+shows the commit and date.
 
 | Folder | What |
 |--------|------|
 | `MirrorCore` | Stream logic shared with the tests: RTP, reassembling frames, timing, receiver output, slot settings, Mirror Wall Cast messages |
 | `MirrorCore.Tests` | Its tests (`dotnet test windows/MirrorCore.Tests`, runs on any OS) |
+| `MirrorWall.DecoderTests` | The video decoder against real FFmpeg libraries, including the fall back from the graphics card (`MIRRORWALL_FFMPEG_DIR=<folder with avcodec-63.dll> dotnet test windows/MirrorWall.DecoderTests`; CI runs it with the receiver's FFmpeg) |
 | `MirrorWall` | The app (WPF). Builds on Linux or a Mac for checking, runs only on Windows |
 | `MirrorSpout` | The Spout sender DLL |
 | `receiver` | uxplay's Windows build and its Windows patch |
