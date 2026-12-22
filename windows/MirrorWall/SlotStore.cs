@@ -649,7 +649,8 @@ internal sealed class SlotStore : Observable
         DnsServiceAdvertiser.WaitForWithdrawals(TimeSpan.FromSeconds(1.5));
         try
         {
-            Task.WaitAll(recordingFinishes.ToArray(), TimeSpan.FromSeconds(5));
+            // Longer than any one recorder needs to close its file.
+            Task.WaitAll(recordingFinishes.ToArray(), TimeSpan.FromSeconds(16));
         }
         catch (AggregateException error)
         {

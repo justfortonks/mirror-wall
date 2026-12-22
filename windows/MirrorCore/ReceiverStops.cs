@@ -5,14 +5,28 @@ namespace MirrorWall.Core;
 public sealed class ReceiverStops
 {
     private readonly Dictionary<int, Task> stops = new();
+    internal TimeSpan WaitLimit { get; init; } = TimeSpan.FromSeconds(10);
 
     public void Track(int slot, Task stop)
     {
-        stops[slot] = stops.TryGetValue(slot, out var prior) && !prior.IsCompleted
+        stops[slot] = stops.TryGetValue(slot, out var prior) && !prior.IsCompletedSuccessfully
             ? Task.WhenAll(prior, stop) : stop;
     }
 
-    public Task WhenReady(int slot) => stops.GetValueOrDefault(slot, Task.CompletedTask);
+    /// <summary>Time out the launch attempt without releasing ports still in use.</summary>
+    public Task WhenReady(int slot) => stops.GetValueOrDefault(slot, Task.CompletedTask).WaitAsync(WaitLimit);
 
-    public void WaitForAll() => Task.WhenAll(stops.Values).GetAwaiter().GetResult();
+    /// <summary>Quit still needs to finish recordings even if a receiver fails to stop.</summary>
+    public void WaitForAll()
+    {
+        try
+        {
+            if (!Task.WhenAll(stops.Values).Wait(WaitLimit))
+                System.Diagnostics.Trace.TraceError("Timed out stopping receivers");
+        }
+        catch (AggregateException error)
+        {
+            System.Diagnostics.Trace.TraceError($"Stopping receivers: {error.Flatten()}");
+        }
+    }
 }

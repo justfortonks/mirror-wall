@@ -49,8 +49,12 @@ public final class ReceiverStops {
         actions.forEach { $0() }
     }
 
-    public func waitForAll() {
-        for group in stops.values { group.wait() }
+    /// One deadline across all slots, leaving quit free to finish recordings.
+    public func waitForAll(timeout: DispatchTimeInterval = .seconds(10)) {
+        let deadline = DispatchTime.now() + timeout
+        for group in stops.values {
+            if group.wait(timeout: deadline) == .timedOut { break }
+        }
         finishCleanup()
     }
 }

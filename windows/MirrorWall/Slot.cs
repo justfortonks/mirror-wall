@@ -246,7 +246,15 @@ internal sealed class Slot : Observable
     /// look current. Resume on the dispatcher so Stop can cancel this launch.</summary>
     private async void LaunchWhenReady(string uxplay, int currentGeneration)
     {
-        await ReceiverProcess.Stops.WhenReady(Id);
+        try
+        {
+            await ReceiverProcess.Stops.WhenReady(Id);
+        }
+        catch (Exception error)
+        {
+            if (generation == currentGeneration) LaunchFailed($"Couldn't start uxplay: {error.Message}");
+            return;
+        }
         if (generation != currentGeneration) return;
         var newReceiver = new UdpReceiver(Config.RtpPort, (bytes, count) => Handle(bytes, count, currentGeneration));
         try

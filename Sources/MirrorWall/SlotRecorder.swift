@@ -156,7 +156,8 @@ final class SlotRecorder {
     private static let finishing = DispatchGroup()
 
     static func waitForFinishes() {
-        _ = finishing.wait(timeout: .now() + 5)
+        // Longer than any one recorder needs to close its file.
+        _ = finishing.wait(timeout: .now() + 16)
     }
 
     /// Finishes the current file but keeps recording: the next picture starts a new one.

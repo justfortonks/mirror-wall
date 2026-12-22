@@ -5,6 +5,21 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 21, 2026: fixes for Stage scenes, reconnects and freezes (Mac and Windows)
+
+- A saved Stage scene no longer shows a window you picked for a different scene. Picking the same window in
+  two scenes still shares it.
+- On the Mac, choosing a scene keeps its phones in the order it was saved with.
+- A locked scene can't be rearranged from the View menu or the Stage's right-click menu any more.
+- Two slots can no longer end up with the same name in OBS.
+- A phone that drops and reconnects quickly gets a clean start: its recording goes into a new file, the old
+  stream's numbers are cleared, the tile doesn't stick on Connecting, and an Android pairing code closes
+  with the connection it belongs to.
+- A connection that sends nothing for 30 seconds is treated as disconnected. A receiver that keeps crashing
+  is restarted at most five times in two minutes, then the slot says it failed.
+- Quitting waits for recordings to be written, so their ends aren't cut off.
+- The app no longer freezes while it stops or restarts receivers.
+
 ## December 21, 2026: a switch for GPU decoding
 
 - There's now a switch, **Decode video on the GPU**, in Settings › General › Video on Mac and

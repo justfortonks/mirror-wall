@@ -179,7 +179,7 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   and device ID are known as the file opens, it continues the series ("… part 2"). A different
   phone starts its own series, even if both phones use the same display name. The receivers run
   without audio, so recordings contain video only. Quitting gives pending recording files up to
-  five seconds to finish, including files from recordings that were already stopped.
+  16 seconds to finish, including files from recordings that were already stopped.
 - **Frame rate:** View › Frame Rate Limit asks phones for at most 30 (uxplay's default) or 60
   frames a second. A phone may still send fewer. Changing it restarts the receivers, so phones
   have to reconnect. 60 roughly doubles the data while the screen is busy.

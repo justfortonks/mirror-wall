@@ -14,7 +14,8 @@ internal sealed class ReceiverProcess
 {
     public static ReceiverStops Stops { get; } = new();
     private readonly Process process;
-    private Task? exited;
+    private readonly TaskCompletionSource processExited = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    private Task? exitAndDrain;
     private volatile bool stopping;
     private readonly Dispatcher dispatcher;
     private readonly Action<string> onLine;
@@ -49,7 +50,8 @@ internal sealed class ReceiverProcess
             foreach (var (key, value) in environment) info.Environment[key] = value;
         }
 
-        process = new Process { StartInfo = info };
+        process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        process.Exited += (_, _) => processExited.TrySetResult();
         process.OutputDataReceived += (_, e) => Received(e.Data);
         process.ErrorDataReceived += (_, e) => Received(e.Data);
     }
@@ -66,14 +68,21 @@ internal sealed class ReceiverProcess
         finally
         {
             // Even a failure setting up the readers leaves a child that Stop must reap.
-            exited = ObserveExitAsync();
+            exitAndDrain = ObserveExitAsync();
         }
     }
 
     private async Task ObserveExitAsync()
     {
-        // Drains both redirected streams. Quit may be waiting with the dispatcher stopped.
-        await process.WaitForExitAsync().ConfigureAwait(false);
+        // A descendant can keep the pipes open after uxplay releases its ports. Only put
+        // a deadline on the remaining output once the process itself has exited.
+        await processExited.Task.ConfigureAwait(false);
+        using var drain = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+        try { await process.WaitForExitAsync(drain.Token).ConfigureAwait(false); }
+        catch (OperationCanceledException) when (drain.IsCancellationRequested)
+        {
+            Trace.TraceWarning("Timed out draining uxplay output");
+        }
         int status = process.ExitCode;
         _ = dispatcher.BeginInvoke(() => onExit(status));
     }
@@ -81,16 +90,16 @@ internal sealed class ReceiverProcess
     /// <summary>Close stdin now and give uxplay time to quit without holding up other slots.</summary>
     public void Stop(int slot)
     {
-        if (exited == null || stopping) return;
+        if (exitAndDrain == null || stopping) return;
         stopping = true;
         try { process.StandardInput.Close(); }
         catch (IOException) { }
-        Stops.Track(slot, FinishStopAsync(exited));
+        Stops.Track(slot, FinishStopAsync(exitAndDrain));
     }
 
-    private async Task FinishStopAsync(Task exit)
+    private async Task FinishStopAsync(Task finished)
     {
-        if (await Task.WhenAny(exit, Task.Delay(1500)).ConfigureAwait(false) != exit)
+        if (await Task.WhenAny(processExited.Task, Task.Delay(1500)).ConfigureAwait(false) != processExited.Task)
         {
             try { process.Kill(entireProcessTree: true); }
             catch (InvalidOperationException) { } // already gone
@@ -102,7 +111,7 @@ internal sealed class ReceiverProcess
                 catch (System.ComponentModel.Win32Exception failure) { Trace.TraceError(failure.Message); }
             }
         }
-        await exit.ConfigureAwait(false);
+        await finished.ConfigureAwait(false);
     }
 
     private void Received(string? line)
