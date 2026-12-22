@@ -53,10 +53,15 @@ internal sealed class Settings
     /// <summary>Each slot's own Custom size: its window's longer side, by slot number.</summary>
     public Dictionary<int, double> PopOutCustomLongSides { get; set; } = new();
     public int MaxFrameRate { get; set; } = 30;
-    /// <summary>Decode video on the graphics card (Direct3D 11) where it can, and on the processor where
-    /// it can't. On by default, with no control in the app: the Mac always uses its graphics too, so the
-    /// two stay the same. Set to false in settings.json to decode on the processor alone.</summary>
-    public bool HardwareDecoding { get; set; } = true;
+    // Written in Settings and read on each slot's decoding thread.
+    private volatile bool hardwareDecoding = true;
+    /// <summary>Settings › General › Video: try the graphics card (Direct3D 11) before the processor.
+    /// On by default. Each slot picks up a change at its next keyframe.</summary>
+    public bool HardwareDecoding
+    {
+        get => hardwareDecoding;
+        set => hardwareDecoding = value;
+    }
     public bool SmoothMotion { get; set; }
     public bool SharpPicture { get; set; }
     public PopOutSize PopOutSize { get; set; } = PopOutSize.Medium;

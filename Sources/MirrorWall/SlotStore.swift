@@ -98,6 +98,11 @@ final class SlotStore: ObservableObject {
     static let menuBarIconKey = "showMenuBarIcon"
     /// Settings › General: open to the Stage at launch, with the wall tucked away.
     static let opensToStageKey = "opensToStage"
+    /// Settings › General › Video: use the GPU to decode video when it can. On by default.
+    nonisolated static let hardwareDecodingKey = "hardwareDecoding"
+    nonisolated static var hardwareDecoding: Bool {
+        UserDefaults.standard.object(forKey: hardwareDecodingKey) as? Bool ?? true
+    }
     /// Settings › Wall & Stage › Stage › Phones on the Stage (StagePhones).
     static let stagePhonesKey = "stagePhones"
     /// Settings › Phones › Android phones: show a QR code for Android phones on empty slots (on by default).

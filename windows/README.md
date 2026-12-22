@@ -126,9 +126,9 @@ the picture is copied back to memory and turned into BGRA as before, since the t
 recording all take BGRA pixels. Where the card has no decoder for a stream, FFmpeg decodes it on the
 processor, and a card that stops mid-stream is replaced by a processor decoder caught up on the frames
 since the last keyframe (`HardwareDecodeWatch` and `FrameReplay` in `MirrorCore` decide when). The slot's
-log says which is in use; Stats for Nerds has a **Decoder** row. `"HardwareDecoding": false` in
-settings.json turns the card off. Builds are numbered 0.&lt;commit count&gt;, like the Mac's. Help › About
-shows the commit and date.
+log says which is in use; Stats for Nerds has a **Decoder** row. Turn off **Decode video on the GPU** in
+Settings › General › Video to decode on the processor alone. Builds are numbered 0.&lt;commit count&gt;,
+like the Mac's; Help › About shows the commit and date.
 
 Recording probes the H.264 encoder with a picture at the file's size before it opens the MP4. It
 tries Media Foundation on the graphics card, Intel Quick Sync, NVIDIA NVENC and AMD AMF, then Media

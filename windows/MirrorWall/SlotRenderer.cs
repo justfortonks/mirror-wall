@@ -98,13 +98,15 @@ internal sealed class SlotRenderer : Observable
     /// Returns true if it produced a picture.</summary>
     public bool Render(VideoFrame frame, double arrival)
     {
-        if (decoder == null || decoder.Codec != frame.Codec)
+        bool useGpu = Settings.Current.HardwareDecoding;
+        if (decoder == null || decoder.Codec != frame.Codec
+            || (decoder.RequestedHardwareDecoding != useGpu && frame.IsKeyframe))
         {
-            // A new stream, or the receiver restarted in the other mode.
+            // A new stream, a different codec, or a keyframe to start the new decoder with.
+            if (decoder?.Codec != frame.Codec) sps = null;
             decoder?.Dispose();
             FFmpegLibraries.Load();
-            decoder = new VideoDecoder(frame.Codec, Settings.Current.HardwareDecoding, message => Notice?.Invoke(message));
-            sps = null;
+            decoder = new VideoDecoder(frame.Codec, useGpu, message => Notice?.Invoke(message));
         }
         foreach (var nal in frame.NalUnits)
         {

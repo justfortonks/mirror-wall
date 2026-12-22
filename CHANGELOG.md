@@ -15,6 +15,11 @@ if it hasn't been released yet.
   waits for the new phone's picture.
 - A full or disconnected recording drive now reports a save error without crashing Mirror Wall.
 
+## December 21, 2026: a switch for GPU decoding
+
+- There's now a switch, **Decode video on the GPU**, in Settings › General › Video on Mac and
+  Windows. It's on by default. A change applies to phones that connect from then on.
+
 ## December 19, 2026: Windows decodes video on the graphics card
 
 - Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
