@@ -18,7 +18,6 @@ import android.media.projection.MediaProjection
 import android.media.projection.MediaProjectionManager
 import android.net.ConnectivityManager
 import android.net.Network
-import android.net.NetworkCapabilities
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Handler
@@ -111,6 +110,7 @@ class CastService : Service() {
         const val EXTRA_RESULT_CODE = "resultCode"
         const val EXTRA_RESULT_DATA = "resultData"
         const val ACTION_STOP = "com.justfortonks.mirrorwall.cast.STOP"
+        const val ACTION_UPDATE_SCREEN_LOCK = "com.justfortonks.mirrorwall.cast.UPDATE_SCREEN_LOCK"
         /** The app's "Send Log to Computer" button: sends the log now, over the connection sharing is using. */
         const val ACTION_SEND_LOG = "com.justfortonks.mirrorwall.cast.SEND_LOG"
 
@@ -147,18 +147,21 @@ class CastService : Service() {
     private val main = Handler(Looper.getMainLooper())
     private var projection: MediaProjection? = null
     private var display: VirtualDisplay? = null
-    private var encoder: ScreenEncoder? = null
-    /** The connection pictures go to; null between connections. Set on the main thread. */
-    @Volatile private var link: Link? = null
+    @Volatile private var encoder: ScreenEncoder? = null
+    /** The current connection attempt, including while it waits for a welcome. */
+    private var link: Link? = null
     private var host = ""
     private var port = 0
+    private var pickedSlot = ""
     private var slotName = ""
+    private var sessionWasSecure = false
     private var frameRate = 30
     private var sharpPicture = false
+    private var hevcFailed = false
     /** The newest protocol version the computer said it speaks; 1 until it has welcomed this phone. */
     private var computerProtocol = 1
-    /** The connection Mirror Wall welcomed, once it has; its sender thread is running. */
-    private var welcomedLink: Link? = null
+    /** Pictures go to this link after its welcome. Set on the main thread. */
+    @Volatile private var welcomedLink: Link? = null
     /** When the connection dropped, while reconnecting. */
     private var lostAt: Long? = null
     private var stopped = false
@@ -186,11 +189,16 @@ class CastService : Service() {
             sendLogNow()
             return START_NOT_STICKY
         }
+        if (intent.action == ACTION_UPDATE_SCREEN_LOCK) {
+            if (display != null) updateScreenLock() else if (projection == null) stopSelf()
+            return START_NOT_STICKY
+        }
         if (projection != null) return START_NOT_STICKY // already sharing
 
         host = intent.getStringExtra(EXTRA_HOST) ?: return START_NOT_STICKY
         port = intent.getIntExtra(EXTRA_PORT, 0)
-        slotName = intent.getStringExtra(EXTRA_SLOT) ?: host
+        pickedSlot = intent.getStringExtra(EXTRA_SLOT) ?: host
+        slotName = pickedSlot
         AppLog.write("Sharing to $slotName at $host:$port")
         // Android requires the notification before the capture starts.
         startForeground(NOTIFICATION_ID, notification("Connecting to $slotName…"), ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
@@ -235,14 +243,15 @@ class CastService : Service() {
 
     private fun connect() {
         AppLog.write("Connecting to $host:$port")
-        link = Link(host, port).also { it.start() }
+        val requireSecure = Pairing.requiresSecureConnection(Pairing.computers(this), pickedSlot, host, port, sessionWasSecure)
+        link = Link(host, port, requireSecure).also { it.start() }
     }
 
     /**
      * One connection to the slot: hello, the answer, then a sender thread for queued messages and
      * a reader for pings until the connection ends. Reports back on the main thread.
      */
-    private inner class Link(private val host: String, private val port: Int) {
+    private inner class Link(private val host: String, private val port: Int, private val requireSecure: Boolean) {
         val outbox = LinkedBlockingQueue<ByteArray>()
         @Volatile private var socket: Socket? = null
         @Volatile private var closed = false
@@ -250,6 +259,8 @@ class CastService : Service() {
         @Volatile private var sealer: CastSecurity.Channel? = null
         /** And everything received is opened with this (reader thread only). */
         private var opener: CastSecurity.Channel? = null
+        /** The verified computer key, set only after its sealed welcome. */
+        private var welcomedComputerKey: String? = null
         /** Where the pairing code goes while the handshake waits for it; CANCELLED ends the wait. */
         private val code = LinkedBlockingQueue<Int>()
 
@@ -289,7 +300,7 @@ class CastService : Service() {
             try {
                 return open(null)
             } catch (error: IOException) {
-                val wifi = if (closed) null else otherWifi()
+                val wifi = if (closed) null else getSystemService(ConnectivityManager::class.java).otherWifi()
                 if (wifi == null) throw error
                 AppLog.write("Couldn't connect the usual way (${error.message}); trying through Wi-Fi")
                 return open(wifi)
@@ -314,29 +325,29 @@ class CastService : Service() {
         private fun run() {
             var gotWelcome = false
             try {
-                val socket = open()
-                val output = BufferedOutputStream(socket.getOutputStream(), 64 * 1024)
-                val input = DataInputStream(socket.getInputStream())
-                // The phone's key and a one-time key, offered for a secure connection. Whether to
-                // use them is the computer's choice. Without a working keystore the phone connects as
-                // before (and a computer that requires pairing turns it away).
+                // A working keystore is required for a target that has already welcomed us securely.
                 val identity = try {
                     Pairing.identity()
                 } catch (error: Exception) {
                     AppLog.error("Couldn't get this phone's pairing key", error)
                     null
                 }
-                val ephemeral = CastSecurity.newKeyPair()
+                if (identity == null && requireSecure) throw encryptionRequired()
+                val socket = open()
+                val output = BufferedOutputStream(socket.getOutputStream(), 64 * 1024)
+                val input = DataInputStream(socket.getInputStream())
+                val ephemeral = identity?.let { CastSecurity.newKeyPair() }
                 val hello = JSONObject()
                     .put("protocol", CastProtocol.VERSION)
                     .put("name", Phone.name(this@CastService))
                     .put("model", Phone.model())
                     .put("deviceID", Phone.id(this@CastService))
-                if (identity != null) {
+                if (identity != null && ephemeral != null) {
                     val secure = JSONObject()
                         .put("key", base64(CastSecurity.publicKeyBytes(identity.public)))
                         .put("ephemeral", base64(CastSecurity.publicKeyBytes(ephemeral.public)))
                         .put("known", JSONArray(Pairing.fingerprints(this@CastService)))
+                    if (requireSecure) secure.put("require", true)
                     hello.put("secure", secure)
                 }
                 val helloBytes = hello.toString().toByteArray()
@@ -346,7 +357,7 @@ class CastService : Service() {
                 socket.soTimeout = 8000
                 var answer = CastProtocol.readAnswer(input)
                 if (answer.type == CastProtocol.SECURE) {
-                    if (identity == null) throw HandshakeFailure("This phone couldn't make its pairing key. Share the log with whoever looks after Mirror Wall.")
+                    if (identity == null || ephemeral == null) throw HandshakeFailure("This phone couldn't make its pairing key. Share the log with whoever looks after Mirror Wall.")
                     answer = secureHandshake(answer, helloBytes, identity, ephemeral, socket, input, output)
                 }
                 socket.soTimeout = 0
@@ -359,9 +370,14 @@ class CastService : Service() {
                         return
                     }
                     CastProtocol.WELCOME -> {
-                        gotWelcome = true
+                        val computerKey = welcomedComputerKey
+                        if (requireSecure && computerKey == null) throw encryptionRequired()
                         val welcome = JSONObject(String(answer.payload))
-                        main.post { welcomed(this, welcome) }
+                        if (computerKey != null) {
+                            Pairing.rememberTargets(this@CastService, computerKey, pickedSlot, welcome.optString("slot", slotName), host, port)
+                        }
+                        gotWelcome = true
+                        main.post { welcomed(this, welcome, computerKey != null) }
                     }
                     else -> throw IOException("Mirror Wall answered unexpectedly")
                 }
@@ -407,6 +423,10 @@ class CastService : Service() {
                 }
             }
         }
+
+        private fun encryptionRequired() = HandshakeFailure(
+            "$slotName was encrypted before and isn't now, so this phone didn't share to it. Update Mirror Wall on that computer, then share again.",
+        )
 
         /**
          * The secure handshake ("Pairing and encryption" in docs/mirror-wall-cast.md): checks the
@@ -460,11 +480,13 @@ class CastService : Service() {
             AppLog.write("Connected securely to $computer")
             while (true) {
                 val message = CastProtocol.read(input)
+                if (requireSecure && message.type == CastProtocol.WELCOME) throw encryptionRequired()
                 when (message.type) {
                     // Turned away before the keys were in use (the proof wasn't accepted).
                     CastProtocol.BUSY -> return message
                     CastProtocol.COMPUTER_SEALED -> {
                         val inner = CastProtocol.decode(opener.open(message.payload))
+                        if (inner.type == CastProtocol.WELCOME) welcomedComputerKey = computerKeyText
                         if (inner.type == CastProtocol.WELCOME || inner.type == CastProtocol.BUSY) return inner
                     }
                     else -> throw IOException("Mirror Wall sent something unsealed")
@@ -515,6 +537,7 @@ class CastService : Service() {
         /** The next message, which must be `type` for `round`; a busy ends pairing with its reason. */
         private fun expect(input: DataInputStream, type: Int, round: Int, size: Int): ByteArray {
             val message = CastProtocol.read(input)
+            if (requireSecure && message.type == CastProtocol.WELCOME) throw encryptionRequired()
             if (message.type == CastProtocol.BUSY) {
                 throw HandshakeFailure(JSONObject(String(message.payload)).optString("reason", "Pairing didn't work."))
             }
@@ -544,28 +567,19 @@ class CastService : Service() {
 
     private fun base64(bytes: ByteArray): String = Base64.getEncoder().encodeToString(bytes)
 
-    /** A Wi-Fi network the phone is on that isn't the one Android sends traffic through, if any. */
-    private fun otherWifi(): Network? {
-        val connectivity = getSystemService(ConnectivityManager::class.java)
-        val active = connectivity.activeNetwork
-        @Suppress("DEPRECATION")
-        return connectivity.allNetworks.firstOrNull {
-            it != active && connectivity.getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
-        }
-    }
-
     // Main thread from here on, except where noted.
 
-    private fun welcomed(link: Link, welcome: JSONObject) {
+    private fun welcomed(link: Link, welcome: JSONObject, secure: Boolean) {
         if (link !== this.link || stopped) return
         lostAt = null
+        if (secure) sessionWasSecure = true
         slotName = welcome.optString("slot", slotName)
         frameRate = welcome.optInt("maxFrameRate", 30).coerceIn(15, 60)
         sharpPicture = welcome.optBoolean("sharpPicture", false)
         computerProtocol = welcome.optInt("protocol", 1)
-        welcomedLink = link
         AppLog.write("Welcomed by $slotName (protocol $computerProtocol, up to $frameRate fps, Sharper Picture ${if (sharpPicture) "on" else "off"})")
-        startCapture()
+        startCapture(link)
+        if (stopped) return
         // Mirror Wall keeps a copy of the log with its own, so nobody has to share it by hand.
         logMessage("connected")?.let { link.outbox.offer(it) }
     }
@@ -619,6 +633,7 @@ class CastService : Service() {
     /** The connection failed or dropped. Reconnect if it had been sharing; otherwise give up. */
     private fun lost(link: Link, wasWelcomed: Boolean, error: String?) {
         if (link !== this.link || stopped) return
+        welcomedLink = null
         this.link = null
         val now = SystemClock.elapsedRealtime()
         if (lostAt == null && !wasWelcomed && encoder == null) {
@@ -636,19 +651,10 @@ class CastService : Service() {
         main.postDelayed({ if (!stopped && this.link == null) connect() }, RECONNECT_EVERY_MS)
     }
 
-    /** Starts capturing, or adapts the running capture to what the slot asked for now. */
-    private fun startCapture() {
+    /** Gives each new connection a fresh surface, even if nothing on the screen is moving. */
+    private fun startCapture(link: Link) {
         val projection = projection ?: return
-        val size = captureSize()
-        val current = encoder
-        if (current == null || current.mime != size.mime || current.width != size.width ||
-            current.height != size.height || current.frameRate != frameRate
-        ) {
-            replaceEncoder(size)
-        } else {
-            waitingForKeyframe = true
-            current.requestKeyframe()
-        }
+        val size = replaceEncoder(captureSize(), link) ?: return
         val encoder = encoder ?: return
         if (display == null) {
             display = projection.createVirtualDisplay(
@@ -666,10 +672,10 @@ class CastService : Service() {
                 registerReceiver(screenReceiver, screenEvents)
             }
             main.postDelayed(heartbeat, 2000)
-            keepScreenOn()
+            updateScreenLock()
             keepAwake()
         }
-        if (screenOff) link?.outbox?.offer(CastProtocol.message(CastProtocol.PAUSED))
+        if (screenOff) link.outbox.offer(CastProtocol.message(CastProtocol.PAUSED))
         sentTurns = -1
         sendOrientation()
         update(if (screenOff) "Screen off: $slotName shows it as paused" else "Sharing to $slotName")
@@ -680,15 +686,22 @@ class CastService : Service() {
      * screen wake lock can do this from a service; it's deprecated but still honoured, and needs
      * no prompt. The power button still turns the screen off.
      */
-    private fun keepScreenOn() {
-        if (!Phone.keepsScreenOn(this) || screenLock != null) return
-        @Suppress("DEPRECATION")
-        screenLock = getSystemService(PowerManager::class.java)
-            .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "MirrorWallCast:sharing")
-            .apply {
-                setReferenceCounted(false)
-                acquire()
-            }
+    private fun updateScreenLock() {
+        if (!Phone.keepsScreenOn(this)) {
+            releaseScreenLock()
+        } else if (!screenOff) {
+            @Suppress("DEPRECATION")
+            val lock = screenLock ?: getSystemService(PowerManager::class.java)
+                .newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK or PowerManager.ON_AFTER_RELEASE, "MirrorWallCast:sharing")
+                .apply { setReferenceCounted(false) }
+                .also { screenLock = it }
+            if (!lock.isHeld) lock.acquire()
+        }
+    }
+
+    private fun releaseScreenLock() {
+        screenLock?.let { if (it.isHeld) it.release() }
+        screenLock = null
     }
 
     /**
@@ -714,50 +727,68 @@ class CastService : Service() {
         }
     }
 
-    /** A new encoder for `size`, drawn into by the virtual display (if there is one yet). */
-    private fun replaceEncoder(size: CaptureSize) {
+    /** A new encoder drawn into by the virtual display. Returns the size actually used. */
+    private fun replaceEncoder(size: CaptureSize, link: Link? = welcomedLink): CaptureSize? {
         val display = display
         display?.surface = null
-        encoder?.stop()
+        val old = encoder
         encoder = null
+        old?.stop()
+        welcomedLink = link
         AppLog.write("Encoding ${if (size.mime == MediaFormat.MIMETYPE_VIDEO_HEVC) "H.265" else "H.264"} ${size.width}×${size.height} at up to $frameRate fps")
         val encoder = try {
-            ScreenEncoder(size.mime, size.width, size.height, frameRate, ::picture) { error ->
-                AppLog.error("The video encoder stopped", error)
-                main.post { finish("The video encoder stopped (${error.message})") }
+            ScreenEncoder(size.mime, size.width, size.height, frameRate, ::picture) { source, error ->
+                main.post {
+                    if (source === this.encoder && !stopped) {
+                        encoderFailed(source.mime, "The video encoder stopped", error)?.let { replaceEncoder(it) }
+                    }
+                }
             }
         } catch (error: Exception) {
-            AppLog.error("Couldn't start the video encoder", error)
-            finish("Couldn't start the video encoder (${error.message})")
-            return
+            val fallback = encoderFailed(size.mime, "Couldn't start the video encoder", error) ?: return null
+            return replaceEncoder(fallback, link)
         }
         this.encoder = encoder
         bitRate = encoder.bitRate
+        waitingForKeyframe = true
         if (display != null) {
             display.resize(size.width, size.height, size.dpi)
             display.surface = encoder.inputSurface
         }
-        waitingForKeyframe = true
+        return size
+    }
+
+    private fun encoderFailed(mime: String, message: String, error: Exception): CaptureSize? {
+        AppLog.error(message, error)
+        if (mime == MediaFormat.MIMETYPE_VIDEO_HEVC) {
+            hevcFailed = true
+            AppLog.write("Using H.264 for the rest of this share")
+            return captureSize()
+        }
+        finish("$message (${error.message})")
+        return null
     }
 
     /** Encoder thread: queues a picture, dropping the backlog if the network can't keep up. */
-    private fun picture(captureMicros: Long, prefix: ByteArray?, data: ByteBuffer, isKeyframe: Boolean) {
-        val outbox = link?.outbox
-        if (screenOff || outbox == null) {
+    private fun picture(source: ScreenEncoder, captureMicros: Long, prefix: ByteArray?, data: ByteBuffer, isKeyframe: Boolean) {
+        val link = welcomedLink
+        if (source !== encoder) return
+        if (screenOff || link == null) {
             waitingForKeyframe = true
             return
         }
+        val outbox = link.outbox
         if (outbox.size > MAX_QUEUED) {
             // Only pictures are dropped: heartbeats, pongs, paused and orientation must still arrive.
             val before = outbox.size
             outbox.removeIf { it.isNotEmpty() && it[0] == CastProtocol.VIDEO.toByte() }
             AppLog.write("Network falling behind: dropped ${before - outbox.size} queued pictures")
             waitingForKeyframe = true
-            main.post { networkFellBehind() }
+            main.post { if (source === encoder && link === welcomedLink) networkFellBehind() }
         }
         if (waitingForKeyframe) {
             if (!isKeyframe) {
-                encoder?.requestKeyframe()
+                source.requestKeyframe()
                 return
             }
             waitingForKeyframe = false
@@ -779,7 +810,7 @@ class CastService : Service() {
     /** Once the network has kept up for a while, works back up to the usual bit rate in steps. */
     private fun restoreBitRate() {
         val encoder = encoder ?: return
-        if (bitRate >= encoder.bitRate || link == null) return
+        if (bitRate >= encoder.bitRate || welcomedLink == null) return
         val now = SystemClock.elapsedRealtime()
         if (now - bitRateChangedAt < RAISE_BIT_RATE_AFTER_MS) return
         bitRateChangedAt = now
@@ -790,7 +821,7 @@ class CastService : Service() {
 
     private val heartbeat = object : Runnable {
         override fun run() {
-            link?.outbox?.offer(CastProtocol.message(CastProtocol.HEARTBEAT))
+            welcomedLink?.outbox?.offer(CastProtocol.message(CastProtocol.HEARTBEAT))
             restoreBitRate()
             // A turn the display listener missed is caught here.
             matchScreenShape()
@@ -804,15 +835,15 @@ class CastService : Service() {
                 Intent.ACTION_SCREEN_OFF -> {
                     AppLog.write("Screen off")
                     screenOff = true
-                    link?.outbox?.offer(CastProtocol.message(CastProtocol.PAUSED))
+                    welcomedLink?.outbox?.offer(CastProtocol.message(CastProtocol.PAUSED))
                     if (lostAt == null) update("Screen off: $slotName shows it as paused")
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     AppLog.write("Screen on")
                     screenOff = false
                     // The power button released the hold on the screen; take it again.
-                    screenLock?.let { if (!it.isHeld) it.acquire() }
-                    link?.outbox?.offer(CastProtocol.message(CastProtocol.RESUMED))
+                    updateScreenLock()
+                    welcomedLink?.outbox?.offer(CastProtocol.message(CastProtocol.RESUMED))
                     waitingForKeyframe = true
                     encoder?.requestKeyframe()
                     if (lostAt == null) update("Sharing to $slotName")
@@ -848,7 +879,7 @@ class CastService : Service() {
     private fun sendOrientation() {
         @Suppress("DEPRECATION")
         val turns = getSystemService(DisplayManager::class.java).getDisplay(Display.DEFAULT_DISPLAY)?.rotation ?: return
-        val outbox = link?.outbox ?: return
+        val outbox = welcomedLink?.outbox ?: return
         if (turns == sentTurns) return
         sentTurns = turns
         outbox.offer(CastProtocol.message(CastProtocol.ORIENTATION, byteArrayOf(turns.toByte())))
@@ -860,7 +891,7 @@ class CastService : Service() {
         sendOrientation()
         val old = encoder ?: return
         val size = captureSize()
-        if (size.width == old.width && size.height == old.height) return
+        if (size.mime == old.mime && size.width == old.width && size.height == old.height) return
         AppLog.write("Screen turned: ${old.width}×${old.height} → ${size.width}×${size.height}")
         replaceEncoder(size)
     }
@@ -880,7 +911,7 @@ class CastService : Service() {
             fun side(pixels: Int) = maxOf(16, (pixels * scale).toInt() / 16 * 16)
             return side(metrics.widthPixels) to side(metrics.heightPixels)
         }
-        if (sharpPicture) {
+        if (sharpPicture && !hevcFailed) {
             val (width, height) = fit(MAX_LONG_SIDE_HEVC)
             if (ScreenEncoder.canEncodeHEVC(width, height)) {
                 return CaptureSize(MediaFormat.MIMETYPE_VIDEO_HEVC, width, height, metrics.densityDpi)
@@ -894,6 +925,8 @@ class CastService : Service() {
     private fun finish(reason: String?) {
         if (stopped) return
         stopped = true
+        val welcomed = welcomedLink
+        welcomedLink = null
         AppLog.write("Stopped sharing${reason?.let { ": $it" } ?: ""}")
         main.removeCallbacks(heartbeat)
         main.removeCallbacks(recheckShape)
@@ -904,8 +937,7 @@ class CastService : Service() {
             } catch (_: IllegalArgumentException) {
             }
         }
-        screenLock?.let { if (it.isHeld) it.release() }
-        screenLock = null
+        releaseScreenLock()
         cpuLock?.let { if (it.isHeld) it.release() }
         cpuLock = null
         wifiLock?.let { if (it.isHeld) it.release() }
@@ -916,7 +948,8 @@ class CastService : Service() {
         encoder = null
         projection?.stop()
         projection = null
-        link?.let { it.close(bye = true, log = logMessage("sharing ended")) }
+        welcomed?.close(bye = true, log = logMessage("sharing ended"))
+        if (link !== welcomed) link?.close(bye = false)
         link = null
         CastStatus.stopAskingForCode()
         CastStatus.set(false, reason ?: "")

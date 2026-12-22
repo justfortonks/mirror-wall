@@ -21,7 +21,20 @@ object Pairing {
     private const val PREFS = "pairing"
 
     /** A computer this phone has paired with. */
-    class Computer(val key: String, val name: String, val pairedAt: Long)
+    data class Computer(val key: String, val name: String, val pairedAt: Long, val targets: Set<String> = emptySet()) {
+        internal fun withTargets(pickedSlot: String, welcomedSlot: String, host: String, port: Int): Computer =
+            copy(targets = targets + listOf(pickedSlot, welcomedSlot, "$host:$port").filter { it.isNotBlank() })
+    }
+
+    /** A previously encrypted target or a reconnect in a secure session must stay encrypted. */
+    internal fun requiresSecureConnection(
+        computers: List<Computer>, pickedSlot: String, host: String, port: Int, sessionWasSecure: Boolean,
+    ): Boolean {
+        val address = "$host:$port"
+        return sessionWasSecure || computers.any { computer ->
+            computer.targets.any { it.equals(pickedSlot, ignoreCase = true) || it.equals(address, ignoreCase = true) }
+        }
+    }
 
     /** This phone's key pair, made the first time it's needed. */
     @Synchronized
@@ -44,11 +57,21 @@ object Pairing {
     @Synchronized
     fun computers(context: Context): List<Computer> {
         val text = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getString("computers", null) ?: return emptyList()
+        return decodeComputers(text)
+    }
+
+    internal fun decodeComputers(text: String): List<Computer> {
         return try {
             val array = JSONArray(text)
             (0 until array.length()).map { index ->
                 val item = array.getJSONObject(index)
-                Computer(item.getString("key"), item.optString("name"), item.optLong("pairedAt"))
+                val targets = item.optJSONArray("targets")?.let { stored ->
+                    (0 until stored.length()).mapNotNull { stored.optString(it).takeIf(String::isNotBlank) }.toSet()
+                }.orEmpty()
+                Computer(
+                    item.getString("key"), item.optString("name"), item.optLong("pairedAt"),
+                    targets,
+                )
             }
         } catch (_: Exception) {
             emptyList()
@@ -70,15 +93,28 @@ object Pairing {
     /** Remembers a computer this phone just paired with. One that paired again replaces its old entry. */
     @Synchronized
     fun add(context: Context, key: String, name: String) {
-        val list = computers(context).filter { it.key != key }.toMutableList()
-        list.add(0, Computer(key, name, System.currentTimeMillis()))
+        val computers = computers(context)
+        val targets = computers.firstOrNull { it.key == key }?.targets.orEmpty()
+        val list = computers.filter { it.key != key }.toMutableList()
+        list.add(0, Computer(key, name, System.currentTimeMillis(), targets))
         save(context, list)
+    }
+
+    /** Only a secure welcome can teach us which slot names and address belong to a paired computer. */
+    @Synchronized
+    fun rememberTargets(context: Context, key: String, pickedSlot: String, welcomedSlot: String, host: String, port: Int) {
+        val computers = computers(context)
+        val updated = computers.map { computer ->
+            if (computer.key == key) computer.withTargets(pickedSlot, welcomedSlot, host, port) else computer
+        }
+        if (updated != computers) save(context, updated)
     }
 
     private fun save(context: Context, list: List<Computer>) {
         val array = JSONArray()
         for (computer in list) {
-            array.put(JSONObject().put("key", computer.key).put("name", computer.name).put("pairedAt", computer.pairedAt))
+            array.put(JSONObject().put("key", computer.key).put("name", computer.name).put("pairedAt", computer.pairedAt)
+                .put("targets", JSONArray(computer.targets)))
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString("computers", array.toString()).apply()
     }

@@ -17,6 +17,15 @@ final class CastServer {
     private var connections: [CastConnection] = []
     private let onConnection: (CastConnection) -> Void
     private var advertised = true
+    private var requestPairingBlockedUntil: DispatchTime?
+
+    fileprivate var requestPairingBlocked: Bool {
+        requestPairingBlockedUntil.map { $0 > .now() } ?? false
+    }
+
+    fileprivate func blockRequestPairing() {
+        requestPairingBlockedUntil = .now() + .seconds(300)
+    }
 
     /// Whether the slot is listed on the network. A listing withdrawn while a phone is connected
     /// doesn't affect that phone, which already has the address. Safe from any queue.
@@ -109,7 +118,7 @@ final class CastServer {
             nwConnection.cancel()
             return
         }
-        let connection = CastConnection(nwConnection, queue: queue)
+        let connection = CastConnection(nwConnection, queue: queue, server: self)
         connections.append(connection)
         connection.onEnded = { [weak self, weak connection] in
             self?.connections.removeAll { $0 === connection }
@@ -128,7 +137,8 @@ final class CastServer {
 final class CastConnection {
     private let connection: NWConnection
     private let queue: DispatchQueue
-    private let reader = CastReader()
+    private weak var server: CastServer?
+    private let reader = CastReader(payloadLimit: 64 << 10)
     private var ended = false
 
     /// Each message from the phone.
@@ -167,6 +177,7 @@ final class CastConnection {
         var completion: (CastAuthentication) -> Void
         /// Shows the pairing code on the Mac (main queue), and nil hides it again.
         var showCode: (Int?) -> Void
+        var requestOnlyPairing: Bool
         /// The code being checked, while pairing.
         var code: Int?
         var round = 0
@@ -175,9 +186,10 @@ final class CastConnection {
         var newlyPaired = false
     }
 
-    fileprivate init(_ connection: NWConnection, queue: DispatchQueue) {
+    fileprivate init(_ connection: NWConnection, queue: DispatchQueue, server: CastServer) {
         self.connection = connection
         self.queue = queue
+        self.server = server
     }
 
     fileprivate func start() {
@@ -195,33 +207,41 @@ final class CastConnection {
         }
     }
 
-    /// Decides, from the phone's hello, whether the connection is secured, and runs the handshake
-    /// (and pairing) if it is. `completion` runs on the main queue once the slot can welcome the
+    /// Applies the decision for the phone's hello, running the handshake and pairing as needed.
+    /// `completion` runs on the main queue once the slot can welcome the
     /// phone; it never runs if the phone is turned away or leaves. While pairing, `showCode` gets
     /// the code to show (main queue), then nil when pairing is over either way. `computerName` is
     /// what the phone calls this Mac while pairing and in its list. Safe from any queue.
-    func authenticate(_ hello: CastHello, trust: CastTrust, slotName: String, computerName: String, showCode: @escaping (Int?) -> Void, completion: @escaping (CastAuthentication) -> Void) {
+    func authenticate(_ hello: CastHello, decision: CastSecurity.ConnectionDecision, requirePairing: Bool,
+                      slotName: String, computerName: String, showCode: @escaping (Int?) -> Void,
+                      completion: @escaping (CastAuthentication) -> Void) {
         queue.async { [self] in
-            guard !ended else { return }
+            guard !ended, !refusing else { return }
             let done = { (result: CastAuthentication) in DispatchQueue.main.async { completion(result) } }
-            guard let offer = hello.secure, hello.protocol >= 2 else {
-                if trust.requirePairing {
-                    refuseNow("\(slotName) only takes Android phones paired with it. Update Mirror Wall Cast on this phone, then connect again to pair it.")
-                } else {
-                    done(.plain)
-                }
+            let paired: Bool
+            switch decision {
+            case .plain:
+                done(.plain)
+                return
+            case .pairingRequired:
+                refuseNow("\(slotName) only takes Android phones paired with it. Update Mirror Wall Cast on this phone, then connect again to pair it.")
+                return
+            case .pairedPhoneRequiresEncryption:
+                refuseNow("This phone is paired, so it only connects encrypted. Update Mirror Wall Cast, or forget the phone in Mirror Wall's Settings and try again.")
+                return
+            case .secure(let alreadyPaired):
+                paired = alreadyPaired
+            }
+            let requestOnlyPairing = !requirePairing && !paired
+            if requestOnlyPairing, server?.requestPairingBlocked == true {
+                refuseNow("Pairing was just cancelled on this computer. Try again in a few minutes.")
                 return
             }
-            guard let phoneKey = Data(base64Encoded: offer.key).map({ [UInt8]($0) }), (try? CastSecurity.signingKey(phoneKey)) != nil,
+            guard let offer = hello.secure,
+                  let phoneKey = Data(base64Encoded: offer.key).map({ [UInt8]($0) }), (try? CastSecurity.signingKey(phoneKey)) != nil,
                   let phoneEphemeral = Data(base64Encoded: offer.ephemeral).map({ [UInt8]($0) }), (try? CastSecurity.signingKey(phoneEphemeral)) != nil,
                   let helloPayload = reader.helloPayload else {
                 close()
-                return
-            }
-            // Paired only if both ends still know each other: either side may have forgotten.
-            let paired = trust.pairedKeys.contains(offer.key) && (offer.known ?? []).contains(CastIdentity.fingerprint)
-            guard trust.requirePairing || offer.require == true || paired else {
-                done(.plain)
                 return
             }
             let ephemeral = P256.KeyAgreement.PrivateKey()
@@ -238,7 +258,8 @@ final class CastConnection {
                 ephemeral: ephemeral,
                 transcript2: CastSecurity.transcript2(transcript1, computerSignature: signature),
                 completion: done,
-                showCode: { code in DispatchQueue.main.async { showCode(code) } }
+                showCode: { code in DispatchQueue.main.async { showCode(code) } },
+                requestOnlyPairing: requestOnlyPairing
             )
             transmit(.secure(CastSecure(
                 key: Data(CastIdentity.publicKey).base64EncodedString(),
@@ -253,16 +274,37 @@ final class CastConnection {
                 handshake?.showCode(code)
             }
             queue.asyncAfter(deadline: .now() + Self.pairingTimeLimit) { [weak self] in
-                guard let self, !self.ended, self.handshake != nil else { return }
+                guard let self, !self.ended, let handshake = self.handshake else { return }
+                if handshake.requestOnlyPairing { self.server?.blockRequestPairing() }
                 self.refuseNow("Pairing took too long. Connect again to get a new code.")
             }
+        }
+    }
+
+    /// On the main queue, gives up a finished check or replaces a phone that still has a code.
+    func makeWayForNewcomer(canReplacePairing: Bool) -> Bool {
+        queue.sync {
+            if ended || refusing { return true }
+            guard canReplacePairing, handshake?.code != nil else { return false }
+            refuseNow("Another phone took this slot. Connect again to pair.")
+            return true
+        }
+    }
+
+    /// The person closed the pairing window. Safe from any queue.
+    func cancelPairing() {
+        queue.async { [self] in
+            guard !ended, handshake?.code != nil else { return }
+            server?.blockRequestPairing()
+            refuseNow("Pairing was cancelled on the computer.")
         }
     }
 
     /// Tells the phone it has the slot. Safe from any queue.
     func accept(_ welcome: CastWelcome) {
         queue.async { [self] in
-            guard !ended else { return }
+            guard !ended, !refusing else { return }
+            reader.payloadLimit = CastReader.maxPayload
             isAccepted = true
             transmit(.welcome(welcome))
         }
@@ -295,7 +337,7 @@ final class CastConnection {
     /// Sends a message to the phone. Safe from any queue.
     func send(_ message: CastMessage) {
         queue.async { [self] in
-            guard !ended else { return }
+            guard !ended, !refusing else { return }
             transmit(message)
         }
     }

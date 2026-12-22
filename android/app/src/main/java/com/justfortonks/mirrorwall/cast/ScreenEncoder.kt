@@ -2,6 +2,7 @@ package com.justfortonks.mirrorwall.cast
 
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
+import android.media.MediaCodecList
 import android.media.MediaFormat
 import android.os.Bundle
 import android.view.Surface
@@ -17,9 +18,9 @@ class ScreenEncoder(
     val mime: String,
     val width: Int,
     val height: Int,
-    val frameRate: Int,
-    private val onPicture: (captureMicros: Long, prefix: ByteArray?, data: ByteBuffer, isKeyframe: Boolean) -> Unit,
-    private val onError: (Exception) -> Unit,
+    frameRate: Int,
+    private val onPicture: (source: ScreenEncoder, captureMicros: Long, prefix: ByteArray?, data: ByteBuffer, isKeyframe: Boolean) -> Unit,
+    private val onError: (ScreenEncoder, Exception) -> Unit,
 ) {
     private val codec = MediaCodec.createEncoderByType(mime)
     /** The bit rate the encoder starts at, and its usual one. */
@@ -30,26 +31,33 @@ class ScreenEncoder(
     private val thread: Thread
 
     init {
-        val format = MediaFormat.createVideoFormat(mime, width, height).apply {
-            setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
-            setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
-            setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate.toFloat())
-            // A keyframe every few seconds; more are asked for when frames have to be dropped.
-            setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 5)
-            // A still screen draws nothing; repeat the last picture so Mirror Wall keeps hearing
-            // from the phone and a newly opened decoder gets something to show.
-            setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000)
-            setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
-            setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
-            if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
-        }
-        codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
-        inputSurface = codec.createInputSurface()
-        codec.start()
-        thread = Thread({ drain() }, "Mirror Wall encoder").apply {
-            priority = Thread.MAX_PRIORITY
-            start()
+        var surface: Surface? = null
+        try {
+            val format = MediaFormat.createVideoFormat(mime, width, height).apply {
+                setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+                setInteger(MediaFormat.KEY_BIT_RATE, bitRate)
+                setInteger(MediaFormat.KEY_FRAME_RATE, frameRate)
+                setFloat(MediaFormat.KEY_MAX_FPS_TO_ENCODER, frameRate.toFloat())
+                // A keyframe every few seconds; more are asked for when frames have to be dropped.
+                setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 5)
+                // A still screen draws nothing; repeat the last picture so Mirror Wall keeps hearing
+                // from the phone and a newly opened decoder gets something to show.
+                setLong(MediaFormat.KEY_REPEAT_PREVIOUS_FRAME_AFTER, 250_000)
+                setInteger(MediaFormat.KEY_MAX_B_FRAMES, 0)
+                setInteger(MediaFormat.KEY_PRIORITY, 0) // real time
+                if (android.os.Build.VERSION.SDK_INT >= 30) setInteger(MediaFormat.KEY_LATENCY, 1)
+            }
+            codec.configure(format, null, null, MediaCodec.CONFIGURE_FLAG_ENCODE)
+            inputSurface = codec.createInputSurface().also { surface = it }
+            codec.start()
+            thread = Thread({ drain() }, "Mirror Wall encoder").apply {
+                priority = Thread.MAX_PRIORITY
+                start()
+            }
+        } catch (error: Exception) {
+            runCatching { codec.release() }.exceptionOrNull()?.let(error::addSuppressed)
+            runCatching { surface?.release() }.exceptionOrNull()?.let(error::addSuppressed)
+            throw error
         }
     }
 
@@ -78,8 +86,13 @@ class ScreenEncoder(
             codec.stop()
         } catch (_: IllegalStateException) {
         }
-        codec.release()
-        inputSurface.release()
+        try {
+            codec.release()
+        } catch (error: IllegalStateException) {
+            AppLog.error("Couldn't release the video encoder", error)
+        } finally {
+            inputSurface.release()
+        }
     }
 
     private fun drain() {
@@ -104,13 +117,13 @@ class ScreenEncoder(
                         parameterSets = ByteArray(info.size).also { buffer.get(it) }
                     } else {
                         val isKeyframe = info.flags and MediaCodec.BUFFER_FLAG_KEY_FRAME != 0
-                        onPicture(info.presentationTimeUs, if (isKeyframe) parameterSets else null, buffer, isKeyframe)
+                        onPicture(this, info.presentationTimeUs, if (isKeyframe) parameterSets else null, buffer, isKeyframe)
                     }
                 }
                 codec.releaseOutputBuffer(index, false)
             }
         } catch (error: Exception) {
-            if (running) onError(error)
+            if (running) onError(this, error)
         }
     }
 
@@ -124,11 +137,15 @@ class ScreenEncoder(
             return (width.toLong() * height * frameRate * 15 / 100).coerceIn(4_000_000, max.toLong()).toInt()
         }
 
+        private val hevcSizes = mutableMapOf<Pair<Int, Int>, Boolean>()
+
         /** True if the phone has an H.265 encoder that takes a picture this size. */
-        fun canEncodeHEVC(width: Int, height: Int): Boolean =
-            android.media.MediaCodecList(android.media.MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+        @Synchronized
+        fun canEncodeHEVC(width: Int, height: Int): Boolean = hevcSizes.getOrPut(width to height) {
+            MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
                 info.isEncoder && info.supportedTypes.any { it.equals(MediaFormat.MIMETYPE_VIDEO_HEVC, ignoreCase = true) } &&
-                    info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC).videoCapabilities.isSizeSupported(width, height)
+                    info.getCapabilitiesForType(MediaFormat.MIMETYPE_VIDEO_HEVC).videoCapabilities?.isSizeSupported(width, height) == true
             }
+        }
     }
 }

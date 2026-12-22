@@ -193,7 +193,8 @@ internal sealed class SlotStore : Observable
     /// <summary>The window showing a pairing code, for each slot an Android phone is pairing with.</summary>
     private readonly Dictionary<int, CastPairingWindow> pairingWindows = new();
 
-    private CastTrust CastTrust => new(settings.RequireCastPairing, settings.PairedPhones.Select(phone => phone.Key).ToHashSet());
+    private CastTrust CastTrust => new(settings.RequireCastPairing, settings.PairedPhones.Select(phone => phone.Key).ToHashSet(),
+        settings.PairedPhones.Select(phone => phone.DeviceId).ToHashSet());
 
     /// <summary>Applies to Android phones that connect from now on; phones sharing now carry on.</summary>
     public void SetRequireCastPairing(bool on)

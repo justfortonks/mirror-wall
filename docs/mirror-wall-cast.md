@@ -58,6 +58,10 @@ stopped, so iPhones don't list it; when the phone leaves, the slot shows Disconn
 a fresh uxplay, as after an iPhone. A slot showing a phone also withdraws its `_mirrorwall._tcp`
 listing, so the app only lists free slots; the connected phone keeps its connection.
 
+The computer accepts incoming message payloads up to 64 KiB while the phone is saying hello,
+pairing, or proving its key. A larger payload closes the connection. When the slot takes the phone,
+the computer raises the limit to 16 MiB before sending welcome.
+
 When the connection drops without a bye or busy (the slot restarted, for example to apply Sharper
 Picture), the phone keeps its screen capture and reconnects to the same slot for up to a minute.
 
@@ -73,9 +77,10 @@ and recording pace Android pictures the same way as iPhone ones.
 
 ## Pairing and encryption
 
-Version 2 adds optional pairing: once a phone and a computer have paired, each checks the other is
-the one it paired with every time it connects, and everything between them is encrypted. Without
-pairing a connection is exactly version 1, as open as before.
+Version 2 adds optional pairing. On secure connections the phone and the computer each check the
+other's key. The hello, including the phone's name, model, device ID, public keys and known-computer
+fingerprints, travels unencrypted, as do all handshake messages through the proof. Encryption starts
+after the proof. A plain connection uses welcome and carries on unencrypted as in version 1.
 
 Each computer has one long-term key for all its slots, and each phone one of its own (in the
 Android Keystore). All keys are P-256. A public key travels as its 65-byte uncompressed point,
@@ -85,14 +90,23 @@ base64 in JSON. Signatures are ECDSA with SHA-256, DER-encoded.
 `ephemeral` (a public key made for this connection), `known` (for each computer it's paired with,
 the first 8 bytes of SHA-256 of that computer's key, base64), and optionally `require: true` to
 ask for a secure connection. Mirror Wall Cast 0.208 sent `require` from an "Only share with paired
-computers" switch; later versions leave pairing to the computer and never send it, but computers
-still honour it. A phone whose keystore can't make a key leaves `secure` out.
+computers" switch. The December 21, 2026 app sends it again when connecting to a computer it has
+previously connected to encrypted, and refuses an unencrypted welcome from it. The app remembers the
+slot name picked on the phone, the slot name in welcome, and the host and port it connected to. A
+phone whose keystore can't make a key leaves `secure` out.
 
 **The computer's choice.** It secures the connection if the hello has `secure` and protocol 2 or
-more, and any of: the computer requires pairing (Settings › Phones › Android phones › Require pairing,
-off by default), the phone sent `require`, or the two are already paired (the computer
-has the phone's key and the phone's `known` lists the computer). Otherwise it answers welcome as
-in version 1. A computer that requires pairing answers a hello without `secure` with busy.
+more, and at least one of these is true:
+
+- The computer requires pairing (Settings › Phones › Android phones › Require pairing, off by default).
+- The phone sent `require: true`.
+- The computer has the phone's key or device ID saved from pairing.
+
+The secure answer says `paired: true` only when the computer has the offered key and the phone's
+`known` lists the computer. A phone that forgot the computer, or a phone with a saved device ID and
+a new key, pairs again with a code. With no usable secure offer (protocol below 2 or no `secure`),
+the computer refuses with busy if it requires pairing or if it has the phone's device ID saved.
+Otherwise it sends a plain welcome.
 
 **Secure.** Instead of welcome, the computer sends `0x85` secure with its long-term `key`, an
 `ephemeral` key of its own, `paired`, its name, and `signature`: its long-term key's signature
@@ -103,8 +117,10 @@ SHA-256(transcript 1 ‖ length of the signature as 4 bytes ‖ the signature).
 
 **Pairing** (when `paired` is false). The computer shows a six-digit code, 0 to 999999, in a
 window with a QR code of `mirrorwall://pair?code=123456`; the phone asks the person to scan it, or
-type the digits. The code's 20 low bits are checked one at a time, lowest first, in 20 rounds, so
-nobody in between can learn the code and pass. In round *i*, with bit *r* of the code:
+type the digits. The code protects the pairing attempt from someone in the middle while it happens.
+Someone who records the exchange can work out the code afterwards. Each try gets a new code, so
+the old code cannot be used to pair again. The code's 20 low bits are checked one at a time, lowest
+first, in 20 rounds. In round *i*, with bit *r* of the code:
 
 1. The phone sends `0x09` [*i*] ‖ HMAC-SHA256(key: a fresh 16-byte nonce, "Mirror Wall Cast pair
    phone" ‖ phone key ‖ computer key ‖ [*i*, *r*]).
@@ -113,9 +129,17 @@ nobody in between can learn the code and pass. In round *i*, with bit *r* of the
 3. The phone sends `0x0A` [*i*] ‖ its nonce; the computer checks the phone's commitment.
 4. The computer sends `0x87` [*i*] ‖ its nonce; the phone checks the computer's commitment.
 
-A check that fails ends pairing: the computer sends busy ("That code doesn't match…"), or the
-phone hangs up. Each try gets a new code. Once all 20 rounds pass, each side remembers the other's
-long-term key. A computer gives a phone 150 seconds from secure to finish.
+A check that fails ends pairing with busy ("That code doesn't match…") or the phone hanging up.
+The computer gives the phone 150 seconds from secure to finish. The computer remembers a newly
+paired phone's long-term key when the phone proves it holds the key and takes the slot.
+
+While a code is showing, a newcomer that the slot would otherwise let in can take over if Require
+pairing is off, or if both sides already recognize the newcomer as paired. The computer turns away
+the phone that was pairing and closes its window. A slot blocks new pairings requested from the phone's side for five minutes
+after someone at the computer cancels a pairing window, or after a pairing requested from the phone's
+side times out. These are pairings started by `require`, a saved phone key, or a saved device ID while
+Require pairing is off. A wrong code, a hangup, and takeover leave that timer alone. The block
+applies only to pairings that need a code while Require pairing is off.
 
 **Proof and keys.** The phone sends `0x0B` proof: its long-term key's signature over transcript
 2; the computer checks it with the phone's key. Both then take ECDH of the two ephemeral keys (the
@@ -131,10 +155,10 @@ goes up by one each message, no associated data, the 16-byte tag after the ciphe
 that doesn't open, or isn't sealed, ends the connection. A computer that turns the phone away
 before the proof (busy, or a failed proof) sends busy unsealed.
 
-**Older peers.** A version 1 computer ignores `secure` and welcomes the phone as before (Mirror
-Wall Cast 0.208, when its switch was on, said goodbye instead and asked for an update). A version 1
-phone never sends `secure`, so a computer pairs with it only if it requires pairing, and then
-turns it away with busy asking for the app to be updated.
+**Older peers.** A version 1 computer ignores `secure` and sends a plain welcome. A phone that
+required encryption refuses that welcome, including Mirror Wall Cast 0.208 with its switch on.
+A version 1 phone can connect in plain mode when the computer's pairing setting and saved device
+IDs allow it.
 
 The Mac (`CastSecurityTests`), Windows (`CastSecurityTests`) and Android (`CastSecurityTest`)
 tests check every step above against the same fixed values.
@@ -174,8 +198,8 @@ turns it off). The code is a link, `mirrorwall://connect?host=192.168.4.23&host=
 (`port`) and its name (`name`), values percent-escaped as UTF-8. Mirror Wall Cast scans it in the app
 (Google's code scanner) or opens it from the camera app, tries each host's port for 1.5 seconds and
 connects to the first that answers, then carries on exactly as if the address had been typed. The link
-only says where the slot is: it carries no key or password and adds no security, and the connection
-is as open as before. Readers ignore parameters they don't know.
+only says where the slot is. It carries no key or password, and the usual pairing rules apply.
+Readers ignore parameters they don't know.
 
 ## Compatibility
 
@@ -191,13 +215,22 @@ different times. So:
   lower of the two. A behaviour that needs both sides to agree (a new kind of video, for
   example) waits until both have said a version that has it. Version 1 is everything above.
 - Nobody turns the other side away for its version. A phone with a newer version than Mirror
-  Wall knows is welcomed as the newest version Mirror Wall knows.
+  Wall knows is welcomed as the newest version Mirror Wall knows. Either side may decline a
+  connection that must be encrypted when the other can't provide that.
 - Version 3 adds the log message. A phone sends it only to a Mirror Wall that said version 3,
   and a Mirror Wall that never gets one carries on as before.
-- Version 1 stays supported for good: an app from now on must still work with Mirror Wall 0.90,
-  and a Mirror Wall from now on with the Mirror Wall Cast 0.87 app. Version 2 adds pairing and
-  encryption, used only when both sides have it (see Pairing and encryption); with pairing
-  required on either side, an older peer is turned away with a reason instead.
+- Version 1 stays supported. Mirror Wall Cast 0.87 still connects in plain mode with Require
+  pairing off when its device ID is absent from the computer's paired phones. A newer phone
+  still connects to Mirror Wall 0.90 when it accepts a plain welcome.
+- Version 2 adds pairing and encryption. Mirror Wall still honours a phone's `require: true`,
+  including the request from 0.208 with its switch on. Either a saved key or a saved device ID
+  also keeps a capable phone on the secure path. An old phone with a saved device ID needs an
+  update or must be forgotten before it can connect in plain mode with Require pairing off.
+- Pairing takeover and the five-minute block change when a computer sends the existing busy
+  message. Older phones already show its reason. The computer's 64 KiB limit before welcome
+  covers the existing hello and handshake messages. The 16 MiB limit still applies after
+  the slot takes the phone, including to video and logs. These rules leave the wire format
+  and protocol version unchanged.
 
 The Mac tests (`CastProtocolTests`) and the Windows tests hold the version 1 messages exactly
 as 0.90 sent them, so a change that breaks an older peer fails the build.

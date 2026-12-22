@@ -661,10 +661,6 @@ final class Slot: ObservableObject, Identifiable {
             phone.refuse("\(name) is showing another phone.")
             return
         }
-        guard castPhoneChecking == nil else {
-            phone.refuse("\(name) is pairing with another phone. Try again in a minute.")
-            return
-        }
         if state == .connecting || state == .live || state == .paused {
             phone.refuse("\(name) is showing \(phoneName ?? "another phone").")
             return
@@ -677,20 +673,33 @@ final class Slot: ObservableObject, Identifiable {
             phone.refuse("This phone isn't allowed on \(name). It can be allowed in Mirror Wall's Settings.")
             return
         }
-        castPhoneChecking = phone
-        phone.authenticate(hello, trust: castTrust, slotName: name, computerName: SlotStore.computerName ?? name, showCode: { [weak self, weak phone] code in
-            guard let self else { return }
-            guard let code else {
-                self.onPairingCode?(nil)
+        let decision = castTrust.decision(for: hello)
+        if let checking = castPhoneChecking {
+            // A newcomer about to be turned away takes nobody's place.
+            let canReplace = decision != .pairedPhoneRequiresEncryption
+                && (!castTrust.requirePairing || decision == .secure(paired: true))
+            guard checking.makeWayForNewcomer(canReplacePairing: canReplace) else {
+                phone.refuse("\(name) is pairing with another phone. Try again in a minute.")
                 return
             }
+            onPairingCode?(nil)
+        }
+        castPhoneChecking = phone
+        phone.authenticate(hello, decision: decision, requirePairing: castTrust.requirePairing,
+                           slotName: name, computerName: SlotStore.computerName ?? name, showCode: { [weak self, weak phone] code in
+            guard let self else { return }
+            guard let code else {
+                if self.castPhoneChecking == nil || self.castPhoneChecking === phone { self.onPairingCode?(nil) }
+                return
+            }
+            guard let phone, self.castPhoneChecking === phone else { return }
             self.append("Pairing an Android phone: \(hello.name) (\(hello.model)), code shown on this Mac")
-            self.onPairingCode?(CastPairingPrompt(phoneName: hello.name, phoneModel: hello.model, code: code) {
-                phone?.refuse("Pairing was cancelled on the computer.")
+            self.onPairingCode?(CastPairingPrompt(phoneName: hello.name, phoneModel: hello.model, code: code) { [weak phone] in
+                phone?.cancelPairing()
             })
         }) { [weak self, weak phone] result in
-            guard let self, let phone else { return }
-            if self.castPhoneChecking === phone { self.castPhoneChecking = nil }
+            guard let self, let phone, self.castPhoneChecking === phone else { return }
+            self.castPhoneChecking = nil
             self.castPhoneReady(hello, from: phone, result)
         }
     }

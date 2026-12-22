@@ -6,9 +6,12 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.projection.MediaProjectionConfig
 import android.media.projection.MediaProjectionManager
+import android.net.ConnectivityManager
+import android.net.Network
 import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.net.Uri
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import android.text.InputType
@@ -51,11 +54,11 @@ class MainActivity : Activity() {
     private var pairingDialog: AlertDialog? = null
 
     private val slots = sortedMapOf<String, DiscoveredSlot>(String.CASE_INSENSITIVE_ORDER)
-    private var nsd: NsdManager? = null
-    private var discovering = false
+    private var discovery: Discovery? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
     /** Services found but not yet resolved; NsdManager resolves one at a time. */
     private val toResolve = ArrayDeque<NsdServiceInfo>()
-    private var resolving = false
+    private var resolving: Resolve? = null
     private var checkingAddress = false
     /** Where sharing goes once Android allows it. */
     private var pending: Slot? = null
@@ -64,11 +67,32 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (savedInstanceState != null) {
+            askedBackground = savedInstanceState.getBoolean("askedBackground")
+            val host = savedInstanceState.getString(CastService.EXTRA_HOST)
+            val name = savedInstanceState.getString(CastService.EXTRA_SLOT)
+            if (host != null && name != null) {
+                pending = Slot(name, host, savedInstanceState.getInt(CastService.EXTRA_PORT))
+            }
+        }
         buildViews()
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+        if (pending == null && Build.VERSION.SDK_INT >= 33 &&
+            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+        ) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 2)
         }
+        if (pending != null) intent.data = null
         openedWithLink(intent)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putBoolean("askedBackground", askedBackground)
+        pending?.let {
+            outState.putString(CastService.EXTRA_SLOT, it.name)
+            outState.putString(CastService.EXTRA_HOST, it.host)
+            outState.putInt(CastService.EXTRA_PORT, it.port)
+        }
     }
 
     /** A slot's QR code opened from the camera app (mirrorwall://connect?…). */
@@ -230,7 +254,11 @@ class MainActivity : Activity() {
         checkingAddress = true
         CastStatus.showWhenIdle("Looking for $name…")
         Thread({
-            val host = hosts.firstOrNull { answers(it, port) } ?: hosts.first()
+            val host = hosts.firstOrNull { answers(it, port) }
+                ?: getSystemService(ConnectivityManager::class.java).otherWifi()?.let { wifi ->
+                    hosts.firstOrNull { answers(it, port, wifi) }
+                }
+                ?: hosts.first()
             AppLog.write("Slot $name at ${hosts.joinToString()} port $port; using $host")
             runOnUiThread {
                 checkingAddress = false
@@ -241,8 +269,9 @@ class MainActivity : Activity() {
         }, "Mirror Wall address").start()
     }
 
-    private fun answers(host: String, port: Int): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(host, port), 1500) }
+    private fun answers(host: String, port: Int, network: Network? = null): Boolean = try {
+        val socket = network?.socketFactory?.createSocket() ?: Socket()
+        socket.use { it.connect(InetSocketAddress(host, port), 1500) }
         true
     } catch (_: Exception) {
         false
@@ -262,25 +291,43 @@ class MainActivity : Activity() {
     // MARK: Finding slots
 
     private fun startDiscovery() {
-        if (discovering) return
-        val nsd = getSystemService(NsdManager::class.java)
-        this.nsd = nsd
-        discovering = true
-        nsd.discoverServices(CastProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
+        if (discovery != null) return
+        val discovery = Discovery(getSystemService(NsdManager::class.java))
+        this.discovery = discovery
+        try {
+            if (Build.VERSION.SDK_INT <= Build.VERSION_CODES.S_V2) {
+                multicastLock = getSystemService(WifiManager::class.java)?.createMulticastLock("MirrorWallCast:discovery")
+                multicastLock?.acquire()
+            }
+            discovery.nsd.discoverServices(CastProtocol.SERVICE_TYPE, NsdManager.PROTOCOL_DNS_SD, discovery)
+        } catch (error: RuntimeException) {
+            AppLog.error("Couldn't start discovery", error)
+            clearDiscovery()
+        }
     }
 
     private fun stopDiscovery() {
-        if (!discovering) return
-        discovering = false
+        val discovery = discovery ?: return
+        clearDiscovery()
         try {
-            nsd?.stopServiceDiscovery(discovery)
+            discovery.nsd.stopServiceDiscovery(discovery)
         } catch (_: IllegalArgumentException) {
         }
     }
 
-    private val discovery = object : NsdManager.DiscoveryListener {
+    private fun clearDiscovery() {
+        discovery = null
+        multicastLock?.let { if (it.isHeld) it.release() }
+        multicastLock = null
+        toResolve.clear()
+        slots.clear()
+        showSlots()
+    }
+
+    private inner class Discovery(val nsd: NsdManager) : NsdManager.DiscoveryListener {
         override fun onServiceFound(service: NsdServiceInfo) {
             runOnUiThread {
+                if (discovery !== this) return@runOnUiThread
                 toResolve.addLast(service)
                 resolveNext()
             }
@@ -288,15 +335,23 @@ class MainActivity : Activity() {
 
         override fun onServiceLost(service: NsdServiceInfo) {
             runOnUiThread {
+                if (discovery !== this) return@runOnUiThread
+                toResolve.removeAll { it.serviceName.equals(service.serviceName, ignoreCase = true) }
+                resolving?.let {
+                    if (it.discovery === this && it.name.equals(service.serviceName, ignoreCase = true)) it.lost = true
+                }
                 slots.remove(service.serviceName)
                 showSlots()
             }
         }
 
         override fun onDiscoveryStarted(serviceType: String) {}
-        override fun onDiscoveryStopped(serviceType: String) {}
+        override fun onDiscoveryStopped(serviceType: String) {
+            runOnUiThread { if (discovery === this) clearDiscovery() }
+        }
+
         override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
-            runOnUiThread { discovering = false }
+            runOnUiThread { if (discovery === this) clearDiscovery() }
         }
 
         override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
@@ -304,12 +359,27 @@ class MainActivity : Activity() {
 
     @Suppress("DEPRECATION")
     private fun resolveNext() {
-        if (resolving) return
+        if (resolving != null) return
+        val discovery = discovery ?: return
         val service = toResolve.removeFirstOrNull() ?: return
-        resolving = true
-        nsd?.resolveService(service, object : NsdManager.ResolveListener {
-            override fun onServiceResolved(info: NsdServiceInfo) {
-                runOnUiThread {
+        val resolve = Resolve(discovery, service.serviceName)
+        resolving = resolve
+        discovery.nsd.resolveService(service, resolve)
+    }
+
+    private inner class Resolve(val discovery: Discovery, val name: String) : NsdManager.ResolveListener {
+        var lost = false
+
+        override fun onServiceResolved(info: NsdServiceInfo) = completed(info)
+
+        override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) = completed(null)
+
+        @Suppress("DEPRECATION")
+        private fun completed(info: NsdServiceInfo?) {
+            runOnUiThread {
+                if (resolving !== this) return@runOnUiThread
+                resolving = null
+                if (discovery === this@MainActivity.discovery && !lost && info != null) {
                     val addresses = if (Build.VERSION.SDK_INT >= 34) info.hostAddresses else emptyList()
                     val nsdHosts = addresses.ifEmpty { listOfNotNull(info.host) }.mapNotNull { it.hostAddress }
                     val hosts = CastDiscovery.candidates(info.attributes[CastProtocol.IPS_TXT_KEY], nsdHosts)
@@ -317,18 +387,11 @@ class MainActivity : Activity() {
                         slots[info.serviceName] = DiscoveredSlot(info.serviceName, hosts, info.port)
                         showSlots()
                     }
-                    resolving = false
-                    resolveNext()
                 }
+                // Once the old resolve is done, NsdManager can take the current queue.
+                resolveNext()
             }
-
-            override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                runOnUiThread {
-                    resolving = false
-                    resolveNext()
-                }
-            }
-        })
+        }
     }
 
     // MARK: Background and log
@@ -549,7 +612,12 @@ class MainActivity : Activity() {
             text = "Keep the screen on while sharing"
             isChecked = Phone.keepsScreenOn(this@MainActivity)
             setPadding(0, pad, 0, 0)
-            setOnCheckedChangeListener { _, on -> Phone.setKeepsScreenOn(this@MainActivity, on) }
+            setOnCheckedChangeListener { _, on ->
+                Phone.setKeepsScreenOn(this@MainActivity, on)
+                if (CastStatus.sharing) {
+                    startService(Intent(this@MainActivity, CastService::class.java).setAction(CastService.ACTION_UPDATE_SCREEN_LOCK))
+                }
+            }
         })
 
         column.addView(heading("Troubleshooting"))
