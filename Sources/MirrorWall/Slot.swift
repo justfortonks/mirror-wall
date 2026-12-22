@@ -101,6 +101,7 @@ final class Slot: ObservableObject, Identifiable {
     private var recorder: SlotRecorder?
     private let recorderLock = NSLock()
     private var receiver: UDPReceiver?
+    private let requestPairingCooldown = RequestPairingCooldown()
     /// Listens for Android phones (Mirror Wall Cast) while the slot runs.
     private var castServer: CastServer?
     /// The Android phone that has the slot, if any. While one does, the slot's uxplay is stopped
@@ -575,7 +576,9 @@ final class Slot: ObservableObject, Identifiable {
     // MARK: - Android phones (Mirror Wall Cast)
 
     private func startCastServer() {
-        let server = CastServer(port: config.castPort, name: config.name) { [weak self] phone in
+        let server = CastServer(
+            port: config.castPort, name: config.name, requestPairingCooldown: requestPairingCooldown
+        ) { [weak self] phone in
             self?.castPhoneConnected(phone)
         }
         do {

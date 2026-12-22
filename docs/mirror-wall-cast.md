@@ -92,8 +92,9 @@ the first 8 bytes of SHA-256 of that computer's key, base64), and optionally `re
 ask for a secure connection. Mirror Wall Cast 0.208 sent `require` from an "Only share with paired
 computers" switch. The December 21, 2026 app sends it again when connecting to a computer it has
 previously connected to encrypted, and refuses an unencrypted welcome from it. The app remembers the
-slot name picked on the phone, the slot name in welcome, and the host and port it connected to. A
-phone whose keystore can't make a key leaves `secure` out.
+slot name picked on the phone, the slot name in welcome, and the address it connected to, and
+requires encryption for either slot name or the same host on any port. A phone whose keystore can't
+make a key leaves `secure` out.
 
 **The computer's choice.** It secures the connection if the hello has `secure` and protocol 2 or
 more, and at least one of these is true:

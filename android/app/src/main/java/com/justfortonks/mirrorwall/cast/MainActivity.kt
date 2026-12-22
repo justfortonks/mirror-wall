@@ -262,7 +262,10 @@ class MainActivity : Activity() {
             AppLog.write("Slot $name at ${hosts.joinToString()} port $port; using $host")
             runOnUiThread {
                 checkingAddress = false
-                if (isFinishing || isDestroyed) return@runOnUiThread
+                if (isFinishing || isDestroyed) {
+                    CastStatus.showWhenIdle("") // don't leave "Looking for…" on a rotated screen
+                    return@runOnUiThread
+                }
                 showStatus()
                 if (!CastStatus.sharing) share(Slot(name, host, port))
             }

@@ -4,6 +4,20 @@ import MirrorCore
 import Network
 import SystemConfiguration
 
+/// A slot's block on phone-requested pairing, shared by its successive Cast servers.
+final class RequestPairingCooldown {
+    private let lock = NSLock()
+    private var blockedUntil: DispatchTime?
+
+    var isBlocked: Bool {
+        lock.withLock { blockedUntil.map { $0 > .now() } ?? false }
+    }
+
+    func block() {
+        lock.withLock { blockedUntil = .now() + .seconds(300) }
+    }
+}
+
 /// Listens on a slot's cast port for Android phones running the Mirror Wall Cast app, and
 /// advertises the slot on the network (`_mirrorwall._tcp`) under its name so the app can list it.
 ///
@@ -12,20 +26,12 @@ final class CastServer {
     let port: UInt16
     private let name: String
     private let queue: DispatchQueue
+    private let requestPairingCooldown: RequestPairingCooldown
     private var listener: NWListener?
     private var addressMonitor: SCDynamicStore?
     private var connections: [CastConnection] = []
     private let onConnection: (CastConnection) -> Void
     private var advertised = true
-    private var requestPairingBlockedUntil: DispatchTime?
-
-    fileprivate var requestPairingBlocked: Bool {
-        requestPairingBlockedUntil.map { $0 > .now() } ?? false
-    }
-
-    fileprivate func blockRequestPairing() {
-        requestPairingBlockedUntil = .now() + .seconds(300)
-    }
 
     /// Whether the slot is listed on the network. A listing withdrawn while a phone is connected
     /// doesn't affect that phone, which already has the address. Safe from any queue.
@@ -71,9 +77,11 @@ final class CastServer {
         addressMonitor = store
     }
 
-    init(port: UInt16, name: String, onConnection: @escaping (CastConnection) -> Void) {
+    init(port: UInt16, name: String, requestPairingCooldown: RequestPairingCooldown,
+         onConnection: @escaping (CastConnection) -> Void) {
         self.port = port
         self.name = name
+        self.requestPairingCooldown = requestPairingCooldown
         self.onConnection = onConnection
         queue = DispatchQueue(label: "Mirror Wall cast \(port)", qos: .userInteractive)
     }
@@ -118,7 +126,7 @@ final class CastServer {
             nwConnection.cancel()
             return
         }
-        let connection = CastConnection(nwConnection, queue: queue, server: self)
+        let connection = CastConnection(nwConnection, queue: queue, requestPairingCooldown: requestPairingCooldown)
         connections.append(connection)
         connection.onEnded = { [weak self, weak connection] in
             self?.connections.removeAll { $0 === connection }
@@ -137,7 +145,7 @@ final class CastServer {
 final class CastConnection {
     private let connection: NWConnection
     private let queue: DispatchQueue
-    private weak var server: CastServer?
+    private let requestPairingCooldown: RequestPairingCooldown
     private let reader = CastReader(payloadLimit: 64 << 10)
     private var ended = false
 
@@ -186,10 +194,10 @@ final class CastConnection {
         var newlyPaired = false
     }
 
-    fileprivate init(_ connection: NWConnection, queue: DispatchQueue, server: CastServer) {
+    fileprivate init(_ connection: NWConnection, queue: DispatchQueue, requestPairingCooldown: RequestPairingCooldown) {
         self.connection = connection
         self.queue = queue
-        self.server = server
+        self.requestPairingCooldown = requestPairingCooldown
     }
 
     fileprivate func start() {
@@ -233,7 +241,7 @@ final class CastConnection {
                 paired = alreadyPaired
             }
             let requestOnlyPairing = !requirePairing && !paired
-            if requestOnlyPairing, server?.requestPairingBlocked == true {
+            if requestOnlyPairing, requestPairingCooldown.isBlocked {
                 refuseNow("Pairing was just cancelled on this computer. Try again in a few minutes.")
                 return
             }
@@ -275,7 +283,7 @@ final class CastConnection {
             }
             queue.asyncAfter(deadline: .now() + Self.pairingTimeLimit) { [weak self] in
                 guard let self, !self.ended, let handshake = self.handshake else { return }
-                if handshake.requestOnlyPairing { self.server?.blockRequestPairing() }
+                if handshake.requestOnlyPairing { self.requestPairingCooldown.block() }
                 self.refuseNow("Pairing took too long. Connect again to get a new code.")
             }
         }
@@ -295,7 +303,7 @@ final class CastConnection {
     func cancelPairing() {
         queue.async { [self] in
             guard !ended, handshake?.code != nil else { return }
-            server?.blockRequestPairing()
+            requestPairingCooldown.block()
             refuseNow("Pairing was cancelled on the computer.")
         }
     }

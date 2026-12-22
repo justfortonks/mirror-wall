@@ -130,6 +130,7 @@ internal sealed class Slot : Observable
     private SlotRecorder? recorder;
     private readonly object recorderGate = new();
     private UdpReceiver? receiver;
+    private readonly RequestPairingCooldown requestPairingCooldown = new();
     /// <summary>Listens for Android phones (Mirror Wall Cast) while the slot runs.</summary>
     private CastServer? castServer;
     /// <summary>Lists the slot for the Android app. Kept across receiver restarts, so restarting
@@ -640,7 +641,7 @@ internal sealed class Slot : Observable
 
     private void StartCastServer()
     {
-        var server = new CastServer(Config.CastPort, CastPhoneConnected);
+        var server = new CastServer(Config.CastPort, requestPairingCooldown, CastPhoneConnected);
         try
         {
             server.Start();

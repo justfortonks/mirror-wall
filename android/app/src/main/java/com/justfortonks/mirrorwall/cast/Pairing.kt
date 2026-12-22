@@ -32,7 +32,12 @@ object Pairing {
     ): Boolean {
         val address = "$host:$port"
         return sessionWasSecure || computers.any { computer ->
-            computer.targets.any { it.equals(pickedSlot, ignoreCase = true) || it.equals(address, ignoreCase = true) }
+            computer.targets.any { target ->
+                val portSuffix = target.substringAfterLast(':', "")
+                target.equals(pickedSlot, ignoreCase = true) || target.equals(address, ignoreCase = true) ||
+                    (portSuffix.isNotEmpty() && portSuffix.all { it in '0'..'9' } &&
+                        target.substringBeforeLast(':').equals(host, ignoreCase = true))
+            }
         }
     }
 

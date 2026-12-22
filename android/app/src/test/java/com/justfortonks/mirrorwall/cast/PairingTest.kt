@@ -12,14 +12,28 @@ class PairingTest {
         assertFalse(Pairing.requiresSecureConnection(computers, "Desktop", "192.168.1.2", 7350, false))
     }
 
-    @Test fun eitherSlotNameOrTheEndpointRequiresEncryption() {
+    @Test fun eitherSlotNameOrTheSameHostOnAnyPortRequiresEncryption() {
         val computers = Pairing.decodeComputers(
             """[{"key":"key","name":"Desktop","pairedAt":123,"targets":["Picked slot","Welcomed slot","desktop.local:7350"]}]""",
         )
         assertTrue(Pairing.requiresSecureConnection(computers, "picked slot", "new.local", 7450, false))
         assertTrue(Pairing.requiresSecureConnection(computers, "Welcomed slot", "new.local", 7450, false))
         assertTrue(Pairing.requiresSecureConnection(computers, "Renamed slot", "Desktop.local", 7350, false))
+        assertTrue(Pairing.requiresSecureConnection(computers, "Other slot", "DESKTOP.local", 7450, false))
+        assertFalse(Pairing.requiresSecureConnection(computers, "Other slot", "other.local", 7350, false))
+    }
+
+    @Test fun aColonInASlotNameStillRequiresADirectNameMatch() {
+        val computers = listOf(Pairing.Computer("key", "Desktop", 123, setOf("desktop.local:Stage", "desktop.local:")))
+        assertTrue(Pairing.requiresSecureConnection(computers, "desktop.local:stage", "other.local", 7450, false))
         assertFalse(Pairing.requiresSecureConnection(computers, "Other slot", "desktop.local", 7450, false))
+    }
+
+    @Test fun anIpv6EndpointKeepsTheWholeHostWhenThePortChanges() {
+        val computers = listOf(Pairing.Computer("key", "Desktop", 123)
+            .withTargets("Picked slot", "Welcomed slot", "2001:db8::1234", 7350))
+        assertTrue(Pairing.requiresSecureConnection(computers, "Other slot", "2001:DB8::1234", 7450, false))
+        assertFalse(Pairing.requiresSecureConnection(computers, "Other slot", "2001:db8::1235", 7450, false))
     }
 
     @Test fun aSecureWelcomeAddsNewTargetsWithoutLosingEarlierOnes() {

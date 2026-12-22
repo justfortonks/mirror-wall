@@ -7,6 +7,23 @@ using MirrorWall.Core;
 
 namespace MirrorWall;
 
+/// <summary>A slot's block on phone-requested pairing, shared by its successive Cast servers.</summary>
+internal sealed class RequestPairingCooldown
+{
+    private readonly object gate = new();
+    private long blockedUntil;
+
+    public bool IsBlocked
+    {
+        get { lock (gate) return Stopwatch.GetTimestamp() < blockedUntil; }
+    }
+
+    public void Block()
+    {
+        lock (gate) blockedUntil = Stopwatch.GetTimestamp() + 300 * Stopwatch.Frequency;
+    }
+}
+
 /// <summary>
 /// Listens on a slot's cast port for Android phones running the Mirror Wall Cast app. The slot lists
 /// itself on the network (<c>_mirrorwall._tcp</c>) with a <see cref="DnsServiceAdvertiser"/> of its
@@ -21,27 +38,18 @@ internal sealed class CastServer
 
     public int Port { get; }
     private readonly Action<CastConnection> onConnection;
+    private readonly RequestPairingCooldown requestPairingCooldown;
     private readonly object gate = new();
     // Guarded by `gate`.
     private TcpListener? listener;
     private readonly List<CastConnection> connections = new();
     public const int ConnectionLimit = 8;
     private bool stopped;
-    private long requestPairingBlockedUntil;
 
-    internal bool RequestPairingBlocked
-    {
-        get { lock (gate) return Stopwatch.GetTimestamp() < requestPairingBlockedUntil; }
-    }
-
-    internal void BlockRequestPairing()
-    {
-        lock (gate) requestPairingBlockedUntil = Stopwatch.GetTimestamp() + 300 * Stopwatch.Frequency;
-    }
-
-    public CastServer(int port, Action<CastConnection> onConnection)
+    public CastServer(int port, RequestPairingCooldown requestPairingCooldown, Action<CastConnection> onConnection)
     {
         Port = port;
+        this.requestPairingCooldown = requestPairingCooldown;
         this.onConnection = onConnection;
     }
 
@@ -88,7 +96,7 @@ internal sealed class CastServer
                 return; // stopped
             }
             socket.NoDelay = true;
-            var connection = new CastConnection(socket, this);
+            var connection = new CastConnection(socket, requestPairingCooldown);
             lock (gate)
             {
                 if (stopped)
@@ -130,7 +138,7 @@ internal sealed class CastConnection
     public static readonly TimeSpan HelloTimeLimit = TimeSpan.FromSeconds(10);
 
     private readonly Socket socket;
-    private readonly CastServer server;
+    private readonly RequestPairingCooldown requestPairingCooldown;
     private readonly CastReader reader = new(payloadLimit: 64 << 10);
     private readonly object gate = new();
     // Guarded by `gate`.
@@ -176,10 +184,10 @@ internal sealed class CastConnection
     /// <summary>The phone's address, for the log.</summary>
     public string RemoteDescription { get; }
 
-    public CastConnection(Socket socket, CastServer server)
+    public CastConnection(Socket socket, RequestPairingCooldown requestPairingCooldown)
     {
         this.socket = socket;
-        this.server = server;
+        this.requestPairingCooldown = requestPairingCooldown;
         RemoteDescription = socket.RemoteEndPoint is IPEndPoint endPoint
             ? (endPoint.Address.IsIPv4MappedToIPv6 ? endPoint.Address.MapToIPv4() : endPoint.Address).ToString()
             : "unknown address";
@@ -221,7 +229,7 @@ internal sealed class CastConnection
         }
         bool paired = decision == CastSecurity.ConnectionDecision.SecurePaired;
         bool requestOnlyPairing = !requirePairing && !paired;
-        if (requestOnlyPairing && server.RequestPairingBlocked)
+        if (requestOnlyPairing && requestPairingCooldown.IsBlocked)
         {
             Refuse("Pairing was just cancelled on this computer. Try again in a few minutes.");
             return;
@@ -283,7 +291,7 @@ internal sealed class CastConnection
             lock (gate)
             {
                 if (ended || handshake != step) return;
-                if (step.RequestOnlyPairing) server.BlockRequestPairing();
+                if (step.RequestOnlyPairing) requestPairingCooldown.Block();
                 RefuseLocked("Pairing took too long. Connect again to get a new code.");
             }
         }, TaskScheduler.Default);
@@ -307,7 +315,7 @@ internal sealed class CastConnection
         lock (gate)
         {
             if (ended || handshake?.Code == null) return;
-            server.BlockRequestPairing();
+            requestPairingCooldown.Block();
             RefuseLocked("Pairing was cancelled on the computer.");
         }
     }
