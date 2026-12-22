@@ -38,6 +38,19 @@ final class ReceiverStopsTests: XCTestCase {
         wait(for: [launched], timeout: 2)
     }
 
+    func testQuitTimeoutLeavesPairingCleanupPendingUntilWriterExits() {
+        let stops = ReceiverStops()
+        let writer = DispatchSemaphore(value: 0)
+        stops.track(slot: 1, writesClients: true) { _ = writer.wait(timeout: .now() + 2) }
+        var cleared = false
+        stops.beforeRelaunch { cleared = true }
+        stops.waitForAll(timeout: .seconds(0))
+        XCTAssertFalse(cleared)
+        writer.signal()
+        stops.waitForAll()
+        XCTAssertTrue(cleared)
+    }
+
     func testQuitFinishesCleanupWithoutPumpingTheMainQueue() {
         let stops = ReceiverStops()
         let writer = DispatchSemaphore(value: 0)
