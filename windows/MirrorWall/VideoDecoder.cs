@@ -78,6 +78,8 @@ internal enum GpuPretence
 internal sealed unsafe class VideoDecoder : IDisposable
 {
     public VideoCodec Codec { get; }
+    /// <summary>Whether this decoder was asked to use the GPU. Stays the same if it falls back to the CPU.</summary>
+    public bool RequestedHardwareDecoding { get; }
     /// <summary>Whether the pictures are coming from the graphics card now.</summary>
     public bool OnGpu { get; private set; }
     /// <summary>"GPU (D3D11)" or "CPU": where the pictures are decoded, for Stats for Nerds.</summary>
@@ -109,6 +111,7 @@ internal sealed unsafe class VideoDecoder : IDisposable
     internal VideoDecoder(VideoCodec codec, bool useGpu, Action<string>? notice = null, GpuPretence pretence = GpuPretence.None)
     {
         Codec = codec;
+        RequestedHardwareDecoding = useGpu;
         this.notice = notice;
         this.pretence = useGpu ? pretence : GpuPretence.None;
         frame = ffmpeg.av_frame_alloc();
@@ -120,9 +123,10 @@ internal sealed unsafe class VideoDecoder : IDisposable
             watch = new HardwareDecodeWatch();
             replay = new FrameReplay();
         }
-        else if (useGpu)
+        else
         {
-            notice?.Invoke($"Can't decode on the GPU ({gpuProblem}); decoding on the CPU instead.");
+            notice?.Invoke(useGpu ? $"Can't decode on the GPU ({gpuProblem}); decoding on the CPU instead."
+                                  : "Decoding on the CPU because GPU decoding is off.");
             announced = true;
         }
     }
