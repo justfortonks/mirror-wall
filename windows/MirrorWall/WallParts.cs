@@ -125,6 +125,7 @@ internal sealed class FreeSlotCard : UserControl
     private readonly TextBlock statusText = new() { FontSize = 11.5, Opacity = 0.7, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
     private readonly Image qr = new() { Width = 96, Height = 96, Stretch = Stretch.Uniform, Margin = new Thickness(0, 8, 0, 0), HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock address = new() { FontSize = 9.5, Opacity = 0.7, FontFamily = new FontFamily("Cascadia Mono, Consolas"), HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 3, 0, 0) };
+    private readonly TextBlock androidProblem = new() { FontSize = 10, Opacity = 0.7, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0) };
     private readonly TextBlock howTo = new() { FontSize = 11.5, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 6, 0, 0) };
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
     private string qrLink = "";
@@ -167,6 +168,7 @@ internal sealed class FreeSlotCard : UserControl
         stack.Children.Add(statusText);
         stack.Children.Add(qr);
         stack.Children.Add(address);
+        stack.Children.Add(androidProblem);
         stack.Children.Add(howTo);
         Content = new Border
         {
@@ -208,6 +210,14 @@ internal sealed class FreeSlotCard : UserControl
         bool canTake = slot.State is SlotState.Waiting or SlotState.Disconnected;
         howTo.Visibility = canTake ? Visibility.Visible : Visibility.Collapsed;
         bool wantsQr = canTake && store.ShowsAndroidQr;
+        if (wantsQr && slot.AndroidProblem is { } problem)
+        {
+            qr.Visibility = address.Visibility = Visibility.Collapsed;
+            androidProblem.Text = $"Android phones can't connect\n{problem}";
+            androidProblem.Visibility = Visibility.Visible;
+            return;
+        }
+        androidProblem.Visibility = Visibility.Collapsed;
         if (wantsQr && (DateTime.UtcNow - qrChecked > TimeSpan.FromSeconds(15) || qrLink.Length == 0))
         {
             qrChecked = DateTime.UtcNow;

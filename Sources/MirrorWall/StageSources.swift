@@ -293,7 +293,10 @@ final class StageWindowSource: ObservableObject {
         Task {
             do {
                 try await stream.startCapture()
+                // A stop while starting may have run before there was anything to stop.
+                if self.stream !== stream { try? await stream.stopCapture() }
             } catch {
+                guard self.stream === stream else { return }
                 finish("Couldn't start: \(error.localizedDescription)")
             }
         }

@@ -604,8 +604,15 @@ final class SlotStore: ObservableObject {
     /// The QR code and the address only say where the slot is; they add no security.
     func showAndroidAddress(for slot: Slot) {
         let port = slot.config.castPort
-        let hosts = ComputerAddress.ipv4()
         let alert = NSAlert()
+        if let problem = slot.androidProblem {
+            alert.messageText = "Android phones can't connect to \(slot.name)"
+            alert.informativeText = "\(problem), most likely because another program is using it. Close that program, then choose Restart Receiver for this slot."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return
+        }
+        let hosts = ComputerAddress.ipv4()
         guard !hosts.isEmpty else {
             alert.messageText = "Android address for \(slot.name)"
             alert.informativeText = "This Mac has no network address right now. Connect it to Wi-Fi or Ethernet first."

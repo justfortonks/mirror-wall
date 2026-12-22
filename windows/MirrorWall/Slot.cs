@@ -99,6 +99,10 @@ internal sealed class Slot : Observable
     /// <summary>When the last screenshot was saved, for a moment's confirmation in the tile.</summary>
     public DateTime? ScreenshotSavedAt { get; private set; }
 
+    private string? androidProblem;
+    /// <summary>Why Android phones can't reach this slot, shown in place of the QR code.</summary>
+    public string? AndroidProblem { get => androidProblem; private set => Set(ref androidProblem, value); }
+
     public SlotRenderer Renderer { get; } = new();
     /// <summary>The slot's OBS feed, while it's on.</summary>
     private SpoutFeed? spoutFeed;
@@ -641,6 +645,7 @@ internal sealed class Slot : Observable
 
     private void StartCastServer()
     {
+        AndroidProblem = null;
         var server = new CastServer(Config.CastPort, requestPairingCooldown, CastPhoneConnected);
         try
         {
@@ -649,6 +654,7 @@ internal sealed class Slot : Observable
         }
         catch (SocketException error)
         {
+            AndroidProblem = $"Port {Config.CastPort} couldn't be opened";
             listing?.SetRegistered(false);
             Append($"Android phones can't connect to this slot: couldn't listen on port {Config.CastPort} ({error.Message})");
         }

@@ -57,6 +57,8 @@ internal sealed class SlotTile : UserControl
     };
     private readonly Image androidQrImage = new() { Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly TextBlock androidQrAddress = new() { FontSize = 10, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, FontFamily = new FontFamily("Cascadia Mono, Consolas") };
+    private readonly StackPanel androidQrContent = new();
+    private readonly TextBlock androidQrProblem = new() { FontSize = 10, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap };
     private bool androidQrWanted;
     private string androidQrLink = "";
     private DateTime androidQrChecked = DateTime.MinValue;
@@ -143,9 +145,11 @@ internal sealed class SlotTile : UserControl
         layers.Children.Add(placeholder);
         layers.Children.Add(pausedBanner);
         var qrPanel = new StackPanel();
-        qrPanel.Children.Add(androidQrImage);
-        qrPanel.Children.Add(new TextBlock { Text = "Android: scan with Mirror Wall Cast", FontSize = 10, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
-        qrPanel.Children.Add(androidQrAddress);
+        androidQrContent.Children.Add(androidQrImage);
+        androidQrContent.Children.Add(new TextBlock { Text = "Android: scan with Mirror Wall Cast", FontSize = 10, Foreground = Brushes.White, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 4, 0, 0) });
+        androidQrContent.Children.Add(androidQrAddress);
+        qrPanel.Children.Add(androidQrContent);
+        qrPanel.Children.Add(androidQrProblem);
         androidQr.Child = qrPanel;
         layers.Children.Add(androidQr);
         layers.Children.Add(stats);
@@ -273,6 +277,16 @@ internal sealed class SlotTile : UserControl
             androidQr.Visibility = Visibility.Collapsed;
             return;
         }
+        if (slot.AndroidProblem is { } problem)
+        {
+            androidQrContent.Visibility = Visibility.Collapsed;
+            androidQrProblem.Text = $"Android phones can't connect\n{problem}";
+            androidQrProblem.Visibility = Visibility.Visible;
+            androidQr.Visibility = Visibility.Visible;
+            return;
+        }
+        androidQrContent.Visibility = Visibility.Visible;
+        androidQrProblem.Visibility = Visibility.Collapsed;
         if (DateTime.UtcNow - androidQrChecked > TimeSpan.FromSeconds(15) || androidQrLink.Length == 0)
         {
             androidQrChecked = DateTime.UtcNow;

@@ -5,6 +5,17 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 21, 2026: fixes for full disks, busy ports and recording
+
+- If another program is using a slot's Android port, the slot now says Android phones can't connect,
+  where it used to show a QR code that didn't work (Mac and Windows).
+- A full disk no longer crashes the Mac app.
+- When the Mac has to restart its video decoder, it no longer shows, records or sends to OBS the
+  last few seconds a second time.
+- On the Mac, a recording that fails to start with H.265, or can't resize the picture, now tries again
+  instead of saving nothing.
+- On the Mac, a window capture stopped just as it starts no longer keeps running.
+
 ## December 21, 2026: Paired Android phones stay encrypted (Mac, Windows and Android)
 
 - Paired Android phones stay encrypted, even with **Require pairing** off. Update both Mirror Wall
