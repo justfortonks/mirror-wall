@@ -12,7 +12,10 @@ namespace MirrorWall;
 /// </summary>
 internal sealed class ReceiverProcess
 {
+    public static ReceiverStops Stops { get; } = new();
     private readonly Process process;
+    private Task? exited;
+    private volatile bool stopping;
     private readonly Dispatcher dispatcher;
     private readonly Action<string> onLine;
     private readonly Action<int> onExit;
@@ -46,58 +49,65 @@ internal sealed class ReceiverProcess
             foreach (var (key, value) in environment) info.Environment[key] = value;
         }
 
-        process = new Process { StartInfo = info, EnableRaisingEvents = true };
+        process = new Process { StartInfo = info };
         process.OutputDataReceived += (_, e) => Received(e.Data);
         process.ErrorDataReceived += (_, e) => Received(e.Data);
-        process.Exited += (_, _) =>
-        {
-            // Let the last output lines arrive first.
-            process.WaitForExit();
-            int status = process.ExitCode;
-            dispatcher.BeginInvoke(() => onExit(status));
-        };
     }
 
     public void Start()
     {
         process.Start();
-        Native.EndWithApp(process);
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-    }
-
-    public bool IsRunning
-    {
-        get
+        try
         {
-            try { return !process.HasExited; }
-            catch (InvalidOperationException) { return false; }
+            Native.EndWithApp(process);
+            process.BeginOutputReadLine();
+            process.BeginErrorReadLine();
+        }
+        finally
+        {
+            // Even a failure setting up the readers leaves a child that Stop must reap.
+            exited = ObserveExitAsync();
         }
     }
 
-    /// <summary>Asks uxplay to shut down (it quits when its input closes) without waiting.</summary>
-    public void CloseInput()
+    private async Task ObserveExitAsync()
     {
-        if (!IsRunning) return;
-        try { process.StandardInput.Close(); }
-        catch (IOException) { }
+        // Drains both redirected streams. Quit may be waiting with the dispatcher stopped.
+        await process.WaitForExitAsync().ConfigureAwait(false);
+        int status = process.ExitCode;
+        _ = dispatcher.BeginInvoke(() => onExit(status));
     }
 
-    /// <summary>Asks uxplay to shut down cleanly (by closing its input), then ends it if it hasn't.</summary>
-    public void Stop(int waitMilliseconds = 1500)
+    /// <summary>Close stdin now and give uxplay time to quit without holding up other slots.</summary>
+    public void Stop(int slot)
     {
-        if (!IsRunning) return;
+        if (exited == null || stopping) return;
+        stopping = true;
         try { process.StandardInput.Close(); }
         catch (IOException) { }
-        if (process.WaitForExit(waitMilliseconds)) return;
-        try { process.Kill(entireProcessTree: true); }
-        catch (InvalidOperationException) { }
-        process.WaitForExit(1000);
+        Stops.Track(slot, FinishStopAsync(exited));
+    }
+
+    private async Task FinishStopAsync(Task exit)
+    {
+        if (await Task.WhenAny(exit, Task.Delay(1500)).ConfigureAwait(false) != exit)
+        {
+            try { process.Kill(entireProcessTree: true); }
+            catch (InvalidOperationException) { } // already gone
+            catch (Exception error) when (error is System.ComponentModel.Win32Exception or AggregateException)
+            {
+                // A descendant may have disappeared or refused access. Still end uxplay itself.
+                try { process.Kill(); }
+                catch (InvalidOperationException) { }
+                catch (System.ComponentModel.Win32Exception failure) { Trace.TraceError(failure.Message); }
+            }
+        }
+        await exit.ConfigureAwait(false);
     }
 
     private void Received(string? line)
     {
-        if (string.IsNullOrEmpty(line)) return;
+        if (stopping || string.IsNullOrEmpty(line)) return;
         line = line.TrimEnd('\r');
         dispatcher.BeginInvoke(() => onLine(line));
     }

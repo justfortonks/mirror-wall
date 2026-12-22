@@ -8,7 +8,7 @@ import MirrorCore
 final class Slot: ObservableObject, Identifiable {
     enum State: Equatable {
         case stopped
-        /// Receiver running, no phone attached.
+        /// Receiver starting or running, no phone attached.
         case waiting
         /// A phone is connecting; no picture yet.
         case connecting
@@ -200,12 +200,23 @@ final class Slot: ObservableObject, Identifiable {
             log.lines = []
             openLogFile()
         }
+        // Reserve the slot immediately. Callers may restore Disconnected before launch.
+        startWatchdog()
+        state = .waiting
+        ReceiverProcess.stops.whenReady(slot: id) { [weak self] in
+            guard let self, self.generation == currentGeneration else { return }
+            self.launch(uxplay: uxplay, generation: currentGeneration)
+        }
+    }
+
+    /// Bind only after the old sender has exited. Its packets on a new socket would look current.
+    private func launch(uxplay: URL, generation currentGeneration: Int) {
         if directLinkPIN != nil {
             do {
                 try DirectConnectionPairing.shared.createDirectory()
             } catch {
                 append("Couldn't create the Direct Connection pairing folder: \(error.localizedDescription)")
-                fail("couldn't start uxplay: \(error.localizedDescription)")
+                launchFailed("couldn't start uxplay: \(error.localizedDescription)")
                 return
             }
         }
@@ -216,7 +227,7 @@ final class Slot: ObservableObject, Identifiable {
         do {
             try receiver.start()
         } catch {
-            fail("\(error)")
+            launchFailed("\(error)")
             return
         }
         self.receiver = receiver
@@ -225,6 +236,7 @@ final class Slot: ObservableObject, Identifiable {
         let process = ReceiverProcess(
             executable: uxplay,
             arguments: arguments,
+            writesClients: directLinkPIN != nil,
             onLine: { [weak self] line in
                 guard let self, self.generation == currentGeneration else { return }
                 self.append(line, fromReceiver: true)
@@ -237,26 +249,27 @@ final class Slot: ObservableObject, Identifiable {
         do {
             try process.start()
         } catch {
-            fail("couldn't start uxplay: \(error.localizedDescription)")
+            launchFailed("couldn't start uxplay: \(error.localizedDescription)")
             return
         }
         self.process = process
         processStartedAt = Self.uptime()
         startCastServer()
-        startWatchdog()
         viaDirectLink = false
         stats.link = nil
         append("Started: uxplay \(SlotConfig.loggable(arguments).joined(separator: " "))")
-        state = .waiting
+    }
+
+    private func launchFailed(_ message: String) {
+        append(message)
+        fail(message)
     }
 
     func stop() {
         generation += 1
         watchdog?.invalidate()
         watchdog = nil
-        process?.stop()
-        process = nil
-        stopRTP()
+        stopReceiver()
         resetStream()
         castPhoneChecking = nil
         closePairingCode()
@@ -271,9 +284,12 @@ final class Slot: ObservableObject, Identifiable {
         state = .stopped
     }
 
-    private func stopRTP() {
+    private func stopReceiver() {
         streamLock.withLock { rtpGeneration = nil }
-        receiver?.stop()
+        process?.stop(slot: id)
+        process = nil
+        processStartedAt = nil
+        if let receiver { ReceiverProcess.stops.track(slot: id) { receiver.stop() } }
         receiver = nil
     }
 
@@ -787,9 +803,7 @@ final class Slot: ObservableObject, Identifiable {
         // generation bump keeps the stopping uxplay's exit, and any pending restart, from
         // touching the slot.
         generation += 1
-        process?.stop()
-        process = nil
-        stopRTP()
+        stopReceiver()
         resetStream()
         apply(.clientConnecting(name: hello.name, model: hello.model, deviceID: hello.deviceID))
         stats.link = secure ? "Network, paired and encrypted" : "Network, not encrypted"

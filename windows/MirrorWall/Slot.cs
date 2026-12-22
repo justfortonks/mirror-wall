@@ -10,7 +10,7 @@ namespace MirrorWall;
 public enum SlotState
 {
     Stopped,
-    /// <summary>Receiver running, no phone attached.</summary>
+    /// <summary>Receiver starting or running, no phone attached.</summary>
     Waiting,
     /// <summary>A phone is connecting; no picture yet.</summary>
     Connecting,
@@ -235,6 +235,19 @@ internal sealed class Slot : Observable
             Log.Clear();
             OpenLogFile();
         }
+        // Reserve the slot immediately. Callers may restore Disconnected before launch.
+        StartWatchdog();
+        FailureMessage = null;
+        State = SlotState.Waiting;
+        LaunchWhenReady(uxplay, currentGeneration);
+    }
+
+    /// <summary>Bind only after the old sender has exited. Its packets on a new socket would
+    /// look current. Resume on the dispatcher so Stop can cancel this launch.</summary>
+    private async void LaunchWhenReady(string uxplay, int currentGeneration)
+    {
+        await ReceiverProcess.Stops.WhenReady(Id);
+        if (generation != currentGeneration) return;
         var newReceiver = new UdpReceiver(Config.RtpPort, (bytes, count) => Handle(bytes, count, currentGeneration));
         try
         {
@@ -242,32 +255,35 @@ internal sealed class Slot : Observable
         }
         catch (SocketException error)
         {
-            Fail($"Couldn't listen on UDP port {Config.RtpPort} ({error.Message}).");
+            LaunchFailed($"Couldn't listen on UDP port {Config.RtpPort} ({error.Message}).");
             return;
         }
         receiver = newReceiver;
         lock (streamGate) rtpGeneration = currentGeneration;
 
         var arguments = Config.UxPlayArguments(MaxFrameRate, AllowedDevices, SharpPicture, Settings.Current.ReceiverTagValue());
-        var newProcess = new ReceiverProcess(uxplay, arguments,
-            onLine: line => { if (generation == currentGeneration) Append(line, fromReceiver: true); },
-            onExit: status => { if (generation == currentGeneration) ProcessExited(status); });
         try
         {
-            newProcess.Start();
+            process = new ReceiverProcess(uxplay, arguments,
+                onLine: line => { if (generation == currentGeneration) Append(line, fromReceiver: true); },
+                onExit: status => { if (generation == currentGeneration) ProcessExited(status); });
+            process.Start();
         }
-        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
+        catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException
+            or IOException or UnauthorizedAccessException or ArgumentException)
         {
-            Fail($"Couldn't start uxplay: {error.Message}");
+            LaunchFailed($"Couldn't start uxplay: {error.Message}");
             return;
         }
-        process = newProcess;
         processStartedAt = Clock.Now;
         StartCastServer();
-        StartWatchdog();
         Append("Started: uxplay " + string.Join(' ', arguments.Select(argument => argument.Contains(' ') ? $"\"{argument}\"" : argument)));
-        FailureMessage = null;
-        State = SlotState.Waiting;
+    }
+
+    private void LaunchFailed(string message)
+    {
+        Append(message);
+        Fail(message);
     }
 
     public void Stop()
@@ -275,9 +291,7 @@ internal sealed class Slot : Observable
         generation++;
         watchdog?.Stop();
         watchdog = null;
-        process?.Stop();
-        process = null;
-        StopRtp();
+        StopReceiver();
         ResetStream();
         castPhoneChecking = null;
         ClosePairingCode();
@@ -290,10 +304,13 @@ internal sealed class Slot : Observable
         State = SlotState.Stopped;
     }
 
-    private void StopRtp()
+    private void StopReceiver()
     {
         lock (streamGate) rtpGeneration = null;
-        receiver?.Stop();
+        process?.Stop(Id);
+        process = null;
+        processStartedAt = null;
+        if (receiver is { } oldReceiver) ReceiverProcess.Stops.Track(Id, Task.Run(oldReceiver.Stop));
         receiver = null;
     }
 
@@ -871,9 +888,7 @@ internal sealed class Slot : Observable
         // generation bump keeps the stopping uxplay's exit, and any pending restart, from touching
         // the slot.
         generation++;
-        process?.Stop();
-        process = null;
-        StopRtp();
+        StopReceiver();
         ResetStream();
         Apply(new UxPlayEvent.ClientConnecting(hello.Name, hello.Model, hello.DeviceId));
         lock (streamGate) streamingPhone = phone;
@@ -1119,6 +1134,9 @@ internal sealed class Slot : Observable
         if (wasMirroring) OnPhoneDropped?.Invoke();
     }
 
+    /// <summary>Start the grace period for every receiver before waiting on any OBS feed.</summary>
+    public void AskReceiverToQuit() => process?.Stop(Id);
+
     /// <summary>Stops everything for good, when the app quits.</summary>
     public void Shutdown()
     {
@@ -1134,7 +1152,4 @@ internal sealed class Slot : Observable
         logFile?.Dispose();
         logFile = null;
     }
-
-    /// <summary>Starts the receiver quitting without waiting for it, so several can quit at once.</summary>
-    public void AskReceiverToQuit() => process?.CloseInput();
 }

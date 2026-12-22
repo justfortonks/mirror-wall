@@ -639,12 +639,13 @@ internal sealed class SlotStore : Observable
     public void PrepareForExit()
     {
         BeginExit();
+        foreach (var slot in Slots) slot.AskReceiverToQuit();
         // Cameras (and their lights) and window captures stop.
         Stage.Suspend();
         WindowFeeds.StopAll();
-        // Every receiver is asked to quit first, so they shut down together rather than in turn.
-        foreach (var slot in Slots) slot.AskReceiverToQuit();
+        // Also covers updater quit and receivers from slots no longer in the list.
         foreach (var slot in Slots) slot.Shutdown();
+        ReceiverProcess.Stops.WaitForAll();
         DnsServiceAdvertiser.WaitForWithdrawals(TimeSpan.FromSeconds(1.5));
         try
         {

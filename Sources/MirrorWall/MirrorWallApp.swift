@@ -278,6 +278,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.stopAllRecordings()
         store.stopAll()
         WindowFeedStore.shared.stopAll()
+        ReceiverProcess.stops.waitForAll()
         SlotRecorder.waitForFinishes()
     }
 
