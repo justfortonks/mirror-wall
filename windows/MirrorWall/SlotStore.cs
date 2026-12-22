@@ -19,6 +19,8 @@ internal sealed class SlotStore : Observable
 
     private readonly Settings settings = Settings.Current;
     private readonly Dictionary<int, PopOutWindow> popOutWindows = new();
+    /// <summary>Recorders still closing, including those from removed slots.</summary>
+    private readonly List<Task> recordingFinishes = new();
     private StageWindow? stageWindow;
     /// <summary>Set while quitting, so windows closing then are still reopened next launch.</summary>
     private bool terminating;
@@ -39,7 +41,7 @@ internal sealed class SlotStore : Observable
         if (!SlotConfig.FrameRates.Contains(settings.MaxFrameRate)) settings.MaxFrameRate = 30;
         foreach (var config in configs.OrderBy(config => config.Id))
         {
-            var slot = new Slot(config);
+            var slot = new Slot(config, TrackRecordingFinish);
             Watch(slot);
             Slots.Add(slot);
         }
@@ -380,7 +382,7 @@ internal sealed class SlotStore : Observable
         if (!CanAddSlot) return;
         var used = Slots.Select(slot => slot.Id).ToHashSet();
         int id = Enumerable.Range(1, MaxSlots).First(candidate => !used.Contains(candidate));
-        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)));
+        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)), TrackRecordingFinish);
         Watch(slot);
         int index = Slots.TakeWhile(existing => existing.Id < id).Count();
         Slots.Insert(index, slot);
@@ -644,6 +646,20 @@ internal sealed class SlotStore : Observable
         foreach (var slot in Slots) slot.AskReceiverToQuit();
         foreach (var slot in Slots) slot.Shutdown();
         DnsServiceAdvertiser.WaitForWithdrawals(TimeSpan.FromSeconds(1.5));
+        try
+        {
+            Task.WaitAll(recordingFinishes.ToArray(), TimeSpan.FromSeconds(5));
+        }
+        catch (AggregateException error)
+        {
+            System.Diagnostics.Trace.TraceError($"Recording: {error.Flatten()}");
+        }
+    }
+
+    private void TrackRecordingFinish(Task finish)
+    {
+        recordingFinishes.RemoveAll(task => task.IsCompletedSuccessfully);
+        recordingFinishes.Add(finish);
     }
 
     private Dictionary<int, string> WindowTitles => SlotConfig.WindowTitles(Slots.Select(slot => slot.Config));

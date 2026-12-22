@@ -66,7 +66,7 @@ internal sealed class Slot : Observable
     public DateTime? LastFrameAt { get; private set; }
 
     private bool hasPicture;
-    /// <summary>True once a picture has arrived, until the slot stops.</summary>
+    /// <summary>True once a picture has arrived for the current stream.</summary>
     public bool HasPicture
     {
         get => hasPicture;
@@ -125,10 +125,12 @@ internal sealed class Slot : Observable
     internal Action<CastPairingPrompt?>? OnPairingCode { get; set; }
 
     private ReceiverProcess? process;
-    private string recordingDeviceId = "";
+    /// <summary>Null until this stream's phone introduces itself. Uxplay can report an empty ID.</summary>
+    private string? recordingDeviceId;
     /// <summary>Used on the UDP thread and the UI thread, so guarded by `recorderGate`.</summary>
     private SlotRecorder? recorder;
     private readonly object recorderGate = new();
+    private readonly Action<Task> trackRecordingFinish;
     private UdpReceiver? receiver;
     /// <summary>Listens for Android phones (Mirror Wall Cast) while the slot runs.</summary>
     private CastServer? castServer;
@@ -154,6 +156,8 @@ internal sealed class Slot : Observable
     public bool ViaAndroid => castPhoneField != null;
     /// <summary>An Android phone pairing, or proving it's paired, before it can have the slot.</summary>
     private CastConnection? castPhoneChecking;
+    /// <summary>The connection whose pairing code is currently shown.</summary>
+    private CastConnection? pairingPhone;
     /// <summary>What the connected Android phone said about itself, for naming the log it sends.</summary>
     private CastHello? castPhoneHello;
     /// <summary>When the phone last paused its stream. A locked phone can still send a frame or two
@@ -169,6 +173,7 @@ internal sealed class Slot : Observable
     private string? uxplayPath;
     private DispatcherTimer? watchdog;
     private static readonly TimeSpan SilenceLimit = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan ConnectingSilenceLimit = TimeSpan.FromSeconds(30);
     /// <summary>iOS ends Screen Mirroring about a minute after its screen really goes off. A phone
     /// that paused its stream but is still checking in well after that has its screen on, just
     /// dimmed or showing a still picture (iPhones at zero brightness pause the stream too).</summary>
@@ -177,13 +182,19 @@ internal sealed class Slot : Observable
     private int generation;
     /// <summary>When the receiver last started, to tell a crash after running a while (start a
     /// fresh one) from one that can't run at all (show the error).</summary>
-    private DateTime? processStartedAt;
+    private double? processStartedAt;
+    private readonly ReceiverRestartBudget restartBudget = new();
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
 
     // Touched only on the UDP thread or an Android phone's reading thread, under `streamGate`.
     // (Only one of them carries video at a time: uxplay is stopped while an Android phone has the
     // slot.)
     private readonly object streamGate = new();
+    /// <summary>The connection's recording session and the token for queued video updates.
+    /// Changes on the UI thread under `streamGate`, even when the receiver process stays the same.</summary>
+    private int streamSession;
+    /// <summary>Only this receiver may deliver RTP. Old socket callbacks can outlive a stop.</summary>
+    private int? rtpGeneration;
     private readonly Depacketizer depacketizer = new();
     private readonly StreamMeter meter = new();
     private int lostPacketsCounted;
@@ -194,40 +205,35 @@ internal sealed class Slot : Observable
     /// <summary>The Android phone's codec, read from its keyframes.</summary>
     private VideoCodec castStreamCodec = VideoCodec.H264;
     private double lastLatencyReport;
-    // Written on the UDP thread, read by the UI thread's callbacks; a stale read only delays one.
-    private volatile bool receiving;
-
-    public Slot(SlotConfig config)
+    public Slot(SlotConfig config, Action<Task> trackRecordingFinish)
     {
         Config = config;
+        this.trackRecordingFinish = trackRecordingFinish;
         Renderer.OnPicture = picture =>
         {
             lock (recorderGate) recorder?.Append(picture, picture.RtpTimestamp, Clock.Now);
         };
         // Which decoder the video is on, said once in the log (on the UDP thread, so through the dispatcher).
-        Renderer.Notice = message => dispatcher.BeginInvoke(() => Append(message));
+        Renderer.Notice = message =>
+        {
+            int session = streamSession;
+            dispatcher.BeginInvoke(() => { if (streamSession == session) Append(message); });
+        };
     }
 
     /// <param name="freshLog">false when restarting after a disconnect, to keep what led up to it.</param>
     public void Start(string uxplay, bool freshLog = true)
     {
-        if (process != null) return;
+        if (process != null || watchdog != null) return;
         int currentGeneration = ++generation;
         uxplayPath = uxplay;
         if (freshLog)
         {
+            restartBudget.Reset();
             Log.Clear();
             OpenLogFile();
         }
-        lock (streamGate)
-        {
-            depacketizer.Reset();
-            meter.Reset();
-            // The depacketizer's loss count runs on across resets: count only losses from here.
-            lostPacketsCounted = depacketizer.LostPackets;
-        }
-
-        var newReceiver = new UdpReceiver(Config.RtpPort, Handle);
+        var newReceiver = new UdpReceiver(Config.RtpPort, (bytes, count) => Handle(bytes, count, currentGeneration));
         try
         {
             newReceiver.Start();
@@ -238,7 +244,7 @@ internal sealed class Slot : Observable
             return;
         }
         receiver = newReceiver;
-        receiving = true;
+        lock (streamGate) rtpGeneration = currentGeneration;
 
         var arguments = Config.UxPlayArguments(MaxFrameRate, AllowedDevices, SharpPicture, Settings.Current.ReceiverTagValue());
         var newProcess = new ReceiverProcess(uxplay, arguments,
@@ -250,14 +256,11 @@ internal sealed class Slot : Observable
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException)
         {
-            receiving = false;
-            receiver.Stop();
-            receiver = null;
             Fail($"Couldn't start uxplay: {error.Message}");
             return;
         }
         process = newProcess;
-        processStartedAt = DateTime.Now;
+        processStartedAt = Clock.Now;
         StartCastServer();
         StartWatchdog();
         Append("Started: uxplay " + string.Join(' ', arguments.Select(argument => argument.Contains(' ') ? $"\"{argument}\"" : argument)));
@@ -267,31 +270,65 @@ internal sealed class Slot : Observable
 
     public void Stop()
     {
-        // A recording carries on into the next connection, in a new file.
-        lock (recorderGate) recorder?.EndFile();
         generation++;
         watchdog?.Stop();
         watchdog = null;
-        lastSignOfLifeAt = null;
         process?.Stop();
         process = null;
+        StopRtp();
+        ResetStream();
+        castPhoneChecking = null;
+        ClosePairingCode();
         castServer?.Stop();
         castServer = null;
         castPhone = null;
-        castPhoneChecking = null;
-        // Once this returns, no more of the Android phone's video reaches the renderer.
-        lock (streamGate) streamingPhone = null;
-        receiving = false;
+        castPhoneHello = null;
+        PhoneTurns = null;
+        PhoneName = null;
+        State = SlotState.Stopped;
+    }
+
+    private void StopRtp()
+    {
+        lock (streamGate) rtpGeneration = null;
         receiver?.Stop();
         receiver = null;
-        Renderer.Reset();
+    }
+
+    /// <summary>Ends the old stream while leaving the recording armed and the phone's display name in place.</summary>
+    private void ResetStream(string? nextName = null, string? nextDeviceId = null)
+    {
+        string sourceName = nextName ?? PhoneName ?? Config.LastPhoneName ?? Name;
+        lock (streamGate)
+        {
+            streamSession++;
+            streamingPhone = null;
+            depacketizer.Reset();
+            meter.Reset();
+            lostPacketsCounted = depacketizer.LostPackets;
+            lastNotified = 0;
+            lastDimensions = null;
+            lastLatencyReport = 0;
+            castStreamCodec = VideoCodec.H264;
+            Renderer.Reset();
+            lock (recorderGate)
+            {
+                if (recorder != null)
+                {
+                    recorder.EndFile();
+                    recorder.Source = new RecordingSource(sourceName, nextDeviceId ?? "", streamSession);
+                }
+            }
+        }
+        recordingDeviceId = nextDeviceId;
         Stats.ClearStream();
+        Stats.Decoder = null;
+        lastSignOfLifeAt = null;
+        pausedAt = null;
         LastFrameAt = null;
         HasPicture = false;
         VideoSize = null;
-        PhoneName = null;
         ConnectedSince = null;
-        State = SlotState.Stopped;
     }
 
     public void Restart(string uxplay)
@@ -309,13 +346,10 @@ internal sealed class Slot : Observable
 
     private void Fail(string message)
     {
-        // A slot that can't run takes no Android phones either: it would let one connect, then
-        // never show its picture. Restart starts listening again.
-        castServer?.Stop();
-        castServer = null;
-        castPhone = null;
-        castPhoneChecking = null;
-        lock (streamGate) streamingPhone = null;
+        // Close the stream and any pairing window before leaving the tile Failed.
+        string? phone = PhoneName;
+        Stop();
+        PhoneName = phone;
         listing?.SetRegistered(false);
         FailureMessage = message;
         Changed(nameof(FailureMessage));
@@ -484,7 +518,7 @@ internal sealed class Slot : Observable
     {
         if (RecordingSince != null) return;
         var newRecorder = new SlotRecorder(SaveFolders.Recordings,
-            new RecordingSource(PhoneName ?? Config.LastPhoneName ?? Name, recordingDeviceId, generation));
+            new RecordingSource(PhoneName ?? Config.LastPhoneName ?? Name, recordingDeviceId ?? "", streamSession));
         newRecorder.OnError = message => dispatcher.BeginInvoke(() =>
         {
             Append($"Recording: {message}");
@@ -517,8 +551,7 @@ internal sealed class Slot : Observable
         lock (recorderGate) return ReferenceEquals(recorder, candidate);
     }
 
-    /// <param name="wait">true when quitting, so the file is complete before the app exits.</param>
-    public void StopRecording(bool wait = false)
+    public void StopRecording()
     {
         if (RecordingSince == null) return;
         SlotRecorder? finished;
@@ -527,22 +560,19 @@ internal sealed class Slot : Observable
             finished = recorder;
             recorder = null;
         }
-        if (finished != null)
-        {
-            if (wait) finished.Close();
-            else Task.Run(finished.Close);
-        }
+        if (finished != null) trackRecordingFinish(Task.Run(finished.Close));
         RecordingSince = null;
         Append("Recording stopped");
     }
 
     // MARK: UDP thread
 
-    private void Handle(byte[] datagram, int count)
+    private void Handle(byte[] datagram, int count, int receiverGeneration)
     {
         if (RtpPacket.Parse(datagram.AsSpan(0, count)) is not { } packet) return;
         lock (streamGate)
         {
+            if (rtpGeneration != receiverGeneration) return;
             var frames = depacketizer.Push(packet);
             double arrivedAt = Clock.Now;
             meter.Packet(packet.Payload.Length, depacketizer.LostPackets - lostPacketsCounted, arrivedAt);
@@ -570,7 +600,8 @@ internal sealed class Slot : Observable
             {
                 lastLatencyReport = arrivedAt;
                 double latency = arrivedAt - captureMicros / 1e6;
-                dispatcher.BeginInvoke(() => Stats.RecordLatency(latency));
+                int session = streamSession;
+                dispatcher.BeginInvoke(() => { if (streamSession == session) Stats.RecordLatency(latency); });
             }
         }
     }
@@ -578,6 +609,7 @@ internal sealed class Slot : Observable
     /// <summary>Under `streamGate`: decodes frames from either kind of phone and keeps the tile up to date.</summary>
     private void Deliver(IReadOnlyList<VideoFrame> frames, double arrivedAt)
     {
+        int session = streamSession;
         bool rendered = false;
         foreach (var frame in frames)
         {
@@ -590,7 +622,12 @@ internal sealed class Slot : Observable
             {
                 // FFmpeg missing or unable to open a decoder: say so once rather than for every frame.
                 string message = error.Message;
-                dispatcher.BeginInvoke(() => { if (State != SlotState.Failed) { Append($"Can't decode the video: {message}"); Fail($"Can't decode the video: {message}"); } });
+                dispatcher.BeginInvoke(() =>
+                {
+                    if (streamSession != session || State == SlotState.Failed) return;
+                    Append($"Can't decode the video: {message}");
+                    Fail($"Can't decode the video: {message}");
+                });
                 return;
             }
             meter.Frame(arrivedAt, frame.IsKeyframe, shown ? Clock.Now - arrivedAt : null);
@@ -602,7 +639,7 @@ internal sealed class Slot : Observable
             string? decoder = Renderer.DecoderDescription;
             dispatcher.BeginInvoke(() =>
             {
-                if (!receiving) return;
+                if (streamSession != session) return;
                 Stats.Stream = snapshot;
                 Stats.Codec = codec;
                 Stats.Decoder = decoder;
@@ -620,7 +657,7 @@ internal sealed class Slot : Observable
 
         dispatcher.BeginInvoke(() =>
         {
-            if (!receiving) return;
+            if (streamSession != session) return;
             LastFrameAt = DateTime.Now;
             HasPicture = true;
             if (dimensions is var (width, height))
@@ -779,18 +816,29 @@ internal sealed class Slot : Observable
             {
                 if (code is not int shown)
                 {
-                    OnPairingCode?.Invoke(null);
+                    if (pairingPhone == phone) ClosePairingCode();
                     return;
                 }
+                if (castPhoneChecking != phone) return;
+                pairingPhone = phone;
                 Append($"Pairing an Android phone: {hello.Name} ({hello.Model}), code shown on this PC");
                 OnPairingCode?.Invoke(new CastPairingPrompt(hello.Name, hello.Model, shown,
                     () => phone.Refuse("Pairing was cancelled on the computer.")));
             }),
             result => dispatcher.BeginInvoke(() =>
             {
-                if (castPhoneChecking == phone) castPhoneChecking = null;
+                if (castPhoneChecking != phone) return;
+                castPhoneChecking = null;
+                if (pairingPhone == phone) ClosePairingCode();
                 CastPhoneReady(hello, phone, result);
             }));
+    }
+
+    private void ClosePairingCode()
+    {
+        if (pairingPhone == null) return;
+        pairingPhone = null;
+        OnPairingCode?.Invoke(null);
     }
 
     /// <summary>The phone is through pairing or the handshake (or needed neither): it takes the slot,
@@ -822,14 +870,10 @@ internal sealed class Slot : Observable
         generation++;
         process?.Stop();
         process = null;
-        lock (streamGate)
-        {
-            depacketizer.Reset();
-            castStreamCodec = VideoCodec.H264;
-            streamingPhone = phone;
-        }
+        StopRtp();
+        ResetStream();
         Apply(new UxPlayEvent.ClientConnecting(hello.Name, hello.Model, hello.DeviceId));
-        lastSignOfLifeAt = DateTime.Now;
+        lock (streamGate) streamingPhone = phone;
         phone.Accept(new CastWelcome(Name, MaxFrameRate, SharpPicture));
     }
 
@@ -838,23 +882,10 @@ internal sealed class Slot : Observable
     private void CastPhoneLeft(CastConnection phone)
     {
         if (phone == castPhoneChecking) castPhoneChecking = null;
+        if (phone == pairingPhone) ClosePairingCode();
         if (phone != castPhone) return;
-        // The next phone can take this slot before the delayed receiver restart runs.
-        lock (streamGate)
-        {
-            streamingPhone = null;
-            Renderer.Reset();
-        }
-        lock (recorderGate) recorder?.EndFile();
-        HasPicture = false;
-        LastFrameAt = null;
-        VideoSize = null;
-        castPhone = null;
-        PhoneTurns = null;
         Append($"{PhoneName ?? "The Android phone"} disconnected");
-        ConnectedSince = null;
-        if (State is not (SlotState.Waiting or SlotState.Disconnected)) PhoneDropped();
-        else RestartReceiverSoon();
+        PhoneDropped();
     }
 
     // MARK: UI thread
@@ -915,14 +946,17 @@ internal sealed class Slot : Observable
         switch (uxplayEvent)
         {
             case UxPlayEvent.ClientConnecting(var name, var model, var deviceId):
-                // The decoder needs no reset here: a new stream starts with new parameter sets.
-                lastSignOfLifeAt = null;
+                // The first request may arrive after video. Only a change of known phone ends
+                // this stream; its first request just supplies the recording's source metadata.
+                if (recordingDeviceId != null && (recordingDeviceId != deviceId || PhoneName != name))
+                    ResetStream(name, deviceId);
+                var now = DateTime.Now;
                 PhoneName = name;
-                ConnectedSince = DateTime.Now;
+                ConnectedSince ??= now;
                 recordingDeviceId = deviceId;
                 lock (recorderGate)
                 {
-                    if (recorder != null) recorder.Source = new RecordingSource(name, deviceId, generation);
+                    if (recorder != null) recorder.Source = new RecordingSource(name, deviceId, streamSession);
                 }
                 Stats.PhoneModel = model.Length == 0 ? null : PhoneModels.Name(model);
                 LookUpModelName(model);
@@ -936,10 +970,12 @@ internal sealed class Slot : Observable
                     Changed(nameof(Config));
                     OnConfigChanged?.Invoke();
                 }
-                State = SlotState.Connecting;
+                if (HasPicture) lastSignOfLifeAt = now;
+                State = HasPicture ? SlotState.Live : SlotState.Connecting;
                 break;
             case UxPlayEvent.StreamStarted:
-                if (State is SlotState.Connecting or SlotState.Paused or SlotState.Disconnected) State = SlotState.Live;
+                if (State == SlotState.Paused || (HasPicture && State is (SlotState.Connecting or SlotState.Disconnected)))
+                    State = SlotState.Live;
                 break;
             case UxPlayEvent.StreamPaused:
                 pausedAt = DateTime.Now;
@@ -947,7 +983,6 @@ internal sealed class Slot : Observable
                 break;
             case UxPlayEvent.OpenConnections(0):
             case UxPlayEvent.LostConnection:
-                ConnectedSince = null;
                 if (State is not (SlotState.Waiting or SlotState.Disconnected)) PhoneDropped();
                 break;
             case UxPlayEvent.Heartbeat:
@@ -982,36 +1017,42 @@ internal sealed class Slot : Observable
             State = SlotState.Live;
             return;
         }
-        if (lastSignOfLifeAt is not DateTime last || State is not (SlotState.Live or SlotState.Paused or SlotState.Connecting)
-            || DateTime.Now - last <= SilenceLimit) return;
-        Append($"No check-in or video from the phone for {SilenceLimit.TotalSeconds:0} seconds; treating it as disconnected");
-        ConnectedSince = null;
+        if (!CarriesPhoneFrames) return;
+        // A request alone starts the longer clock. A check-in or a picture switches to the
+        // normal silence limit. Receiver start/pause messages don't count as check-ins.
+        var limit = lastSignOfLifeAt == null ? ConnectingSilenceLimit : SilenceLimit;
+        if ((lastSignOfLifeAt ?? ConnectedSince) is not DateTime last || DateTime.Now - last < limit) return;
+        Append($"No check-in or video from the phone for {limit.TotalSeconds:0} seconds; treating it as disconnected");
         PhoneDropped();
     }
 
     private void PhoneDropped()
     {
-        bool wasMirroring = State is SlotState.Live or SlotState.Paused or SlotState.Connecting;
+        bool wasMirroring = CarriesPhoneFrames;
+        ResetStream();
+        castPhone = null;
+        castPhoneHello = null;
+        PhoneTurns = null;
         State = SlotState.Disconnected;
         RestartReceiverSoon();
         if (wasMirroring) OnPhoneDropped?.Invoke();
     }
 
     /// <summary>
-    /// After a phone disconnects, uxplay sometimes fails to rebuild its video output, and the next
-    /// connection then gets no video at all. So each disconnect gets a fresh uxplay. The tile keeps
-    /// saying Disconnected, and the slot's name comes back on the phone within a second or two.
-    /// This also clears the last picture, so a new connection never shows a stale frame.
+    /// After a phone disconnects, uxplay sometimes fails to rebuild its video output. Start a fresh
+    /// receiver after a moment if the slot is still disconnected from that same drop.
     /// </summary>
     private void RestartReceiverSoon()
     {
         int currentGeneration = generation;
+        int droppedSession = streamSession;
         // A moment for uxplay to finish logging the disconnect.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
-            if (generation != currentGeneration || State != SlotState.Disconnected || uxplayPath == null) return;
+            if (generation != currentGeneration || streamSession != droppedSession
+                || State != SlotState.Disconnected || uxplayPath == null) return;
             string? phone = PhoneName;
             Append("Restarting the receiver so the next connection starts fresh");
             Stop();
@@ -1052,19 +1093,13 @@ internal sealed class Slot : Observable
     {
         Append($"uxplay exited with status {status}");
         process = null;
-        receiving = false;
-        receiver?.Stop();
-        receiver = null;
-        // A receiver that ran a while and quit by itself, most often crashing as a phone
-        // disconnects, gets replaced like after any disconnect. One that quits within seconds of
-        // starting is shown as failed rather than restarted over and over.
-        bool ranAWhile = processStartedAt is DateTime started && (DateTime.Now - started).TotalSeconds > 5;
-        if (!ranAWhile || uxplayPath == null)
+        double now = Clock.Now;
+        if (uxplayPath == null || processStartedAt is not double started || !restartBudget.AllowRestart(now, now - started))
         {
             Fail($"The receiver stopped (exit status {status}). Use Restart, or check the log.");
             return;
         }
-        bool wasMirroring = State is SlotState.Live or SlotState.Paused or SlotState.Connecting;
+        bool wasMirroring = CarriesPhoneFrames;
         string? phone = PhoneName;
         Append("Starting a fresh receiver");
         Stop();
@@ -1080,7 +1115,7 @@ internal sealed class Slot : Observable
     /// <summary>Stops everything for good, when the app quits.</summary>
     public void Shutdown()
     {
-        StopRecording(wait: true);
+        StopRecording();
         // Not SetObsFeed(false): the feed is still on in the saved settings, for next time.
         Renderer.OnShow = null;
         spoutFeed?.Stop();

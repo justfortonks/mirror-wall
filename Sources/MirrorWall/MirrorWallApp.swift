@@ -272,12 +272,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         shutDown()
     }
 
-    /// Finishes recordings (waiting, so each file is complete) and stops the receivers and feeds.
+    /// Stops the receivers and feeds and gives all pending movie files time to finish.
     private func shutDown() {
         store.prepareForTermination()
-        store.stopAllRecordings(wait: true)
+        store.stopAllRecordings()
         store.stopAll()
         WindowFeedStore.shared.stopAll()
+        SlotRecorder.waitForFinishes()
     }
 
     /// Clicking the Dock icon brings back the main window, even when it's minimized and slots'

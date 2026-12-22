@@ -468,9 +468,8 @@ final class SlotStore: ObservableObject {
         objectWillChange.send()
     }
 
-    /// - Parameter wait: true when quitting, so every file is complete before the app exits.
-    func stopAllRecordings(wait: Bool = false) {
-        slots.forEach { $0.stopRecording(wait: wait) }
+    func stopAllRecordings() {
+        slots.forEach { $0.stopRecording() }
         objectWillChange.send()
     }
 

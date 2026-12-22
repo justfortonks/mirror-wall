@@ -152,12 +152,19 @@ final class SlotRecorder {
         return output
     }
 
-    /// Finishes the current file but keeps recording: the next picture starts a new one.
-    func endFile(wait: Bool = false) {
-        endFile(at: Double(DispatchTime.now().uptimeNanoseconds) / 1e9, wait: wait)
+    /// A file can still be finishing after its recorder or slot has gone away.
+    private static let finishing = DispatchGroup()
+
+    static func waitForFinishes() {
+        _ = finishing.wait(timeout: .now() + 5)
     }
 
-    private func endFile(at arrival: Double, wait: Bool = false) {
+    /// Finishes the current file but keeps recording: the next picture starts a new one.
+    func endFile() {
+        endFile(at: Double(DispatchTime.now().uptimeNanoseconds) / 1e9)
+    }
+
+    private func endFile(at arrival: Double) {
         guard let writer, let input else { return }
         self.writer = nil
         self.input = nil
@@ -168,13 +175,11 @@ final class SlotRecorder {
         input.markAsFinished()
         // Keep the last picture on screen until now, e.g. through a still screen that sent no frames.
         writer.endSession(atSourceTime: CMTime(seconds: clock.time(atArrival: arrival), preferredTimescale: Self.timescale))
-        let done = DispatchSemaphore(value: 0)
+        Self.finishing.enter()
         writer.finishWriting { [weak self] in
+            defer { Self.finishing.leave() }
             if writer.status == .failed { self?.fail(writer) }
-            done.signal()
         }
-        // When the app is quitting, wait so the file is complete before it exits.
-        if wait { _ = done.wait(timeout: .now() + 3) }
     }
 
     private func startFile(side: Int, format: OSType, at arrival: Double) {

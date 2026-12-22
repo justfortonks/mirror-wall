@@ -133,9 +133,10 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   screen live. iOS itself ends Screen Mirroring after about a minute with the screen off; the tile then says
   Disconnected, and the phone has to pick the slot again in Screen Mirroring (only the phone can
   start AirPlay). A phone on a charger may just go quiet instead of ending the session;
-  the tile says Disconnected once it has gone 10 seconds without checking in.
-  After any disconnect the slot restarts its receiver (uxplay sometimes fails to restart its
-  video output on its own), so the slot's name disappears from Screen Mirroring for a second or two. To keep a phone on the wall, set Auto-Lock to Never and keep it charging.
+  the tile says Disconnected after 10 seconds without a check-in or video. A new connection that
+  has sent neither gets 30 seconds. Disconnecting clears the video right away. The slot restarts
+  its receiver about a second later if no phone has reconnected, since uxplay sometimes fails to
+  restart its video output on its own. To keep a phone on the wall, set Auto-Lock to Never and keep it charging.
 - **Stats for Nerds** (View menu, or ⌥⌘I) puts each stream's numbers over its
   tile in the main window; the slots' own windows stay clean for OBS. It shows the phone model and
   codec, picture size, frames and bitrate per second, latency, network round trip, frame jitter,
@@ -174,10 +175,11 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   it has them rather than their bursty arrival. The tile shows ● REC and the time (on the wall only,
   never in recordings, own windows, the Stage or OBS), and "⚠ REC … · not saving" in orange while a
   problem keeps the file from being written. A recording
-  continues across disconnects. Each connection gets a new file. A returning phone with the same
-  name and device ID continues the series ("… part 2"). A different phone starts its own series,
-  even if both phones use the same display name. Video only: the
-  receivers run without audio. Quitting the app finishes any recording properly.
+  continues across disconnects. Each connection gets a new file. When a returning phone's name
+  and device ID are known as the file opens, it continues the series ("… part 2"). A different
+  phone starts its own series, even if both phones use the same display name. The receivers run
+  without audio, so recordings contain video only. Quitting gives pending recording files up to
+  five seconds to finish, including files from recordings that were already stopped.
 - **Frame rate:** View › Frame Rate Limit asks phones for at most 30 (uxplay's default) or 60
   frames a second. A phone may still send fewer. Changing it restarts the receivers, so phones
   have to reconnect. 60 roughly doubles the data while the screen is busy.
@@ -193,10 +195,9 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   608×1080. It's about four times the pixels, so expect more Wi-Fi traffic. A phone that can't
   do H.265 still sends H.264; the app reads which from the stream. Changing it restarts the
   receivers, so phones have to reconnect. Recordings are saved the same way, at the larger size.
-  If a receiver quits by itself after running a while, the slot starts a fresh one and shows
-  Disconnected, as after any disconnect. (uxplay on macOS used to skip rebuilding its video
-  pipeline from a receiver's second disconnect on, which in this mode crashed it; the app now
-  runs it with `-nc no` so it rebuilds every time.)
+  If a receiver quits by itself after running for more than five seconds, the slot tries a fresh
+  one. It makes up to five of these automatic restarts in two minutes, then shows the failure and
+  points to **Restart** and the log. A manual or settings-driven restart clears this count.
 - DRM-protected video (Netflix, Apple TV app, etc.) shows black. That's AirPlay, not a bug.
 
 ## Android phones
