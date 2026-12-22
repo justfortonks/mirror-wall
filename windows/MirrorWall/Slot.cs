@@ -491,6 +491,7 @@ internal sealed class Slot : Observable
             // A recording already stopped can still report finishing its last file.
             if (IsCurrent(newRecorder)) RecordingError = message;
         });
+        newRecorder.OnNotice = message => dispatcher.BeginInvoke(() => Append($"Recording: {message}"));
         newRecorder.OnRecovered = () => dispatcher.BeginInvoke(() =>
         {
             if (!IsCurrent(newRecorder)) return;
@@ -501,7 +502,7 @@ internal sealed class Slot : Observable
         {
             recorder = newRecorder;
             // Start with the picture on screen now: a still screen sends nothing until it changes.
-            if (Renderer.CurrentPicture() is { } picture)
+            if (State is (SlotState.Live or SlotState.Paused) && Renderer.CurrentPicture() is { } picture)
             {
                 newRecorder.Append(picture, null, Clock.Now);
                 picture.Release();

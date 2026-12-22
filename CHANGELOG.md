@@ -5,6 +5,16 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 21, 2026: Windows recordings use the graphics card
+
+- Windows checks which H.264 encoders can record at the phone's size, tries the graphics card
+  first, and uses the processor when needed. Each slot's log names the encoder and counts
+  pictures left out if recording falls behind.
+- Recordings get keyframes about every two seconds while pictures are arriving. Disconnecting
+  finishes the file even with pictures backed up, and starting a recording during a reconnect
+  waits for the new phone's picture.
+- A full or disconnected recording drive now reports a save error without crashing Mirror Wall.
+
 ## December 19, 2026: Windows decodes video on the graphics card
 
 - Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
