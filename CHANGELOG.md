@@ -46,6 +46,16 @@ if it hasn't been released yet.
 - **Sharper Picture** falls back to H.264. **Keep the screen on** applies at once, and rotating
   during Android's permission prompt no longer drops the share.
 
+## December 21, 2026: Windows recordings use the graphics card
+
+- Windows checks which H.264 encoders can record at the phone's size, tries the graphics card
+  first, and uses the processor when needed. Each slot's log names the encoder and counts
+  pictures left out if recording falls behind.
+- Recordings get keyframes about every two seconds while pictures are arriving. Disconnecting
+  finishes the file even with pictures backed up, and starting a recording during a reconnect
+  waits for the new phone's picture.
+- A full or disconnected recording drive now reports a save error without crashing Mirror Wall.
+
 ## December 21, 2026: a switch for GPU decoding
 
 - There's now a switch, **Decode video on the GPU**, in Settings › General › Video on Mac and
