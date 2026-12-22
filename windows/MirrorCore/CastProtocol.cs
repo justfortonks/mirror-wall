@@ -84,8 +84,8 @@ public sealed record CastHello
 }
 
 /// <summary>The keys a phone offers in its hello (version 2). Mirror Wall answers with
-/// <see cref="CastSecure"/> when it requires pairing, when the phone does, or when the two are
-/// already paired; otherwise it answers welcome as before.</summary>
+/// <see cref="CastSecure"/> when it requires pairing, when the phone does, or when it has the
+/// phone's key or device ID saved.</summary>
 public sealed record CastHelloSecure
 {
     /// <summary>The phone's long-term public key (65-byte uncompressed P-256 point), base64.</summary>
@@ -94,7 +94,7 @@ public sealed record CastHelloSecure
     /// <summary>A one-time public key for this connection, base64.</summary>
     [JsonPropertyName("ephemeral")]
     public string Ephemeral { get; init; } = "";
-    /// <summary>The phone asks for a secure connection (Mirror Wall Cast 0.208 sent this from a switch it has since dropped).</summary>
+    /// <summary>The phone asks for a secure connection.</summary>
     [JsonPropertyName("require")]
     public bool? Require { get; init; }
     /// <summary>The computers the phone is paired with: each key's fingerprint, base64.</summary>
@@ -120,7 +120,7 @@ public sealed record CastSecure
     /// <summary>Its signature (DER, base64) over the first transcript.</summary>
     [JsonPropertyName("signature")]
     public string Signature { get; init; } = "";
-    /// <summary>Whether the computer already knows this phone. If not, pairing comes next.</summary>
+    /// <summary>Whether both sides remember each other. If not, pairing comes next.</summary>
     [JsonPropertyName("paired")]
     public bool Paired { get; init; }
     /// <summary>The computer's name, shown on the phone while pairing.</summary>
@@ -350,12 +350,21 @@ public sealed class CastStreamException : Exception
 /// <summary>
 /// Splits a Mirror Wall Cast byte stream into messages, however the bytes arrive.
 ///
-/// Not thread-safe: feed it from one thread.
+/// Feed it from one thread. The payload limit can be changed from another thread.
 /// </summary>
 public sealed class CastReader
 {
     /// <summary>No picture comes anywhere near this; anything bigger means the stream is out of step.</summary>
     public const int MaxPayload = 16 << 20;
+    private volatile int payloadLimit;
+    public int PayloadLimit
+    {
+        get => payloadLimit;
+        set => payloadLimit = value;
+    }
+
+    public CastReader(int payloadLimit = MaxPayload) => this.payloadLimit = payloadLimit;
+
     private byte[] buffer = new byte[64 * 1024];
 
     /// <summary>The last hello's payload exactly as it came, which a secure connection's transcript covers.</summary>
@@ -374,7 +383,7 @@ public sealed class CastReader
         {
             byte type = buffer[start];
             uint length = BinaryPrimitives.ReadUInt32BigEndian(buffer.AsSpan(start + 1, 4));
-            if (length > MaxPayload) throw new CastStreamException($"a message of {length} bytes");
+            if (length > PayloadLimit) throw new CastStreamException($"a message of {length} bytes");
             if (end - start < 5 + (int)length) break;
             var payload = buffer.AsSpan(start + 5, (int)length);
             start += 5 + (int)length;

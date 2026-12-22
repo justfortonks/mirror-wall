@@ -195,7 +195,7 @@ struct SettingsView: View {
             } header: {
                 Text("Who can mirror")
             } footer: {
-                SettingNote("Off: any phone on your network can mirror. Changing this restarts the slots.", more: "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
+                SettingNote("Off: any phone on your network can mirror. Changing this restarts the slots. A device can fake a ticked phone's ID; for Android phones, Require pairing stops that.", more: "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
             }
 
             Section {

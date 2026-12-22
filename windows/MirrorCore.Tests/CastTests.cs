@@ -8,6 +8,73 @@ namespace MirrorWall.Core.Tests;
 public class CastProtocolTests
 {
     [Fact]
+    public void ConnectionDecisionWithoutUsableOffer()
+    {
+        var legacy = new CastHello("HC50", "Zebra", "phone");
+        var legacyWithOffer = legacy with
+        {
+            Secure = new CastHelloSecure { Key = "phone key", Ephemeral = "ephemeral", Require = true },
+        };
+        var modernWithoutOffer = legacy with { Protocol = 3 };
+        var pairedKeys = new HashSet<string> { "phone key" };
+        var pairedDeviceIds = new HashSet<string> { "phone" };
+        foreach (var hello in new[] { legacy, legacyWithOffer, modernWithoutOffer })
+        {
+            Assert.Equal(CastSecurity.ConnectionDecision.Plain,
+                CastSecurity.DecideConnection(hello, false, pairedKeys, new HashSet<string>(), "computer"));
+            Assert.Equal(CastSecurity.ConnectionDecision.PairedPhoneRequiresEncryption,
+                CastSecurity.DecideConnection(hello, false, pairedKeys, pairedDeviceIds, "computer"));
+            Assert.Equal(CastSecurity.ConnectionDecision.PairingRequired,
+                CastSecurity.DecideConnection(hello, true, pairedKeys, pairedDeviceIds, "computer"));
+        }
+    }
+
+    [Fact]
+    public void ConnectionDecisionWithOffer()
+    {
+        static CastSecurity.ConnectionDecision Decide(bool requirePairing = false, bool? phoneRequires = null,
+            bool held = false, List<string>? known = null, bool savedId = false)
+        {
+            var offer = new CastHelloSecure { Key = "phone key", Ephemeral = "ephemeral", Require = phoneRequires, Known = known };
+            var hello = new CastHello("HC50", "Zebra", "phone", protocol: 2) { Secure = offer };
+            var pairedKeys = held ? new HashSet<string> { "phone key" } : new HashSet<string>();
+            var pairedDeviceIds = savedId ? new HashSet<string> { "phone" } : new HashSet<string>();
+            return CastSecurity.DecideConnection(hello, requirePairing, pairedKeys, pairedDeviceIds, "computer");
+        }
+
+        Assert.Equal(CastSecurity.ConnectionDecision.Plain, Decide());
+        Assert.Equal(CastSecurity.ConnectionDecision.Plain, Decide(phoneRequires: false, known: ["computer"]));
+        Assert.Equal(CastSecurity.ConnectionDecision.SecureUnpaired, Decide(requirePairing: true));
+        Assert.Equal(CastSecurity.ConnectionDecision.SecureUnpaired, Decide(phoneRequires: true)); // Mirror Wall Cast 0.208
+        Assert.Equal(CastSecurity.ConnectionDecision.SecureUnpaired, Decide(held: true)); // missing known
+        Assert.Equal(CastSecurity.ConnectionDecision.SecureUnpaired, Decide(held: true, known: []));
+        Assert.Equal(CastSecurity.ConnectionDecision.SecureUnpaired, Decide(held: true, known: ["other computer"]));
+        Assert.Equal(CastSecurity.ConnectionDecision.SecurePaired, Decide(held: true, known: ["other computer", "computer"]));
+        Assert.Equal(CastSecurity.ConnectionDecision.SecureUnpaired, Decide(known: ["computer"], savedId: true)); // new key
+    }
+
+    [Fact]
+    public void ReaderPayloadLimitCanBeRaisedWhenSlotAcceptsPhone()
+    {
+        const int limit = 64 << 10;
+        var atLimit = new CastMessage.Log(new byte[limit]);
+        var overLimit = new CastMessage.Log(new byte[limit + 1]);
+        var encoded = overLimit.Encoded();
+
+        var reader = new CastReader(payloadLimit: limit);
+        Assert.Equal(atLimit, Assert.Single(reader.Push(atLimit.Encoded())));
+        Assert.Empty(reader.Push(encoded.AsSpan(0, 4)));
+        var error = Assert.Throws<CastStreamException>(() => reader.Push(encoded.AsSpan(4, 1)));
+        Assert.Equal("a message of 65537 bytes", error.Message);
+
+        var accepted = new CastReader(payloadLimit: limit);
+        Assert.Empty(accepted.Push(encoded.AsSpan(0, 4)));
+        accepted.PayloadLimit = CastReader.MaxPayload;
+        Assert.Equal(overLimit, Assert.Single(accepted.Push(encoded.AsSpan(4))));
+        Assert.Equal(overLimit, Assert.Single(new CastReader().Push(encoded)));
+    }
+
+    [Fact]
     public void RoundTripsEveryMessageOneByteAtATime()
     {
         var messages = new List<CastMessage>

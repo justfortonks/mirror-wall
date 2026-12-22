@@ -336,7 +336,8 @@ final class SlotStore: ObservableObject {
     // MARK: - Android pairing
 
     private var castTrust: CastTrust {
-        CastTrust(requirePairing: requireCastPairing, pairedKeys: Set(pairedPhones.map(\.key)))
+        CastTrust(requirePairing: requireCastPairing, pairedKeys: Set(pairedPhones.map(\.key)),
+                  pairedDeviceIDs: Set(pairedPhones.map(\.deviceID)))
     }
 
     /// Applies to Android phones that connect from now on; phones sharing now carry on.
@@ -501,6 +502,7 @@ final class SlotStore: ObservableObject {
 
     func remove(_ slot: Slot) {
         slot.stop()
+        pairingWindows.removeValue(forKey: slot.id)?.dismiss()
         // A Direct Connection receiver can still write the list on its way out.
         ReceiverProcess.stops.beforeRelaunch { [self] in
             guard slots.contains(where: { $0 === slot }) else { return }

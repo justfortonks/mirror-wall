@@ -182,7 +182,7 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(onlyTicked);
         if (store.KnownPhones.Count == 0) Hint("Phones appear here once they've mirrored to this PC.");
         foreach (var phone in store.KnownPhones) content.Children.Add(PhoneRow(phone));
-        Note("Off: any phone on your network can mirror. Changing this restarts the slots.", "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.");
+        Note("Off: any phone on your network can mirror. Changing this restarts the slots. A device can fake a ticked phone's ID; for Android phones, Require pairing stops that.", "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.");
 
         Header("Android phones");
         var androidQr = new CheckBox { Content = "Show a QR code on empty slots", IsChecked = store.ShowsAndroidQr };

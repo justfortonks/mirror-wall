@@ -104,6 +104,7 @@ final class Slot: ObservableObject, Identifiable {
     private var recorder: SlotRecorder?
     private let recorderLock = NSLock()
     private var receiver: UDPReceiver?
+    private let requestPairingCooldown = RequestPairingCooldown()
     /// Listens for Android phones (Mirror Wall Cast) while the slot runs.
     private var castServer: CastServer?
     /// The Android phone that has the slot, if any. While one does, the slot's uxplay is stopped
@@ -647,7 +648,9 @@ final class Slot: ObservableObject, Identifiable {
     // MARK: - Android phones (Mirror Wall Cast)
 
     private func startCastServer() {
-        let server = CastServer(port: config.castPort, name: config.name) { [weak self] phone in
+        let server = CastServer(
+            port: config.castPort, name: config.name, requestPairingCooldown: requestPairingCooldown
+        ) { [weak self] phone in
             self?.castPhoneConnected(phone)
         }
         do {
@@ -733,10 +736,6 @@ final class Slot: ObservableObject, Identifiable {
             phone.refuse("\(name) is showing another phone.")
             return
         }
-        guard castPhoneChecking == nil else {
-            phone.refuse("\(name) is pairing with another phone. Try again in a minute.")
-            return
-        }
         if state == .connecting || state == .live || state == .paused {
             phone.refuse("\(name) is showing \(phoneName ?? "another phone").")
             return
@@ -749,8 +748,20 @@ final class Slot: ObservableObject, Identifiable {
             phone.refuse("This phone isn't allowed on \(name). It can be allowed in Mirror Wall's Settings.")
             return
         }
+        let decision = castTrust.decision(for: hello)
+        if let checking = castPhoneChecking {
+            // A newcomer about to be turned away takes nobody's place.
+            let canReplace = decision != .pairedPhoneRequiresEncryption
+                && (!castTrust.requirePairing || decision == .secure(paired: true))
+            guard checking.makeWayForNewcomer(canReplacePairing: canReplace) else {
+                phone.refuse("\(name) is pairing with another phone. Try again in a minute.")
+                return
+            }
+            closePairingCode()
+        }
         castPhoneChecking = phone
-        phone.authenticate(hello, trust: castTrust, slotName: name, computerName: SlotStore.computerName ?? name, showCode: { [weak self, weak phone] code in
+        phone.authenticate(hello, decision: decision, requirePairing: castTrust.requirePairing,
+                           slotName: name, computerName: SlotStore.computerName ?? name, showCode: { [weak self, weak phone] code in
             guard let self, let phone else { return }
             guard let code else {
                 if self.pairingPhone === phone { self.closePairingCode() }
@@ -760,7 +771,7 @@ final class Slot: ObservableObject, Identifiable {
             self.pairingPhone = phone
             self.append("Pairing an Android phone: \(hello.name) (\(hello.model)), code shown on this Mac")
             self.onPairingCode?(CastPairingPrompt(phoneName: hello.name, phoneModel: hello.model, code: code) { [weak phone] in
-                phone?.refuse("Pairing was cancelled on the computer.")
+                phone?.cancelPairing()
             })
         }) { [weak self, weak phone] result in
             guard let self, let phone, self.castPhoneChecking === phone else { return }

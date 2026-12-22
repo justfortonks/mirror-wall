@@ -1,5 +1,18 @@
 package com.justfortonks.mirrorwall.cast
 
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+
+/** A connected Wi-Fi network Android isn't using as its default, if any. */
+internal fun ConnectivityManager.otherWifi(): Network? {
+    val active = activeNetwork
+    @Suppress("DEPRECATION")
+    return allNetworks.firstOrNull {
+        it != active && getNetworkCapabilities(it)?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true
+    }
+}
+
 internal object CastDiscovery {
     fun candidates(txt: ByteArray?, nsdHosts: List<String>): List<String> {
         val advertised = txt?.toString(Charsets.UTF_8)?.split(',').orEmpty()

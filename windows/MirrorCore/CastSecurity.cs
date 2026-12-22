@@ -22,6 +22,33 @@ public static class CastSecurity
     public const int NonceSize = 16;
     public const int CommitmentSize = 32;
 
+    public enum ConnectionDecision
+    {
+        Plain,
+        SecurePaired,
+        SecureUnpaired,
+        PairingRequired,
+        PairedPhoneRequiresEncryption,
+    }
+
+    /// <summary>A saved key or device ID keeps the connection encrypted. Only recognition on both
+    /// sides lets the phone skip the code; it still has to prove it holds the saved key.</summary>
+    public static ConnectionDecision DecideConnection(CastHello hello, bool requirePairing, IReadOnlySet<string> pairedKeys,
+        IReadOnlySet<string> pairedDeviceIds, string computerFingerprint)
+    {
+        bool knownDevice = pairedDeviceIds.Contains(hello.DeviceId);
+        if (hello.Protocol < 2 || hello.Secure is not { } offer)
+        {
+            if (requirePairing) return ConnectionDecision.PairingRequired;
+            if (knownDevice) return ConnectionDecision.PairedPhoneRequiresEncryption;
+            return ConnectionDecision.Plain;
+        }
+        bool held = pairedKeys.Contains(offer.Key);
+        if (!requirePairing && offer.Require != true && !held && !knownDevice) return ConnectionDecision.Plain;
+        return held && offer.Known?.Contains(computerFingerprint) == true
+            ? ConnectionDecision.SecurePaired : ConnectionDecision.SecureUnpaired;
+    }
+
     private static readonly byte[] TranscriptLabel = Encoding.ASCII.GetBytes("Mirror Wall Cast secure 1");
     private static readonly byte[] KeysLabel = Encoding.ASCII.GetBytes("Mirror Wall Cast keys 1");
     private static readonly byte[] PhoneLabel = Encoding.ASCII.GetBytes("Mirror Wall Cast pair phone");

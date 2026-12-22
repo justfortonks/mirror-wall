@@ -20,6 +20,21 @@ if it hasn't been released yet.
 - Quitting waits for recordings to be written, so their ends aren't cut off.
 - The app no longer freezes while it stops or restarts receivers.
 
+## December 21, 2026: Paired Android phones stay encrypted (Mac, Windows and Android)
+
+- Paired Android phones stay encrypted, even with **Require pairing** off. Update both Mirror Wall
+  on the computer and Mirror Wall Cast on the phone. **Who can mirror** now explains that a device
+  can fake a ticked phone's ID and that **Require pairing** stops that for Android phones.
+- A pairing window can give way to another phone. Canceling a pairing window or letting a
+  phone-requested pairing time out pauses new phone-requested pairings on that slot for five minutes.
+  Removing a slot closes its pairing window. Mirror Wall keeps messages small until the slot takes
+  the phone.
+- Android shows a still screen again after a reconnect, and pictures no longer pile up while
+  reconnecting. Slot discovery works on Android 12 and older, tries every address of a computer,
+  and removes slots that have gone away.
+- **Sharper Picture** falls back to H.264. **Keep the screen on** applies at once, and rotating
+  during Android's permission prompt no longer drops the share.
+
 ## December 21, 2026: a switch for GPU decoding
 
 - There's now a switch, **Decode video on the GPU**, in Settings › General › Video on Mac and

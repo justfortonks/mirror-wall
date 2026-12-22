@@ -134,6 +134,7 @@ internal sealed class Slot : Observable
     private readonly object recorderGate = new();
     private readonly Action<Task> trackRecordingFinish;
     private UdpReceiver? receiver;
+    private readonly RequestPairingCooldown requestPairingCooldown = new();
     /// <summary>Listens for Android phones (Mirror Wall Cast) while the slot runs.</summary>
     private CastServer? castServer;
     /// <summary>Lists the slot for the Android app. Kept across receiver restarts, so restarting
@@ -705,7 +706,7 @@ internal sealed class Slot : Observable
 
     private void StartCastServer()
     {
-        var server = new CastServer(Config.CastPort, CastPhoneConnected);
+        var server = new CastServer(Config.CastPort, requestPairingCooldown, CastPhoneConnected);
         try
         {
             server.Start();
@@ -819,11 +820,6 @@ internal sealed class Slot : Observable
             phone.Refuse($"{Name} is showing another phone.");
             return;
         }
-        if (castPhoneChecking != null)
-        {
-            phone.Refuse($"{Name} is pairing with another phone. Try again in a minute.");
-            return;
-        }
         if (State is SlotState.Connecting or SlotState.Live or SlotState.Paused)
         {
             phone.Refuse($"{Name} is showing {PhoneName ?? "another phone"}.");
@@ -838,8 +834,21 @@ internal sealed class Slot : Observable
             phone.Refuse($"This phone isn't allowed on {Name}. It can be allowed in Mirror Wall's Settings.");
             return;
         }
+        var decision = CastTrust.DecideConnection(hello);
+        if (castPhoneChecking is { } checking)
+        {
+            // A newcomer about to be turned away takes nobody's place.
+            bool canReplace = decision != CastSecurity.ConnectionDecision.PairedPhoneRequiresEncryption
+                && (!CastTrust.RequirePairing || decision == CastSecurity.ConnectionDecision.SecurePaired);
+            if (!checking.MakeWayForNewcomer(canReplace))
+            {
+                phone.Refuse($"{Name} is pairing with another phone. Try again in a minute.");
+                return;
+            }
+            ClosePairingCode();
+        }
         castPhoneChecking = phone;
-        phone.Authenticate(hello, CastTrust, Name, SlotStore.ComputerName is { Length: > 0 } computer ? computer : Name,
+        phone.Authenticate(hello, decision, CastTrust.RequirePairing, Name, SlotStore.ComputerName is { Length: > 0 } computer ? computer : Name,
             code => dispatcher.BeginInvoke(() =>
             {
                 if (code is not int shown)
@@ -850,8 +859,7 @@ internal sealed class Slot : Observable
                 if (castPhoneChecking != phone) return;
                 pairingPhone = phone;
                 Append($"Pairing an Android phone: {hello.Name} ({hello.Model}), code shown on this PC");
-                OnPairingCode?.Invoke(new CastPairingPrompt(hello.Name, hello.Model, shown,
-                    () => phone.Refuse("Pairing was cancelled on the computer.")));
+                OnPairingCode?.Invoke(new CastPairingPrompt(hello.Name, hello.Model, shown, phone.CancelPairing));
             }),
             result => dispatcher.BeginInvoke(() =>
             {
