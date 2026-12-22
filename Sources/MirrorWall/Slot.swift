@@ -98,6 +98,8 @@ final class Slot: ObservableObject, Identifiable {
     private var process: ReceiverProcess?
     /// Nil until this stream's phone introduces itself. An empty ID can be reported by uxplay.
     private var recordingDeviceID: String?
+    /// A different phone's request can start a new movie while video keeps flowing.
+    private var recordingSession = 0
     /// Used on the UDP thread and the main queue, so guarded by `recorderLock`.
     private var recorder: SlotRecorder?
     private let recorderLock = NSLock()
@@ -146,8 +148,8 @@ final class Slot: ObservableObject, Identifiable {
     // Touched only on the UDP thread or the cast queue, under `streamLock`. (Only one of them
     // carries video at a time: uxplay is stopped while an Android phone has the slot.)
     private let streamLock = NSLock()
-    /// The connection's recording session and the token for queued video updates. Changes on
-    /// the main queue under `streamLock`, even when the receiver process stays the same.
+    /// The token for queued video updates. Changes on the main queue under `streamLock`
+    /// when the stream resets, even when the receiver process stays the same.
     private var streamSession = 0
     /// Only these inputs may deliver video. Old socket callbacks can outlive a stop.
     private var rtpGeneration: Int?
@@ -276,8 +278,8 @@ final class Slot: ObservableObject, Identifiable {
     }
 
     /// Ends the old stream while leaving the recording armed and the phone's display name in place.
-    private func resetStream(nextName: String? = nil, nextDeviceID: String? = nil) {
-        let sourceName = nextName ?? phoneName ?? config.lastPhoneName ?? name
+    private func resetStream() {
+        let sourceName = phoneName ?? config.lastPhoneName ?? name
         streamLock.withLock {
             streamSession += 1
             streamingPhone = nil
@@ -293,10 +295,11 @@ final class Slot: ObservableObject, Identifiable {
             _ = renderer.takeCounts()
             recorderLock.withLock {
                 recorder?.endFile()
-                recorder?.source = RecordingSource(name: sourceName, deviceID: nextDeviceID ?? "", session: streamSession)
+                recordingSession += 1
+                recorder?.source = RecordingSource(name: sourceName, deviceID: "", session: recordingSession)
             }
         }
-        recordingDeviceID = nextDeviceID
+        recordingDeviceID = nil
         stats.clearStream()
         lastSignOfLifeAt = nil
         pausedAt = nil
@@ -471,7 +474,7 @@ final class Slot: ObservableObject, Identifiable {
     func startRecording() {
         guard recordingSince == nil else { return }
         let recorder = SlotRecorder(folder: SlotRecorder.defaultFolder, source: RecordingSource(
-            name: phoneName ?? config.lastPhoneName ?? name, deviceID: recordingDeviceID ?? "", session: streamSession))
+            name: phoneName ?? config.lastPhoneName ?? name, deviceID: recordingDeviceID ?? "", session: recordingSession))
         recorder.onError = { [weak self, weak recorder] message in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -868,17 +871,19 @@ final class Slot: ObservableObject, Identifiable {
             if direct != viaDirectLink { viaDirectLink = direct }
             stats.link = direct ? "Direct (no shared network)" : "Network"
         case .clientConnecting(let name, let model, let deviceID):
-            // The first request may arrive after video. Only a change of known phone ends
-            // this stream; its first request just supplies the recording's source metadata.
-            if let previousID = recordingDeviceID, previousID != deviceID || phoneName != name {
-                resetStream(nextName: name, nextDeviceID: deviceID)
-            }
+            // A request can follow the first pictures or come from a phone uxplay won't admit.
+            // Split the movie for a different phone while keeping the decoder and its callbacks.
+            let differentPhone = recordingDeviceID != nil && (recordingDeviceID != deviceID || phoneName != name)
             let now = Date()
             phoneName = name
-            if connectedSince == nil { connectedSince = now }
+            if differentPhone || connectedSince == nil { connectedSince = now }
             recordingDeviceID = deviceID
             recorderLock.withLock {
-                recorder?.source = RecordingSource(name: name, deviceID: deviceID, session: streamSession)
+                if differentPhone {
+                    recorder?.endFile()
+                    recordingSession += 1
+                }
+                recorder?.source = RecordingSource(name: name, deviceID: deviceID, session: recordingSession)
             }
             stats.phoneModel = model.isEmpty ? nil : phoneModelName(model)
             lookUpModelName(model)

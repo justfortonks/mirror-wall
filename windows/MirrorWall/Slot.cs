@@ -127,6 +127,8 @@ internal sealed class Slot : Observable
     private ReceiverProcess? process;
     /// <summary>Null until this stream's phone introduces itself. Uxplay can report an empty ID.</summary>
     private string? recordingDeviceId;
+    /// <summary>A different phone's request can start a new movie while video keeps flowing.</summary>
+    private int recordingSession;
     /// <summary>Used on the UDP thread and the UI thread, so guarded by `recorderGate`.</summary>
     private SlotRecorder? recorder;
     private readonly object recorderGate = new();
@@ -190,8 +192,8 @@ internal sealed class Slot : Observable
     // (Only one of them carries video at a time: uxplay is stopped while an Android phone has the
     // slot.)
     private readonly object streamGate = new();
-    /// <summary>The connection's recording session and the token for queued video updates.
-    /// Changes on the UI thread under `streamGate`, even when the receiver process stays the same.</summary>
+    /// <summary>The token for queued video updates. Changes on the UI thread under `streamGate`
+    /// when the stream resets, even when the receiver process stays the same.</summary>
     private int streamSession;
     /// <summary>Only this receiver may deliver RTP. Old socket callbacks can outlive a stop.</summary>
     private int? rtpGeneration;
@@ -296,9 +298,9 @@ internal sealed class Slot : Observable
     }
 
     /// <summary>Ends the old stream while leaving the recording armed and the phone's display name in place.</summary>
-    private void ResetStream(string? nextName = null, string? nextDeviceId = null)
+    private void ResetStream()
     {
-        string sourceName = nextName ?? PhoneName ?? Config.LastPhoneName ?? Name;
+        string sourceName = PhoneName ?? Config.LastPhoneName ?? Name;
         lock (streamGate)
         {
             streamSession++;
@@ -313,14 +315,15 @@ internal sealed class Slot : Observable
             Renderer.Reset();
             lock (recorderGate)
             {
+                recordingSession++;
                 if (recorder != null)
                 {
                     recorder.EndFile();
-                    recorder.Source = new RecordingSource(sourceName, nextDeviceId ?? "", streamSession);
+                    recorder.Source = new RecordingSource(sourceName, "", recordingSession);
                 }
             }
         }
-        recordingDeviceId = nextDeviceId;
+        recordingDeviceId = null;
         Stats.ClearStream();
         Stats.Decoder = null;
         lastSignOfLifeAt = null;
@@ -518,7 +521,7 @@ internal sealed class Slot : Observable
     {
         if (RecordingSince != null) return;
         var newRecorder = new SlotRecorder(SaveFolders.Recordings,
-            new RecordingSource(PhoneName ?? Config.LastPhoneName ?? Name, recordingDeviceId ?? "", streamSession));
+            new RecordingSource(PhoneName ?? Config.LastPhoneName ?? Name, recordingDeviceId ?? "", recordingSession));
         newRecorder.OnError = message => dispatcher.BeginInvoke(() =>
         {
             Append($"Recording: {message}");
@@ -946,17 +949,21 @@ internal sealed class Slot : Observable
         switch (uxplayEvent)
         {
             case UxPlayEvent.ClientConnecting(var name, var model, var deviceId):
-                // The first request may arrive after video. Only a change of known phone ends
-                // this stream; its first request just supplies the recording's source metadata.
-                if (recordingDeviceId != null && (recordingDeviceId != deviceId || PhoneName != name))
-                    ResetStream(name, deviceId);
+                // A request can follow the first pictures or come from a phone uxplay won't admit.
+                // Split the movie for a different phone while keeping the decoder and its callbacks.
+                bool differentPhone = recordingDeviceId != null && (recordingDeviceId != deviceId || PhoneName != name);
                 var now = DateTime.Now;
                 PhoneName = name;
-                ConnectedSince ??= now;
+                if (differentPhone || ConnectedSince == null) ConnectedSince = now;
                 recordingDeviceId = deviceId;
                 lock (recorderGate)
                 {
-                    if (recorder != null) recorder.Source = new RecordingSource(name, deviceId, streamSession);
+                    if (differentPhone)
+                    {
+                        recorder?.EndFile();
+                        recordingSession++;
+                    }
+                    if (recorder != null) recorder.Source = new RecordingSource(name, deviceId, recordingSession);
                 }
                 Stats.PhoneModel = model.Length == 0 ? null : PhoneModels.Name(model);
                 LookUpModelName(model);

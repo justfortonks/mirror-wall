@@ -198,6 +198,8 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   If a receiver quits by itself after running for more than five seconds, the slot tries a fresh
   one. It makes up to five of these automatic restarts in two minutes, then shows the failure and
   points to **Restart** and the log. A manual or settings-driven restart clears this count.
+  (uxplay on macOS used to skip rebuilding its video pipeline from a receiver's second disconnect
+  on, which in this mode crashed it, so the app now runs it with `-nc no` to rebuild every time.)
 - DRM-protected video (Netflix, Apple TV app, etc.) shows black. That's AirPlay, not a bug.
 
 ## Android phones
