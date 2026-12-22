@@ -86,6 +86,16 @@ internal sealed class SettingsWindow : Window
         content.Children.Add(tray);
         Note("Awake ends once no phone is mirroring or recording.", "Choosing Sleep or closing a laptop's lid still works. With the icon, closing the wall's window leaves Mirror Wall running, so phones keep mirroring to their own windows and OBS; exit from the icon's menu or File › Exit.");
 
+        Header("Video");
+        var hardwareDecoding = new CheckBox { Content = "Decode video on the GPU", IsChecked = Settings.Current.HardwareDecoding };
+        hardwareDecoding.Click += (_, _) =>
+        {
+            Settings.Current.HardwareDecoding = hardwareDecoding.IsChecked == true;
+            Settings.Current.Save();
+        };
+        content.Children.Add(hardwareDecoding);
+        Note("Applies to phones that connect from now on.", "Turn it off if a picture looks wrong. The processor then decodes every phone's video, which is more work for it. Stats for Nerds shows which one is decoding.");
+
         Header("Alerts");
         var flash = new CheckBox { Content = "Flash the taskbar button when a phone disconnects", IsChecked = store.FlashOnDisconnect };
         flash.Click += (_, _) => store.FlashOnDisconnect = flash.IsChecked == true;

@@ -68,7 +68,7 @@ public sealed unsafe class DecoderTests
     // MARK: Running a decoder
 
     /// <summary>The pictures one run gave, as their pixels (null where a frame gave none).</summary>
-    private sealed record Run(List<byte[]?> Pictures, List<string> Notices, string Description)
+    private sealed record Run(List<byte[]?> Pictures, List<string> Notices, string Description, bool RequestedHardwareDecoding)
     {
         public int Count => Pictures.Count(picture => picture != null);
     }
@@ -85,7 +85,7 @@ public sealed unsafe class DecoderTests
             pictures.Add(picture == null ? null : Pixels(picture));
             picture?.Release();
         }
-        return new Run(pictures, notices, decoder.Value.Description);
+        return new Run(pictures, notices, decoder.Value.Description, decoder.Value.RequestedHardwareDecoding);
     }
 
     private sealed class Disposable(VideoDecoder value) : IDisposable
@@ -132,8 +132,9 @@ public sealed unsafe class DecoderTests
         var run = Decode(frames, useGpu: false);
         Assert.Equal(frames.Count, run.Count);
         Assert.True(run.Pictures.Select(Hash).Distinct().Count() > frames.Count / 2, "the pictures should differ from each other");
-        Assert.Empty(run.Notices);
+        Assert.Equal("Decoding on the CPU because GPU decoding is off.", Assert.Single(run.Notices));
         Assert.Equal("CPU", run.Description);
+        Assert.False(run.RequestedHardwareDecoding);
     }
 
     /// <summary>The machine running this may or may not have a graphics card that can decode; either way the
@@ -203,6 +204,7 @@ public sealed unsafe class DecoderTests
         Assert.Equal(2, run.Notices.Count);
         Assert.Contains("stopped decoding", run.Notices[1]);
         Assert.Equal("CPU", run.Description);
+        Assert.True(run.RequestedHardwareDecoding);
     }
 
     [Fact]

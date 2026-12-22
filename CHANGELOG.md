@@ -5,6 +5,11 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 21, 2026: a switch for GPU decoding
+
+- There's now a switch, **Decode video on the GPU**, in Settings › General › Video on Mac and
+  Windows. It's on by default. A change applies to phones that connect from then on.
+
 ## December 19, 2026: Windows decodes video on the graphics card
 
 - Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
