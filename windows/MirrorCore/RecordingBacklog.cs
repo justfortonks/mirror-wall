@@ -12,6 +12,12 @@ public sealed class RecordingBacklog
     private long bytes;
     private long dropped;
 
+    /// <summary>Kept pictures, including the one being written.</summary>
+    public int Count
+    {
+        get { lock (gate) return pictures; }
+    }
+
     public bool TryKeep(long pictureBytes)
     {
         lock (gate)

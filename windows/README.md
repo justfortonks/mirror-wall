@@ -137,7 +137,9 @@ the reasons if it had to use the processor. If an encoder stops working mid-file
 finishes the file and tries another encoder after two seconds. Recordings are fragmented MP4 with
 keyframes about two seconds apart while pictures are arriving. Each slot's recorder holds up to 30
 queued pictures and 160 MiB of pixel buffers, with room for at least three large pictures. If the
-encoder falls behind, the slot's log counts the pictures left out.
+encoder falls behind, the slot's log counts the pictures left out. When you stop recording or quit,
+the recorder gives queued pictures up to ten seconds to finish, then skips to the newest queued
+picture and gives the file up to five more seconds to finish.
 
 | Folder | What |
 |--------|------|

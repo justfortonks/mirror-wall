@@ -25,8 +25,12 @@ internal sealed class SlotRecorder
     private readonly BlockingCollection<Action> work = new();
     private readonly RecordingBacklog backlog = new();
     private readonly Thread thread;
+    private const int DrainWaitMs = 10_000;
+    private const int FinishWaitMs = 5_000;
+    private volatile bool hurry;
 
     // Touched only on the recorder's thread.
+    private int skippedOnStop;
     private Mp4Writer? writer;
     private readonly RecordingParts parts = new();
     /// <summary>The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33",
@@ -71,6 +75,8 @@ internal sealed class SlotRecorder
                 ReportDrops();
             }
             ReportDrops(force: true);
+            if (skippedOnStop > 0)
+                OnNotice?.Invoke($"stopping; left out {skippedOnStop} pictures to finish the file");
         })
         {
             Name = "Mirror Wall recorder",
@@ -128,12 +134,15 @@ internal sealed class SlotRecorder
         }
     }
 
-    /// <summary>Finishes the current file and stops for good, waiting until the file is complete.</summary>
+    /// <summary>Stops for good and waits up to 15 seconds to finish the file. If an encoder or disk
+    /// call stalls past the deadline, the fragmented MP4 still plays up to its last complete fragment.</summary>
     public void Close()
     {
         EndFile();
         work.CompleteAdding();
-        thread.Join(5000);
+        if (thread.Join(DrainWaitMs)) return;
+        hurry = true;
+        thread.Join(FinishWaitMs);
     }
 
     private void Write(Picture picture, uint? rtp, double arrival, RecordingSource source, long bytes, long throughEnd)
@@ -142,9 +151,17 @@ internal sealed class SlotRecorder
         {
             EndIfAsked(throughEnd);
             if (writer != null && parts.NeedsNewFile(source)) Finish(arrival);
+            // Keep file boundaries even for skipped pictures. Once Close asks us to hurry,
+            // nothing can be added and this picture still counts toward the backlog.
+            bool hurrying = hurry;
+            if (hurrying && backlog.Count > 1)
+            {
+                skippedOnStop++;
+                return;
+            }
             if (writer == null)
             {
-                if (arrival < retryAfter) return;
+                if (!hurrying && arrival < retryAfter) return;
                 clock = new RecordingClock();
                 Start(Mp4Writer.SideFor(picture.Width, picture.Height), source);
                 if (writer == null)

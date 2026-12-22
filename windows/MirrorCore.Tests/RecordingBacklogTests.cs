@@ -7,6 +7,22 @@ public class RecordingBacklogTests
     private const long MiB = 1024 * 1024;
 
     [Fact]
+    public void CountTracksKeptPicturesUntilReleased()
+    {
+        var backlog = new RecordingBacklog();
+        Assert.Equal(0, backlog.Count);
+        for (int i = 0; i < 3; i++) Assert.True(backlog.TryKeep(60 * MiB));
+        Assert.False(backlog.TryKeep(MiB));
+        Assert.Equal(3, backlog.Count);
+
+        backlog.Release(60 * MiB);
+        backlog.Release(60 * MiB);
+        Assert.Equal(1, backlog.Count);
+        backlog.Release(60 * MiB);
+        Assert.Equal(0, backlog.Count);
+    }
+
+    [Fact]
     public void HoldsOnlyThirtySmallPictures()
     {
         var backlog = new RecordingBacklog();
