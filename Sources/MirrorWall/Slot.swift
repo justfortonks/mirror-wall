@@ -257,6 +257,7 @@ final class Slot: ObservableObject, Identifiable {
         process = nil
         castServer?.stop()
         castServer = nil
+        androidProblem = nil
         castPhone = nil
         castPhoneChecking = nil
         receiver?.stop()

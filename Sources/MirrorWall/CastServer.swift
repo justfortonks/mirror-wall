@@ -29,6 +29,8 @@ final class CastServer {
     private let requestPairingCooldown: RequestPairingCooldown
     private var listener: NWListener?
     private var addressMonitor: SCDynamicStore?
+    private static let listenRetryLimit = 4
+    private var listenRetriesLeft = 0
     private var listenRetry: DispatchWorkItem?
     private var listenFailure: DispatchWorkItem?
     private var connections: [CastConnection] = []
@@ -91,7 +93,7 @@ final class CastServer {
     }
 
     func start() throws {
-        try queue.sync { try openListener(retriesLeft: 4) }
+        try queue.sync { try openListener(retriesLeft: Self.listenRetryLimit) }
     }
 
     private func openListener(retriesLeft: Int) throws {
@@ -109,13 +111,21 @@ final class CastServer {
             self.accept(connection)
         }
         listener.stateUpdateHandler = { [weak self, weak listener] state in
-            guard case .failed = state, let self, let listener, self.listener === listener else { return }
-            self.closeListener()
-            self.retryListening(retriesLeft: retriesLeft)
+            guard let self, let listener, self.listener === listener else { return }
+            switch state {
+            case .ready:
+                // A later failure gets a fresh set of retries once the port has opened.
+                self.listenRetriesLeft = Self.listenRetryLimit
+            case .failed:
+                self.closeListener()
+                self.retryListening(retriesLeft: self.listenRetriesLeft)
+            default: break
+            }
         }
         monitorAddresses(for: listener)
         listener.service = advertised ? service : nil
         self.listener = listener
+        listenRetriesLeft = retriesLeft
         listener.start(queue: queue)
     }
 

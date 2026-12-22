@@ -282,6 +282,7 @@ internal sealed class Slot : Observable
         process = null;
         castServer?.Stop();
         castServer = null;
+        AndroidProblem = null;
         castPhone = null;
         castPhoneChecking = null;
         // Once this returns, no more of the Android phone's video reaches the renderer.
