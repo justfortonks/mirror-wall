@@ -207,6 +207,9 @@ final class Slot: ObservableObject, Identifiable {
         ReceiverProcess.stops.whenReady(slot: id) { [weak self] in
             guard let self, self.generation == currentGeneration else { return }
             self.launch(uxplay: uxplay, generation: currentGeneration)
+        } onTimeout: { [weak self] in
+            guard let self, self.generation == currentGeneration else { return }
+            self.launchFailed("couldn't start uxplay: the previous receiver did not stop in time")
         }
     }
 
@@ -901,7 +904,7 @@ final class Slot: ObservableObject, Identifiable {
             let differentPhone = recordingDeviceID != nil && (recordingDeviceID != deviceID || phoneName != name)
             let now = Date()
             phoneName = name
-            if differentPhone || connectedSince == nil { connectedSince = now }
+            if !hasPicture || differentPhone || connectedSince == nil { connectedSince = now }
             recordingDeviceID = deviceID
             recorderLock.withLock {
                 if differentPhone {
@@ -923,11 +926,11 @@ final class Slot: ObservableObject, Identifiable {
                 updateFeedBezel()
                 onConfigChanged?()
             }
-            if hasPicture { lastSignOfLifeAt = now }
+            lastSignOfLifeAt = hasPicture ? now : nil
             state = hasPicture ? .live : .connecting
         case .streamStarted:
             if state == .paused || (hasPicture && (state == .connecting || state == .disconnected)) {
-                state = .live
+                state = hasPicture ? .live : .connecting
             }
         case .streamPaused:
             pausedAt = Date()
@@ -1002,8 +1005,13 @@ final class Slot: ObservableObject, Identifiable {
         // A moment for uxplay to finish logging the disconnect.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
             guard let self, self.generation == currentGeneration, self.streamSession == droppedSession,
-                  self.state == .disconnected,
-                  let uxplay = self.uxplayURL else { return }
+                  self.state == .disconnected else { return }
+            if self.hasPicture {
+                if self.connectedSince == nil { self.connectedSince = Date() }
+                self.state = .live
+                return
+            }
+            guard let uxplay = self.uxplayURL else { return }
             let phone = self.phoneName
             self.append("Restarting the receiver so the next connection starts fresh")
             self.stop()

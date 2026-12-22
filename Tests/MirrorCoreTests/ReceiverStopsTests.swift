@@ -13,8 +13,14 @@ final class ReceiverStopsTests: XCTestCase {
         stops.whenReady(slot: 1) {
             starts.append(1)
             launched.fulfill()
+        } onTimeout: {
+            XCTFail("Replacement timed out")
         }
-        stops.whenReady(slot: 2) { starts.append(2) }
+        stops.whenReady(slot: 2) {
+            starts.append(2)
+        } onTimeout: {
+            XCTFail("An unrelated slot timed out")
+        }
         XCTAssertEqual(starts, [2])
         process.signal()
         socket.signal()
@@ -32,8 +38,64 @@ final class ReceiverStopsTests: XCTestCase {
         stops.whenReady(slot: 2) {
             XCTAssertTrue(cleared)
             launched.fulfill()
+        } onTimeout: {
+            XCTFail("Pairing cleanup timed out")
         }
         XCTAssertFalse(cleared)
+        writer.signal()
+        wait(for: [launched], timeout: 2)
+    }
+
+    func testLaunchTimeoutLeavesStopTrackedForLaterAttempt() {
+        let stops = ReceiverStops(waitLimit: .milliseconds(100))
+        let process = DispatchSemaphore(value: 0)
+        stops.track(slot: 1) { process.wait() }
+        let timedOut = expectation(description: "first attempt times out")
+        stops.whenReady(slot: 1) {
+            XCTFail("The timed-out attempt launched")
+        } onTimeout: {
+            XCTAssertTrue(Thread.isMainThread)
+            timedOut.fulfill()
+        }
+        wait(for: [timedOut], timeout: 2)
+
+        let launched = expectation(description: "second attempt launches")
+        var didStop = false
+        stops.whenReady(slot: 1) {
+            XCTAssertTrue(Thread.isMainThread)
+            XCTAssertTrue(didStop)
+            launched.fulfill()
+        } onTimeout: {
+            XCTFail("The second attempt timed out")
+        }
+        process.signal()
+        stops.waitForAll()
+        didStop = true
+        wait(for: [launched], timeout: 2)
+    }
+
+    func testLaunchTimeoutLeavesPairingCleanupPending() {
+        let stops = ReceiverStops(waitLimit: .milliseconds(100))
+        let writer = DispatchSemaphore(value: 0)
+        stops.track(slot: 1, writesClients: true) { writer.wait() }
+        var cleared = false
+        stops.beforeRelaunch { cleared = true }
+        let timedOut = expectation(description: "launch times out waiting for cleanup")
+        stops.whenReady(slot: 2) {
+            XCTFail("The timed-out attempt launched")
+        } onTimeout: {
+            XCTAssertFalse(cleared)
+            timedOut.fulfill()
+        }
+        wait(for: [timedOut], timeout: 2)
+
+        let launched = expectation(description: "replacement launches after cleanup")
+        stops.whenReady(slot: 2) {
+            XCTAssertTrue(cleared)
+            launched.fulfill()
+        } onTimeout: {
+            XCTFail("The second attempt timed out")
+        }
         writer.signal()
         wait(for: [launched], timeout: 2)
     }

@@ -985,7 +985,7 @@ internal sealed class Slot : Observable
                 bool differentPhone = recordingDeviceId != null && (recordingDeviceId != deviceId || PhoneName != name);
                 var now = DateTime.Now;
                 PhoneName = name;
-                if (differentPhone || ConnectedSince == null) ConnectedSince = now;
+                if (!HasPicture || differentPhone || ConnectedSince == null) ConnectedSince = now;
                 recordingDeviceId = deviceId;
                 lock (recorderGate)
                 {
@@ -1008,12 +1008,12 @@ internal sealed class Slot : Observable
                     Changed(nameof(Config));
                     OnConfigChanged?.Invoke();
                 }
-                if (HasPicture) lastSignOfLifeAt = now;
+                lastSignOfLifeAt = HasPicture ? now : null;
                 State = HasPicture ? SlotState.Live : SlotState.Connecting;
                 break;
             case UxPlayEvent.StreamStarted:
                 if (State == SlotState.Paused || (HasPicture && State is (SlotState.Connecting or SlotState.Disconnected)))
-                    State = SlotState.Live;
+                    State = HasPicture ? SlotState.Live : SlotState.Connecting;
                 break;
             case UxPlayEvent.StreamPaused:
                 pausedAt = DateTime.Now;
@@ -1090,7 +1090,14 @@ internal sealed class Slot : Observable
         {
             timer.Stop();
             if (generation != currentGeneration || streamSession != droppedSession
-                || State != SlotState.Disconnected || uxplayPath == null) return;
+                || State != SlotState.Disconnected) return;
+            if (HasPicture)
+            {
+                ConnectedSince ??= DateTime.Now;
+                State = SlotState.Live;
+                return;
+            }
+            if (uxplayPath == null) return;
             string? phone = PhoneName;
             Append("Restarting the receiver so the next connection starts fresh");
             Stop();

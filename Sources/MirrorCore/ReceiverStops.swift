@@ -7,8 +7,11 @@ public final class ReceiverStops {
     private var stops: [Int: DispatchGroup] = [:]
     private let writers = DispatchGroup()
     private var cleanup: [() -> Void] = []
+    private let waitLimit: DispatchTimeInterval
 
-    public init() {}
+    public init(waitLimit: DispatchTimeInterval = .seconds(10)) {
+        self.waitLimit = waitLimit
+    }
 
     public func track(slot: Int, writesClients: Bool = false, _ work: @escaping () -> Void) {
         let group = stops[slot] ?? DispatchGroup()
@@ -20,15 +23,32 @@ public final class ReceiverStops {
         }
     }
 
-    /// Recheck on delivery. A second restart or PIN change may have intervened.
-    public func whenReady(slot: Int, _ launch: @escaping () -> Void) {
-        if let group = stops[slot], group.wait(timeout: .now()) == .timedOut {
-            group.notify(queue: .main) { self.whenReady(slot: slot, launch) }
-        } else if !cleanup.isEmpty {
-            // The cleanup notification is already queued ahead of this one.
-            writers.notify(queue: .main) { self.whenReady(slot: slot, launch) }
-        } else {
-            launch()
+    /// Bound one launch attempt on the main queue while keeping the stops tracked.
+    public func whenReady(slot: Int, launch: @escaping () -> Void, onTimeout: @escaping () -> Void) {
+        let deadline = DispatchTime.now() + waitLimit
+        var callbacks: (launch: () -> Void, onTimeout: () -> Void)? = (launch, onTimeout)
+
+        func checkReady() {
+            guard let launch = callbacks?.launch else { return }
+            // Recheck on delivery in case another restart or PIN change intervened.
+            if let group = stops[slot], group.wait(timeout: .now()) == .timedOut {
+                group.notify(queue: .main) { checkReady() }
+            } else if !cleanup.isEmpty {
+                // The cleanup notification is already queued ahead of this one.
+                writers.notify(queue: .main) { checkReady() }
+            } else {
+                callbacks = nil
+                launch()
+            }
+        }
+
+        checkReady()
+        if callbacks != nil {
+            DispatchQueue.main.asyncAfter(deadline: deadline) {
+                guard let onTimeout = callbacks?.onTimeout else { return }
+                callbacks = nil
+                onTimeout()
+            }
         }
     }
 

@@ -23,20 +23,30 @@ public class ReceiverStopsTests
         Assert.True(stops.WhenReady(1).IsCompleted);
     }
 
-    [Fact]
-    public async Task FaultedStopBlocksLaunchButDoesNotThrowAtQuit()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FailedStopAllowsLaunchAfterOtherStopsFinishAndDoesNotThrowAtQuit(bool cancel)
     {
         var stops = new ReceiverStops();
-        stops.Track(1, Task.FromException(new IOException("stop failed")));
-        stops.Track(1, Task.CompletedTask); // UDP shutdown cannot hide a failed process stop.
-        await Assert.ThrowsAsync<IOException>(() => stops.WhenReady(1));
+        var process = new TaskCompletionSource();
+        var socket = new TaskCompletionSource();
+        stops.Track(1, process.Task);
+        stops.Track(1, socket.Task);
+        var replacement = stops.WhenReady(1);
+        if (cancel) process.SetCanceled();
+        else process.SetException(new IOException("stop failed"));
+        Assert.False(replacement.IsCompleted);
+        socket.SetResult();
+        await replacement.WaitAsync(TimeSpan.FromSeconds(2));
+        await stops.WhenReady(1);
         stops.WaitForAll();
     }
 
     [Fact]
     public async Task TimeoutBoundsQuitAndLaunchWithoutReleasingTheSlot()
     {
-        var stops = new ReceiverStops { WaitLimit = TimeSpan.Zero };
+        var stops = new ReceiverStops { WaitLimit = TimeSpan.FromMilliseconds(250) };
         var process = new TaskCompletionSource();
         stops.Track(1, process.Task);
         try

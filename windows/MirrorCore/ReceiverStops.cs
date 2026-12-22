@@ -9,8 +9,21 @@ public sealed class ReceiverStops
 
     public void Track(int slot, Task stop)
     {
+        var observedStop = ObserveStop(slot, stop);
         stops[slot] = stops.TryGetValue(slot, out var prior) && !prior.IsCompletedSuccessfully
-            ? Task.WhenAll(prior, stop) : stop;
+            ? Task.WhenAll(prior, observedStop) : observedStop;
+    }
+
+    private static async Task ObserveStop(int slot, Task stop)
+    {
+        try
+        {
+            await stop.ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            System.Diagnostics.Trace.TraceError($"Stopping receiver for slot {slot}: {error}");
+        }
     }
 
     /// <summary>Time out the launch attempt without releasing ports still in use.</summary>

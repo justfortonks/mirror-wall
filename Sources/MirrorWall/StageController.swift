@@ -459,7 +459,11 @@ final class StageController: ObservableObject {
             return
         }
         // Remembered first: saving what's on the Stage forgets what no item names.
-        if let remembered { windowMemory[key] = remembered }
+        if let remembered {
+            windowMemory[key] = remembered
+        } else if !elsewhere.contains(key) {
+            windowMemory[key] = nil
+        }
         let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
         var items = arrangement.items
         let id: UUID
