@@ -76,13 +76,14 @@ internal sealed class WallStrip : DockPanel
 
         var slots = store.Slots;
         int Count(Func<Slot, bool> test) => slots.Count(test);
+        int trouble = Count(s => s.IsPictureStuck || s.State == SlotState.Failed);
         var counts = new (int Count, SlotState? State, Brush Brush, string Label)[]
         {
-            (Count(s => s.State == SlotState.Live), SlotState.Live, Themes.StatusBrush(SlotState.Live), "live"),
+            (Count(s => s.State == SlotState.Live && !s.IsPictureStuck), SlotState.Live, Themes.StatusBrush(SlotState.Live), "live"),
             (Count(s => s.State == SlotState.Connecting), SlotState.Connecting, Themes.StatusBrush(SlotState.Connecting), "connecting"),
             (Count(s => s.State == SlotState.Paused), SlotState.Paused, Themes.StatusBrush(SlotState.Paused), "screen off"),
             (Count(s => s.State == SlotState.Disconnected), SlotState.Disconnected, Themes.StatusBrush(SlotState.Disconnected), "disconnected"),
-            (Count(s => s.State == SlotState.Failed), SlotState.Failed, Themes.StatusBrush(SlotState.Failed), "with a problem"),
+            (trouble, SlotState.Failed, Themes.StatusBrush(SlotState.Failed), trouble == 1 ? "has a problem" : "have a problem"),
             (Count(s => s.State == SlotState.Waiting), SlotState.Waiting, Themes.StatusBrush(SlotState.Waiting), "waiting"),
             (Count(s => s.RecordingSince != null), null, Themes.RedBrush(), "recording"),
         };
@@ -204,7 +205,7 @@ internal sealed class FreeSlotCard : UserControl
 
     private void Update()
     {
-        Themes.PaintStatusDot(dot, slot.State);
+        Themes.PaintStatusDot(dot, slot.State, slot.IsPictureStuck);
         nameText.Text = slot.Name;
         statusText.Text = SlotTile.StatusText(slot, DateTime.Now);
         bool canTake = slot.State is SlotState.Waiting or SlotState.Disconnected;

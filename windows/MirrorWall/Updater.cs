@@ -22,6 +22,43 @@ namespace MirrorWall;
 internal static class Updater
 {
     private static bool busy;
+    private static Task? startupCleanup;
+    private static string DownloadRoot => Path.Combine(Path.GetTempPath(), "Mirror Wall update");
+
+    public static void CleanUpAtStartup() => startupCleanup = Task.Run(() =>
+    {
+        string root = DownloadRoot;
+        try
+        {
+            if (!IsPlainDirectory(root)) return;
+            foreach (string folder in Directory.EnumerateDirectories(root))
+            {
+                if (Guid.TryParseExact(Path.GetFileName(folder), "N", out _)) DeleteDownload(root, folder);
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    });
+
+    private static bool IsPlainDirectory(string path) =>
+        (File.GetAttributes(path) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.Directory;
+
+    private static void DeleteDownload(string root, string folder)
+    {
+        try
+        {
+            if (!IsPlainDirectory(root) || !IsPlainDirectory(folder)) return;
+            // Only the downloaded installer belongs here. Never walk into anything else in the folder.
+            string setup = Path.Combine(folder, "MirrorWall-Setup.exe");
+            try
+            {
+                if ((File.GetAttributes(setup) & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0)
+                    File.Delete(setup);
+            }
+            catch (FileNotFoundException) { }
+            Directory.Delete(folder);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+    }
 
     /// <summary>This copy's number, from the version the Windows workflow gives it
     /// ("0.112-beta.7+commit.date"); null for a build made outside the workflow (version 0.0).</summary>
@@ -126,17 +163,40 @@ internal static class Updater
 
     private static async Task Install(Window? owner, LatestRelease release)
     {
-        var progress = new ProgressWindow($"Downloading Mirror Wall {release.Version}…") { Owner = owner?.IsVisible == true ? owner : null };
-        progress.Show();
-        // A new folder each time, so nothing left in a known place can stand in for the download.
-        string folder = Path.Combine(Path.GetTempPath(), "Mirror Wall update", Guid.NewGuid().ToString("N"));
-        string setup = Path.Combine(folder, "MirrorWall-Setup.exe");
         if (release.Sha256 is not string expected)
         {
-            progress.Close();
             Problem(owner, $"Mirror Wall couldn't install {release.Version}.", "GitHub didn't give a checksum for this download, so Mirror Wall can't make sure it arrives intact. Nothing was changed.", offerPage: true);
             return;
         }
+        // Finish the background scan before making this run's first download folder.
+        if (startupCleanup != null) await startupCleanup;
+        string root = DownloadRoot;
+        // A new folder each time, so nothing left in a known place can stand in for the download.
+        string folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        // Windows can start the installer without handing back its process.
+        bool started = false;
+        Process? installer = null;
+        try
+        {
+            (started, installer) = await DownloadAndStart(owner, release, expected, folder);
+        }
+        finally
+        {
+            if (!started) await Task.Run(() => DeleteDownload(root, folder));
+        }
+        if (!started) return;
+        if (installer != null)
+        {
+            using (installer) ReopenAfter(installer);
+        }
+        App.Current.Quit();
+    }
+
+    private static async Task<(bool Started, Process? Installer)> DownloadAndStart(Window? owner, LatestRelease release, string expected, string folder)
+    {
+        var progress = new ProgressWindow($"Downloading Mirror Wall {release.Version}…") { Owner = owner?.IsVisible == true ? owner : null };
+        progress.Show();
+        string setup = Path.Combine(folder, "MirrorWall-Setup.exe");
         try
         {
             Directory.CreateDirectory(folder);
@@ -162,7 +222,7 @@ internal static class Updater
         {
             progress.Close();
             Problem(owner, $"Mirror Wall couldn't download {release.Version}.", error.Message, offerPage: true);
-            return;
+            return (false, null);
         }
         progress.Close();
 
@@ -176,39 +236,35 @@ internal static class Updater
             if (actual != expected)
             {
                 held.Dispose();
-                try { File.Delete(setup); } catch (IOException) { }
                 Problem(owner, $"Mirror Wall couldn't install {release.Version}.", "The download doesn't match the checksum GitHub has for it, so it may be damaged or not the real file. Nothing was changed; try again in a moment.", offerPage: true);
-                return;
+                return (false, null);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             held?.Dispose();
             Problem(owner, $"Mirror Wall couldn't check {release.Version}.", error.Message, offerPage: true);
-            return;
+            return (false, null);
         }
 
-        Process? installer;
         using var keepOpen = held;
         try
         {
             // Asks Windows' permission now, while Mirror Wall is still open to say if it's refused.
-            installer = Process.Start(new ProcessStartInfo
+            return (true, Process.Start(new ProcessStartInfo
             {
                 FileName = setup,
                 Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
                 UseShellExecute = true,
                 Verb = "runas",
-            });
+            }));
         }
         catch (Win32Exception error)
         {
             // 1223: "No" to Windows' prompt.
             if (error.NativeErrorCode != 1223) Problem(owner, $"Mirror Wall couldn't install {release.Version}.", error.Message, offerPage: true);
-            return;
+            return (false, null);
         }
-        if (installer != null) ReopenAfter(installer);
-        App.Current.Quit();
     }
 
     /// <summary>Opens Mirror Wall again once the installer has finished, as the signed-in user

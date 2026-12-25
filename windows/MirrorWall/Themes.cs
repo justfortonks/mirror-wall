@@ -12,7 +12,7 @@ internal static class Themes
     /// <summary>A slot's status color, as on the Mac: green live; yellow on the way (connecting)
     /// or about to drop (screen off); orange gone; red a problem; gray idle (waiting for a phone,
     /// or stopped). The one place these colors are set, for the wall, the Stage and the strip.</summary>
-    public static Brush StatusBrush(SlotState state) => state switch
+    public static Brush StatusBrush(SlotState state, bool pictureStuck = false) => pictureStuck ? RedBrush() : state switch
     {
         SlotState.Live => Brushes.LimeGreen,
         SlotState.Connecting or SlotState.Paused => Brushes.Gold,
@@ -22,9 +22,9 @@ internal static class Themes
     };
 
     /// <summary>Colors a status dot: filled, or a ring while the slot waits for a phone.</summary>
-    public static void PaintStatusDot(System.Windows.Shapes.Ellipse dot, SlotState state)
+    public static void PaintStatusDot(System.Windows.Shapes.Ellipse dot, SlotState state, bool pictureStuck = false)
     {
-        var brush = StatusBrush(state);
+        var brush = StatusBrush(state, pictureStuck);
         if (state == SlotState.Waiting)
         {
             dot.Fill = Brushes.Transparent;

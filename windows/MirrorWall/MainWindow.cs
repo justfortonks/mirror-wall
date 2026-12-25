@@ -210,7 +210,8 @@ internal sealed class MainWindow : Window
     {
         foreach (var slot in store.Slots)
         {
-            yield return Menus.Item($"{slot.Name} in Own Window", () => store.OpenOwnWindow(slot), isChecked: store.IsPoppedOut(slot));
+            int id = slot.Id;
+            yield return Menus.Item($"{slot.Name} in Own Window", () => store.OpenOwnWindow(id), isChecked: store.IsPoppedOut(slot));
         }
         if (focusedSlotId != null)
         {
@@ -247,7 +248,8 @@ internal sealed class MainWindow : Window
             if (slotWatchers.ContainsKey(slot.Id)) continue;
             PropertyChangedEventHandler handler = (_, e) =>
             {
-                if (e.PropertyName is nameof(Slot.State) or nameof(Slot.RecordingSince) or nameof(Slot.ShowsPicture) or nameof(Slot.HasPicture))
+                if (e.PropertyName is nameof(Slot.State) or nameof(Slot.RecordingSince) or nameof(Slot.ShowsPicture)
+                    or nameof(Slot.HasPicture) or nameof(Slot.PictureStuckSince))
                     QueueUpdate();
             };
             slot.PropertyChanged += handler;
