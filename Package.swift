@@ -18,6 +18,7 @@ var targets: [Target] = [
         resources: [.copy("Resources/AppIcon.png"), .copy("Resources/Bezels")],
         linkerSettings: hasSyphon ? [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])] : []
     ),
+    .executableTarget(name: "MirrorWallLite", dependencies: ["MirrorCore"]),
     .testTarget(name: "MirrorCoreTests", dependencies: ["MirrorCore"]),
 ]
 if hasSyphon {
@@ -29,6 +30,7 @@ let package = Package(
     platforms: [.macOS(.v14)],
     products: [
         .executable(name: "MirrorWall", targets: ["MirrorWall"]),
+        .executable(name: "MirrorWallLite", targets: ["MirrorWallLite"]),
     ],
     targets: targets
 )

@@ -98,7 +98,12 @@ internal sealed class SlotRenderer : Observable
     /// Returns true if it produced a picture.</summary>
     public bool Render(VideoFrame frame, double arrival)
     {
+#if NETFRAMEWORK
+        // Lite uses the software decoder and has no hardware decoding setting.
+        const bool useGpu = false;
+#else
         bool useGpu = Settings.Current.HardwareDecoding;
+#endif
         if (decoder == null || decoder.Codec != frame.Codec
             || (decoder.RequestedHardwareDecoding != useGpu && frame.IsKeyframe))
         {

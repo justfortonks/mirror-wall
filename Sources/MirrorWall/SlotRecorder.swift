@@ -25,6 +25,8 @@ import VideoToolbox
 /// Not thread-safe: the slot calls it under its own lock.
 final class SlotRecorder {
     private let folder: URL
+    private let createFolder: Bool
+    private let pendingWrites: DispatchGroup?
     private var writer: AVAssetWriter?
     private var input: AVAssetWriterInput?
     private var adaptor: AVAssetWriterInputPixelBufferAdaptor?
@@ -69,9 +71,11 @@ final class SlotRecorder {
     private var failing = false
     private let failingLock = NSLock()
 
-    init(folder: URL, source: RecordingSource) {
+    init(folder: URL, source: RecordingSource, createFolder: Bool = true, pendingWrites: DispatchGroup? = nil) {
         self.folder = folder
         self.source = source
+        self.createFolder = createFolder
+        self.pendingWrites = pendingWrites
     }
 
     /// Adds a decoded picture stamped `rtpTimestamp` (nil if unknown) that arrived at `arrival`
@@ -133,7 +137,7 @@ final class SlotRecorder {
     private func abandonFile(_ writer: AVAssetWriter, at arrival: Double, message: String? = nil) {
         codec.fileFailed(hevc: fileUsesHEVC, pictures: pictures)
         if let message { report(message) } else { fail(writer) }
-        endFile(at: arrival)
+        endFile(at: arrival, failureReported: true)
         retryAfter = arrival + Self.retryDelay
     }
 
@@ -170,13 +174,14 @@ final class SlotRecorder {
         endFile(at: Double(DispatchTime.now().uptimeNanoseconds) / 1e9)
     }
 
-    private func endFile(at arrival: Double) {
+    private func endFile(at arrival: Double, failureReported: Bool = false) {
         guard let writer, let input else { return }
         self.writer = nil
         self.input = nil
         adaptor = nil
         side = nil
         currentURL = nil
+        if pendingWrites != nil, !failureReported, writer.status == .failed { fail(writer) }
         if pictures == 0 {
             discardEmptyFile(writer)
             return
@@ -186,9 +191,15 @@ final class SlotRecorder {
         // Keep the last picture on screen until now, e.g. through a still screen that sent no frames.
         writer.endSession(atSourceTime: CMTime(seconds: clock.time(atArrival: arrival), preferredTimescale: Self.timescale))
         Self.finishing.enter()
-        writer.finishWriting { [weak self] in
-            defer { Self.finishing.leave() }
-            if writer.status == .failed { self?.fail(writer) }
+        pendingWrites?.enter()
+        // Keep Lite's error callback alive until its last file has finished.
+        let reportingRecorder = pendingWrites == nil ? nil : self
+        writer.finishWriting { [weak self, pendingWrites, reportingRecorder] in
+            defer {
+                pendingWrites?.leave()
+                Self.finishing.leave()
+            }
+            if writer.status == .failed { (reportingRecorder ?? self)?.fail(writer) }
         }
     }
 
@@ -233,7 +244,9 @@ final class SlotRecorder {
             url = folder.appendingPathComponent(Self.fileName(stem: stem, part: part))
             pendingURL = url
         }
-        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        if createFolder {
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
             writer.movieTimeScale = Self.timescale
@@ -311,7 +324,4 @@ final class SlotRecorder {
     static func fileName(stem: String, part: Int) -> String {
         stem + (part > 1 ? " part \(part)" : "") + ".mov"
     }
-
-    /// Where recordings go: Documents › MirrorWall › Recordings, or the folder chosen in Settings.
-    static var defaultFolder: URL { SaveFolders.recordings }
 }

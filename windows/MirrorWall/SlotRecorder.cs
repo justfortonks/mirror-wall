@@ -19,7 +19,7 @@ namespace MirrorWall;
 /// (<see cref="RecordingClock"/>), not their bursty arrival. Encoding happens on a thread of its
 /// own, so the slot's stream never waits for it.
 /// </summary>
-internal sealed class SlotRecorder
+internal sealed partial class SlotRecorder
 {
     private readonly string folder;
     private readonly BlockingCollection<Action> work = new();
@@ -33,9 +33,6 @@ internal sealed class SlotRecorder
     private int skippedOnStop;
     private Mp4Writer? writer;
     private readonly RecordingParts parts = new();
-    /// <summary>The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33",
-    /// picked when its first file starts so no other recording has it.</summary>
-    private string stem = "";
     /// <summary>After a failure, no new file starts before this arrival time, so a failure that
     /// repeats doesn't try (and log) once per picture.</summary>
     private double retryAfter = double.MinValue;
@@ -127,22 +124,21 @@ internal sealed class SlotRecorder
             {
                 // Check for idle under the same lock as EndFile. Older pictures are already
                 // queued before a request is visible, and a later request can still wake us.
-                if (!ends.TryPeek(out var end) || end.Number > throughEnd || (onlyWhenIdle && work.Count != 0)) return;
+                if (ends.Count == 0 || ends.Peek().Number > throughEnd || (onlyWhenIdle && work.Count != 0)) return;
                 at = ends.Dequeue().At;
             }
             Finish(at);
         }
     }
 
-    /// <summary>Stops for good and waits up to 15 seconds to finish the file. If an encoder or disk
-    /// call stalls past the deadline, the fragmented MP4 still plays up to its last complete fragment.</summary>
-    public void Close()
+    private void Close(bool waitForFinish)
     {
         EndFile();
         work.CompleteAdding();
         if (thread.Join(DrainWaitMs)) return;
         hurry = true;
-        thread.Join(FinishWaitMs);
+        if (waitForFinish) thread.Join();
+        else thread.Join(FinishWaitMs);
     }
 
     private void Write(Picture picture, uint? rtp, double arrival, RecordingSource source, long bytes, long throughEnd)
@@ -169,6 +165,7 @@ internal sealed class SlotRecorder
                     retryAfter = arrival + RetryDelay;
                     return;
                 }
+                OnNotice?.Invoke(writer.EncoderDescription);
             }
             writer.Write(picture, clock.Time(rtp, arrival));
             last?.Release();
@@ -189,27 +186,6 @@ internal sealed class SlotRecorder
             picture.Release();
             backlog.Release(bytes);
         }
-    }
-
-    private void Start(int side, RecordingSource source)
-    {
-        int part = parts.BeginFile(source);
-        if (part == 1)
-        {
-            stem = FileNames.Claim(Stem(source.Name, DateTime.Now), folder, ".mp4");
-        }
-        string path = Path.Combine(folder, FileName(stem, part));
-        try
-        {
-            Directory.CreateDirectory(folder);
-            writer = new Mp4Writer(path, side, failedEncoders);
-        }
-        catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or DllNotFoundException or NotSupportedException)
-        {
-            Report($"couldn't record to {Path.GetFileName(path)}: {error.Message}");
-            writer = null;
-        }
-        if (writer != null) OnNotice?.Invoke(writer.EncoderDescription);
     }
 
     private void Finish(double arrival, bool flushEncoder = true)
@@ -269,11 +245,4 @@ internal sealed class SlotRecorder
         failing = true;
         OnError?.Invoke(message);
     }
-
-    /// <summary>"iPhone 2026-10-11 21.05.33": the phone's name and when the recording started.</summary>
-    public static string Stem(string baseName, DateTime startedAt) =>
-        $"{FileNames.Safe(baseName)} {startedAt.ToString("yyyy-MM-dd HH.mm.ss", System.Globalization.CultureInfo.InvariantCulture)}";
-
-    /// <summary>"iPhone 2026-10-11 21.05.33.mp4", then "… part 2.mp4" and so on.</summary>
-    public static string FileName(string stem, int part) => $"{stem}{(part > 1 ? $" part {part}" : "")}.mp4";
 }

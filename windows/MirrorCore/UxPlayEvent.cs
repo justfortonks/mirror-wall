@@ -34,14 +34,14 @@ public abstract record UxPlayEvent
             int tail = line.IndexOf(" with deviceID", nameStart, StringComparison.Ordinal);
             if (tail >= 0)
             {
-                string nameAndModel = line[nameStart..tail];
-                string rest = line[(tail + " with deviceID".Length)..].TrimStart(' ', '=');
+                string nameAndModel = line.Substring(nameStart, tail - nameStart);
+                string rest = line.Substring(tail + " with deviceID".Length).TrimStart(' ', '=');
                 string deviceId = new string(rest.TakeWhile(c => !char.IsWhiteSpace(c)).ToArray());
                 // The name may itself contain parentheses, so split on the last " (".
                 int open = nameAndModel.LastIndexOf(" (", StringComparison.Ordinal);
-                if (open >= 0 && nameAndModel.EndsWith(')'))
+                if (open >= 0 && nameAndModel.EndsWith(")", StringComparison.Ordinal))
                 {
-                    return new ClientConnecting(nameAndModel[..open], nameAndModel[(open + 2)..^1], deviceId);
+                    return new ClientConnecting(nameAndModel.Substring(0, open), nameAndModel.Substring(open + 2, nameAndModel.Length - open - 3), deviceId);
                 }
                 return new ClientConnecting(nameAndModel, "", deviceId);
             }
@@ -49,7 +49,7 @@ public abstract record UxPlayEvent
         int connections = line.IndexOf("Open connections: ", StringComparison.Ordinal);
         if (connections >= 0)
         {
-            string digits = new string(line[(connections + "Open connections: ".Length)..].TakeWhile(char.IsDigit).ToArray());
+            string digits = new string(line.Substring(connections + "Open connections: ".Length).TakeWhile(char.IsDigit).ToArray());
             return int.TryParse(digits, out int count) ? new OpenConnections(count) : null;
         }
         if (line.Contains("raop_rtp video:") && Number("latency = ", line) is double latency)
@@ -65,7 +65,7 @@ public abstract record UxPlayEvent
             if (header < 0) return null;
             // "... header 01 00 56 01 ..." when the stream stops, "... header 01 00 16 01 ..." when it
             // (re)starts: the third byte's 0x40 bit marks a stop.
-            var bytes = line[(header + " header ".Length)..].Split(' ', StringSplitOptions.RemoveEmptyEntries).Take(3).ToArray();
+            var bytes = line.Substring(header + " header ".Length).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries).Take(3).ToArray();
             if (bytes.Length != 3 || !byte.TryParse(bytes[2], NumberStyles.HexNumber, CultureInfo.InvariantCulture, out byte flags))
                 return null;
             return (flags & 0x40) != 0 ? new StreamPaused() : new StreamStarted();
@@ -80,7 +80,7 @@ public abstract record UxPlayEvent
     {
         int index = line.IndexOf(label, StringComparison.Ordinal);
         if (index < 0) return null;
-        string text = new string(line[(index + label.Length)..].TrimStart(' ').TakeWhile(c => char.IsDigit(c) || c == '.' || c == '-').ToArray());
+        string text = new string(line.Substring(index + label.Length).TrimStart(' ').TakeWhile(c => char.IsDigit(c) || c == '.' || c == '-').ToArray());
         return double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) ? value : null;
     }
 }

@@ -168,3 +168,85 @@ jobs:
         with:
           name: MirrorWall-Setup
           path: windows/dist/MirrorWall-Setup.exe
+
+  lite-receiver:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - id: cache
+        uses: actions/cache@v4
+        with:
+          path: windows/receiver/out-lite
+          key: lite-receiver-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('windows/lite/build-receiver.sh', 'windows/lite/uxplay-rtp.patch', 'windows/receiver/uxplay-windows.patch', 'patches/*.patch', '.github/workflows/windows.yml') }}
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: git make curl diffutils
+          pacboy: >-
+            cmake:p gcc:p ninja:p pkgconf:p nasm:p libplist:p openssl:p gstreamer:p
+            gst-plugins-base:p gst-plugins-good:p gst-plugins-bad:p
+
+      - if: steps.cache.outputs.cache-hit != 'true'
+        name: Build the H.264-only Lite receiver
+        shell: msys2 {0}
+        run: bash windows/lite/build-receiver.sh
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lite-receiver
+          path: windows/receiver/out-lite
+          if-no-files-found: error
+
+  lite:
+    needs: lite-receiver
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the build number counts commits
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: lite-receiver
+          path: ${{ runner.temp }}/lite-receiver
+
+      - name: Test the stream logic
+        run: dotnet test windows/MirrorCore.Tests
+
+      - name: Test Lite Cast vectors on .NET Framework 4.8
+        run: dotnet test windows/MirrorWallLite.Tests -c Release
+
+      - name: Package Mirror Wall Lite
+        shell: pwsh
+        env:
+          BETA_NUMBER: ${{ inputs.beta }}
+        run: |
+          $count = git rev-list --count HEAD
+          $commit = git rev-parse --short HEAD
+          $date = git log -1 --format=%cs
+          $version = "0.$count"
+          $beta = if ($env:BETA_NUMBER) { "-beta.$env:BETA_NUMBER" } else { "" }
+          $receiver = Join-Path $env:RUNNER_TEMP 'lite-receiver'
+          windows/lite/package.ps1 -Receiver $receiver -Version $version `
+            -InformationalVersion "$version$beta+$commit.$date"
+
+      - name: Smoke-test Mirror Wall Lite
+        shell: pwsh
+        run: windows/lite/smoke-test.ps1
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirrorWallLite-Windows
+          path: |
+            windows/dist/MirrorWallLite-Windows.zip
+            windows/dist/MirrorWallLite.exe
+          if-no-files-found: error

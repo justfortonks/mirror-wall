@@ -1,0 +1,141 @@
+<Window x:Class="MirrorWall.LiteWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Mirror Wall Lite" Width="420" Height="800" MinWidth="330" MinHeight="420"
+        WindowStartupLocation="CenterScreen" Background="Black" Foreground="#F4F4F6"
+        FontFamily="Segoe UI" UseLayoutRounding="True">
+    <Window.Resources>
+        <!-- Framework WPF has no Application.ThemeMode. Keep the actions dark
+             even when Windows uses a light theme. -->
+        <Style TargetType="Button">
+            <Setter Property="Foreground" Value="#F4F4F6"/>
+            <Setter Property="Background" Value="#343439"/>
+            <Setter Property="Padding" Value="12,6"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="4" Background="{TemplateBinding Background}"
+                                Padding="{TemplateBinding Padding}" BorderBrush="#46464B" BorderThickness="1">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="Background" Value="#414147"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter Property="Background" Value="#28282C"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Opacity" Value="0.48"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Heading" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="24"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="Dim" TargetType="TextBlock">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Foreground" Value="#ACADB5"/>
+            <Setter Property="TextAlignment" Value="Center"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+    </Window.Resources>
+    <Grid Background="Black">
+        <Grid.ContextMenu>
+            <ContextMenu Background="#242428" Foreground="#F4F4F6" BorderBrush="#46464B">
+                <ContextMenu.ItemContainerStyle>
+                    <Style TargetType="MenuItem">
+                        <Setter Property="Template">
+                            <Setter.Value>
+                                <ControlTemplate TargetType="MenuItem">
+                                    <Border Background="{TemplateBinding Background}" Padding="12,6" CornerRadius="4">
+                                        <ContentPresenter ContentSource="Header"/>
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsHighlighted" Value="True">
+                                            <Setter Property="Background" Value="#414147"/>
+                                        </Trigger>
+                                        <Trigger Property="IsEnabled" Value="False">
+                                            <Setter Property="Opacity" Value="0.48"/>
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Setter.Value>
+                        </Setter>
+                        <Setter Property="Background" Value="Transparent"/>
+                        <Setter Property="Foreground" Value="#F4F4F6"/>
+                    </Style>
+                </ContextMenu.ItemContainerStyle>
+                <MenuItem x:Name="ScreenshotMenu" Header="Take Screenshot" Click="TakeScreenshot" IsEnabled="False"/>
+                <MenuItem x:Name="RecordMenu" Header="Record When a Phone Connects" Click="ToggleRecording"/>
+            </ContextMenu>
+        </Grid.ContextMenu>
+        <Grid.RowDefinitions>
+            <RowDefinition/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Image x:Name="Video" Stretch="Uniform" Visibility="Collapsed"/>
+        <Grid x:Name="Standby" Background="#121316">
+            <Viewbox StretchDirection="DownOnly" Margin="12,16,12,34">
+                <StackPanel Width="370" TextBlock.TextAlignment="Center" TextBlock.FontSize="14">
+                    <TextBlock x:Name="Heading" Style="{StaticResource Heading}" Margin="0,0,0,30"
+                               Text="Show your phone here"/>
+                    <Viewbox StretchDirection="DownOnly">
+                        <TextBlock xml:space="preserve">1.  On your iPhone, open Control Center › Screen Mirroring</TextBlock>
+                    </Viewbox>
+                    <TextBlock Margin="0,14" TextWrapping="Wrap" xml:space="preserve">2.  Pick <Run x:Name="ReceiverName" FontWeight="SemiBold"/></TextBlock>
+                    <TextBlock xml:space="preserve">3.  Enter this PIN</TextBlock>
+                    <TextBlock x:Name="Digits" FontSize="72" FontWeight="SemiBold" Margin="0,2,0,22"/>
+                    <TextBlock Style="{StaticResource Dim}" Text="Your phone and this computer need to be on the same Wi-Fi."/>
+                    <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,0" xml:space="preserve">On Android, open Mirror Wall Cast and pick <Run x:Name="AndroidReceiverName" FontWeight="SemiBold"/>.</TextBlock>
+                    <Viewbox x:Name="Hint" StretchDirection="DownOnly" Margin="0,12,0,0" Visibility="Collapsed">
+                        <TextBlock Foreground="#ACADB5" FontSize="12"
+                                   Text="Not in the list on your iPhone? Click Allow on the Windows prompt, or ask IT."/>
+                    </Viewbox>
+                </StackPanel>
+            </Viewbox>
+            <TextBlock x:Name="VersionLabel" Style="{StaticResource Dim}" FontSize="10" VerticalAlignment="Bottom" Margin="0,0,0,10"/>
+        </Grid>
+        <Grid x:Name="Pairing" Background="#121316" Visibility="Collapsed">
+            <Viewbox StretchDirection="DownOnly" Margin="12,16">
+                <StackPanel Width="370" TextBlock.TextAlignment="Center" TextBlock.FontSize="14">
+                    <TextBlock x:Name="PairHeading" Style="{StaticResource Heading}" Margin="0,0,0,30"/>
+                    <TextBlock Text="Enter this code on your Android phone"/>
+                    <TextBlock x:Name="PairDigits" FontFamily="Cascadia Mono, Consolas" FontSize="72"
+                               FontWeight="SemiBold" Margin="0,2,0,22"/>
+                    <TextBlock Style="{StaticResource Dim}" Text="Only pair a phone you have in your hand."/>
+                </StackPanel>
+            </Viewbox>
+        </Grid>
+        <TextBlock x:Name="Connecting" Style="{StaticResource Heading}" VerticalAlignment="Center"
+                   Visibility="Collapsed" Text="Connecting…"/>
+        <TextBlock x:Name="Paused" Style="{StaticResource Heading}" VerticalAlignment="Center"
+                   Visibility="Collapsed" Text="Phone screen is off"/>
+        <StackPanel x:Name="Failure" VerticalAlignment="Center" Visibility="Collapsed" Margin="12">
+            <TextBlock Style="{StaticResource Heading}" Text="Mirror Wall Lite couldn’t start"/>
+            <TextBlock x:Name="Reason" Style="{StaticResource Dim}" Margin="0,10,0,20"
+                       TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
+            <Button HorizontalAlignment="Center" Click="Retry" Content="Try Again"/>
+        </StackPanel>
+        <StackPanel Grid.Row="1" Background="#1C1D21">
+            <TextBlock x:Name="Status" TextAlignment="Center" TextWrapping="Wrap" FontSize="12"
+                       Margin="10,6,10,0" Visibility="Collapsed"/>
+            <Viewbox StretchDirection="DownOnly" Margin="8,6">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="ScreenshotButton" Content="Take Screenshot" IsEnabled="False" Click="TakeScreenshot" FontSize="13"/>
+                    <Button x:Name="RecordButton" Content="Record When a Phone Connects" Click="ToggleRecording" Margin="8,0,0,0" FontSize="13"/>
+                    <StackPanel x:Name="Recording" Orientation="Horizontal" Visibility="Collapsed" Margin="12,0,0,0">
+                        <Ellipse Width="9" Height="9" Fill="#FF454B"/>
+                        <TextBlock x:Name="Elapsed" VerticalAlignment="Center" FontSize="13" Margin="6,0,0,0"/>
+                    </StackPanel>
+                </StackPanel>
+            </Viewbox>
+        </StackPanel>
+    </Grid>
+</Window>

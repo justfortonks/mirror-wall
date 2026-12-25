@@ -1,0 +1,24 @@
+diff --git a/renderers/audio_renderer.c b/renderers/audio_renderer.c
+--- a/renderers/audio_renderer.c
++++ b/renderers/audio_renderer.c
+@@ -71,6 +71,20 @@ static const char aac_eld_caps[] ="audio/mpeg,mpegversion=(int)4,channels=(int)2
+ static gboolean check_plugins (void)
+ {
+     GstRegistry *registry = NULL;
++    /* Mirror Wall Lite uses -as 0 and -vrtp. Check the actual pipeline
++     * factories instead of requiring audio decoders and playback sinks. */
++    if (g_strcmp0(g_getenv("MIRROR_WALL_LITE_RTP"), "1") == 0) {
++        const gchar *elements[] = {"appsrc", "queue", "h264parse", "rtph264pay", "udpsink"};
++        for (guint i = 0; i < G_N_ELEMENTS(elements); i++) {
++            GstElementFactory *factory = gst_element_factory_find(elements[i]);
++            if (!factory) {
++                g_printerr("Missing GStreamer element %s\n", elements[i]);
++                return FALSE;
++            }
++            gst_object_unref(factory);
++        }
++        return TRUE;
++    }
+     const gchar *needed[] = { "app", "libav", "playback", "autodetect", "videoparsersbad",  NULL};
+     const gchar *gst[] = {"plugins-base", "libav", "plugins-base", "plugins-good", "plugins-bad", NULL};
+     registry = gst_registry_get ();

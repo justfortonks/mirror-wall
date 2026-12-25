@@ -4,6 +4,11 @@ How Android phones share their screens to Mirror Wall. iPhones use AirPlay throu
 uxplay; Android phones use this small protocol instead, with the app in `android/`, and land in
 the same tile, pop-out window, recording and OBS feed.
 
+Mirror Wall Lite offers one shared slot named `Mirror Wall - <computer name>` for AirPlay or
+Android. Its Cast listener uses a free TCP port. Android connections always pair with a fresh
+six-digit code shown in the window and share H.264 at up to 30 fps. Lite keeps its identity in
+memory for the current launch, stores no codes or paired phones, and discards phone logs.
+
 ## Finding a slot
 
 While a slot runs, Mirror Wall advertises it with Bonjour/mDNS as `_mirrorwall._tcp`, under the

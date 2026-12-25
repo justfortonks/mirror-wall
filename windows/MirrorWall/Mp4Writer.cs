@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Runtime.InteropServices;
 using FFmpeg.AutoGen;
 using MirrorWall.Core;
 
@@ -12,7 +13,7 @@ internal sealed unsafe class Mp4Writer : IDisposable
     private const int Timescale = (int)RecordingClock.RtpRate;
     private const int KeyframeInterval = Timescale * 199 / 100;
     // FFmpeg.AutoGen's EAGAIN is 11, but the same errno is 35 on macOS.
-    private static readonly int TryAgain = ffmpeg.AVERROR(OperatingSystem.IsMacOS() ? 35 : ffmpeg.EAGAIN);
+    private static readonly int TryAgain = ffmpeg.AVERROR(RuntimeInformation.IsOSPlatform(OSPlatform.OSX) ? 35 : ffmpeg.EAGAIN);
 
     internal sealed record EncoderCandidate(string Name, string Method, string Option, string Value, bool Hardware = true);
     internal sealed class EncoderFailure(string message, Exception? inner = null) : InvalidOperationException(message, inner);

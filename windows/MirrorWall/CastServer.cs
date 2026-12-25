@@ -4,6 +4,9 @@ using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using MirrorWall.Core;
+#if NETFRAMEWORK
+using CryptographicOperations = MirrorWall.Core.FrameworkCrypto;
+#endif
 
 namespace MirrorWall;
 
@@ -36,7 +39,7 @@ internal sealed class CastServer
 {
     public const string ServiceType = "_mirrorwall._tcp";
 
-    public int Port { get; }
+    public int Port { get; private set; }
     private readonly Action<CastConnection> onConnection;
     private readonly RequestPairingCooldown requestPairingCooldown;
     private readonly object gate = new();
@@ -57,10 +60,11 @@ internal sealed class CastServer
     public void Start()
     {
         // Both IPv4 and IPv6 where the PC has IPv6.
-        var newListener = TcpListener.Create(Port);
+        var newListener = Socket.OSSupportsIPv6 ? TcpListener.Create(Port) : new TcpListener(IPAddress.Any, Port);
         newListener.Start();
         lock (gate)
         {
+            Port = ((IPEndPoint)newListener.LocalEndpoint).Port;
             listener = newListener;
         }
         new Thread(() => AcceptLoop(newListener)) { Name = $"Mirror Wall cast {Port}", IsBackground = true }.Start();
@@ -148,6 +152,7 @@ internal sealed class CastConnection
     private Task sending = Task.CompletedTask;
     /// <summary>The secure handshake under way.</summary>
     private Handshake? handshake;
+    private Timer? helloDeadline, pairingDeadline;
     /// <summary>Set once a secure handshake is done: every message both ways is sealed from then on.</summary>
     private CastChannel? sealer;
     // Only on the reading thread once set.
@@ -198,9 +203,9 @@ internal sealed class CastConnection
         lock (gate)
         {
             if (ended) return;
+            helloDeadline = new Timer(_ => { if (!saidHello) Close(); }, null, HelloTimeLimit, Timeout.InfiniteTimeSpan);
         }
         new Thread(ReceiveLoop) { Name = $"Mirror Wall cast phone {RemoteDescription}", IsBackground = true, Priority = ThreadPriority.AboveNormal }.Start();
-        _ = Task.Delay(HelloTimeLimit).ContinueWith(_ => { if (!saidHello) Close(); }, TaskScheduler.Default);
     }
 
     /// <summary>Applies the decision for the phone's hello, running the handshake and pairing as
@@ -276,6 +281,7 @@ internal sealed class CastConnection
                 return;
             }
             handshake = step;
+            pairingDeadline = new Timer(PairingExpired, null, PairingTimeLimit, Timeout.InfiniteTimeSpan);
             EnqueueLocked(new CastMessage.Secure(new CastSecure
             {
                 Key = Convert.ToBase64String(CastIdentity.PublicKey),
@@ -286,15 +292,18 @@ internal sealed class CastConnection
             }), thenClose: false);
             if (step.Code is int code) showCode(code);
         }
-        _ = Task.Delay(PairingTimeLimit).ContinueWith(_ =>
+    }
+
+    // Don't keep the code, keys or completion callbacks alive for 150 seconds
+    // after a phone has already disconnected or finished pairing.
+    private void PairingExpired(object? state)
+    {
+        lock (gate)
         {
-            lock (gate)
-            {
-                if (ended || handshake != step) return;
-                if (step.RequestOnlyPairing) requestPairingCooldown.Block();
-                RefuseLocked("Pairing took too long. Connect again to get a new code.");
-            }
-        }, TaskScheduler.Default);
+            if (ended || handshake == null) return;
+            if (handshake.RequestOnlyPairing) requestPairingCooldown.Block();
+            RefuseLocked("Pairing took too long. Connect again to get a new code.");
+        }
     }
 
     /// <summary>Gives up a finished check or replaces a phone that still has a code.</summary>
@@ -353,6 +362,8 @@ internal sealed class CastConnection
         var stopped = handshake;
         handshake = null;
         if (stopped == null) return;
+        pairingDeadline?.Dispose();
+        pairingDeadline = null;
         if (stopped.Code != null) stopped.ShowCode(null);
         stopped.Ephemeral.Dispose();
     }
@@ -398,12 +409,14 @@ internal sealed class CastConnection
         {
             if (ended) return;
             ended = true;
+            helloDeadline?.Dispose();
             onClose = OnClose;
             onEnded = OnEnded;
             OnMessage = null;
             OnClose = null;
             OnEnded = null;
             EndHandshakeLocked();
+            sealer?.Dispose();
         }
         try { socket.Shutdown(SocketShutdown.Both); }
         catch (Exception error) when (error is SocketException or ObjectDisposedException) { }
@@ -444,6 +457,7 @@ internal sealed class CastConnection
             if (!carryOn) break;
         }
         Close();
+        opener?.Dispose(); // Only the read thread uses it, possibly during Close.
     }
 
     /// <summary>The reading thread: one message from the phone. False ends the connection.</summary>
@@ -469,6 +483,7 @@ internal sealed class CastConnection
         {
             if (saidHello) return false;
             saidHello = true;
+            helloDeadline?.Dispose();
         }
         Deliver(message);
         return true;
@@ -528,8 +543,17 @@ internal sealed class CastConnection
                     return true;
                 }
                 var keys = CastSecurity.DeriveSessionKeys(shared, step.Transcript2);
-                sealer = new CastChannel(keys.ComputerToPhone);
-                opener = new CastChannel(keys.PhoneToComputer);
+                Array.Clear(shared, 0, shared.Length);
+                try
+                {
+                    sealer = new CastChannel(keys.ComputerToPhone);
+                    opener = new CastChannel(keys.PhoneToComputer);
+                }
+                finally
+                {
+                    Array.Clear(keys.ComputerToPhone, 0, keys.ComputerToPhone.Length);
+                    Array.Clear(keys.PhoneToComputer, 0, keys.PhoneToComputer.Length);
+                }
                 EndHandshakeLocked();
                 step.Completion(new CastAuthentication(true, step.PhoneKeyText, step.NewlyPaired));
                 return true;
@@ -565,6 +589,18 @@ internal sealed class DnsServiceAdvertiser : IDisposable
     private bool? inProgress;
     private long inProgressSince;
     private bool disposed;
+    private uint? lastStatus;
+
+    // Observe completed native operations, not just the requested state.
+    internal bool Confirmed(bool registered)
+    {
+        lock (gate) return inProgress == null && lastStatus == 0 && listed == registered && wanted == registered;
+    }
+
+    internal string Diagnostic
+    {
+        get { lock (gate) return $"wanted={wanted}, listed={listed}, pending={inProgress}, DNS status={lastStatus}"; }
+    }
 
     /// <summary>Advertisers not yet let go of, so quitting can wait for their withdrawals.</summary>
     private static readonly HashSet<DnsServiceAdvertiser> live = new();
@@ -589,15 +625,20 @@ internal sealed class DnsServiceAdvertiser : IDisposable
 
     /// <summary>An advertiser for "<paramref name="name"/>.<paramref name="type"/>.local" on this
     /// PC's <paramref name="port"/>, not yet registered; null if Windows can't do it.</summary>
-    public static DnsServiceAdvertiser? Create(string name, string type, int port)
+    public static DnsServiceAdvertiser? Create(string name, string type, int port, string? ips = null)
     {
         try
         {
             // The service name is dot-separated, so a dot in the slot's name becomes a look-alike.
             string serviceName = $"{name.Replace('.', '\u2024')}.{type}.local";
+#if NETFRAMEWORK
+            string hostName = Environment.MachineName + ".local";
+#else
             string hostName = SlotStore.ComputerName is { Length: > 0 } computer ? computer + ".local" : Environment.MachineName + ".local";
+#endif
             IntPtr instance = DnsServiceConstructInstance(serviceName, hostName, IntPtr.Zero, IntPtr.Zero,
-                (ushort)port, 0, 0, 0, IntPtr.Zero, IntPtr.Zero);
+                (ushort)port, 0, 0, ips == null ? 0u : 1u,
+                ips == null ? null : new[] { "ips" }, ips == null ? null : new[] { ips });
             return instance == IntPtr.Zero ? null : new DnsServiceAdvertiser(instance);
         }
         catch (Exception error) when (error is DllNotFoundException or EntryPointNotFoundException)
@@ -652,7 +693,7 @@ internal sealed class DnsServiceAdvertiser : IDisposable
     private void Advance()
     {
         // Don't wait forever on a call Windows never reports back on.
-        if (inProgress is bool stuck && Stopwatch.GetElapsedTime(inProgressSince) > TimeSpan.FromSeconds(10))
+        if (inProgress is bool stuck && Stopwatch.GetTimestamp() - inProgressSince > 10 * Stopwatch.Frequency)
         {
             inProgress = null;
             listed = stuck;
@@ -661,6 +702,7 @@ internal sealed class DnsServiceAdvertiser : IDisposable
         if (wanted != listed && instance != IntPtr.Zero)
         {
             uint status = wanted ? DnsServiceRegister(request, IntPtr.Zero) : DnsServiceDeRegister(request, IntPtr.Zero);
+            lastStatus = status;
             if (status == DNS_REQUEST_PENDING)
             {
                 inProgress = wanted;
@@ -711,6 +753,7 @@ internal sealed class DnsServiceAdvertiser : IDisposable
             {
                 if (advertiser.inProgress is not bool done) return;
                 advertiser.inProgress = null;
+                advertiser.lastStatus = status;
                 // A failed registration isn't listed; a failed withdrawal is treated as done,
                 // since there's nothing better to try.
                 advertiser.listed = done && status == 0;
@@ -745,7 +788,9 @@ internal sealed class DnsServiceAdvertiser : IDisposable
 
     [DllImport("dnsapi.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
     private static extern IntPtr DnsServiceConstructInstance(string pServiceName, string pHostName, IntPtr pIp4, IntPtr pIp6,
-        ushort wPort, ushort wPriority, ushort wWeight, uint dwPropertiesCount, IntPtr keys, IntPtr values);
+        ushort wPort, ushort wPriority, ushort wWeight, uint dwPropertiesCount,
+        [In, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[]? keys,
+        [In, MarshalAs(UnmanagedType.LPArray, ArraySubType = UnmanagedType.LPWStr)] string[]? values);
 
     [DllImport("dnsapi.dll", ExactSpelling = true)]
     private static extern void DnsServiceFreeInstance(IntPtr pInstance);

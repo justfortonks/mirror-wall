@@ -105,7 +105,7 @@ public sealed record CastHelloSecure
         other != null && Key == other.Key && Ephemeral == other.Ephemeral && Require == other.Require &&
         (Known ?? []).SequenceEqual(other.Known ?? []);
 
-    public override int GetHashCode() => HashCode.Combine(Key, Ephemeral, Require);
+    public override int GetHashCode() => (Key, Ephemeral, Require).GetHashCode();
 }
 
 /// <summary>The computer's half of a secure connection (version 2), sent instead of welcome.</summary>
@@ -181,7 +181,7 @@ public abstract record CastMessage
         public bool Equals(Video? other) =>
             other != null && CaptureMicros == other.CaptureMicros && AccessUnit.AsSpan().SequenceEqual(other.AccessUnit);
 
-        public override int GetHashCode() => HashCode.Combine(CaptureMicros, AccessUnit.Length);
+        public override int GetHashCode() => (CaptureMicros, AccessUnit.Length).GetHashCode();
     }
 
     /// <summary>The phone's screen turned off.</summary>
@@ -198,7 +198,7 @@ public abstract record CastMessage
     {
         public bool Equals(Log? other) => other != null && Data.AsSpan().SequenceEqual(other.Data);
 
-        public override int GetHashCode() => HashCode.Combine(Data.Length);
+        public override int GetHashCode() => Data.Length;
     }
     public sealed record Welcome(CastWelcome Info) : CastMessage;
     public sealed record Busy(CastBusy Info) : CastMessage;
@@ -213,7 +213,7 @@ public abstract record CastMessage
         public virtual bool Equals(Bytes? other) =>
             other != null && other.GetType() == GetType() && Round == other.Round && Data.AsSpan().SequenceEqual(other.Data);
 
-        public override int GetHashCode() => HashCode.Combine(GetType(), Round, Data.Length);
+        public override int GetHashCode() => (GetType(), Round, Data.Length).GetHashCode();
     }
 
     /// <summary>The phone's commitment for a pairing round (32 bytes).</summary>
@@ -422,13 +422,12 @@ public sealed class CastReader
     public static CastMessage? DecodeMessage(ReadOnlySpan<byte> bytes)
     {
         if (bytes.Length < 5) throw Malformed(bytes.Length > 0 ? bytes[0] : (byte)0);
-        if (BinaryPrimitives.ReadUInt32BigEndian(bytes[1..5]) != bytes.Length - 5) throw Malformed(bytes[0]);
-        return Decode(bytes[0], bytes[5..]);
+        if (BinaryPrimitives.ReadUInt32BigEndian(bytes.Slice(1, 4)) != bytes.Length - 5) throw Malformed(bytes[0]);
+        return Decode(bytes[0], bytes.Slice(5));
     }
 
     private static CastMessage? Decode(byte rawType, ReadOnlySpan<byte> payload)
     {
-        if (!Enum.IsDefined((CastMessageType)rawType)) return null;
         var type = (CastMessageType)rawType;
         try
         {
@@ -439,7 +438,7 @@ public sealed class CastReader
                 case CastMessageType.Busy: return new CastMessage.Busy(Json<CastBusy>(payload));
                 case CastMessageType.Video:
                     if (payload.Length < 8) throw Malformed(rawType);
-                    return new CastMessage.Video(BinaryPrimitives.ReadInt64BigEndian(payload), payload[8..].ToArray());
+                    return new CastMessage.Video(BinaryPrimitives.ReadInt64BigEndian(payload), payload.Slice(8).ToArray());
                 case CastMessageType.Paused: return new CastMessage.Paused();
                 case CastMessageType.Resumed: return new CastMessage.Resumed();
                 case CastMessageType.Heartbeat: return new CastMessage.Heartbeat();
@@ -458,14 +457,14 @@ public sealed class CastReader
                 case CastMessageType.ComputerPairCommit:
                     if (payload.Length != 1 + CastSecurity.CommitmentSize) throw Malformed(rawType);
                     return type == CastMessageType.PairCommit
-                        ? new CastMessage.PairCommit(payload[0], payload[1..].ToArray())
-                        : new CastMessage.ComputerPairCommit(payload[0], payload[1..].ToArray());
+                        ? new CastMessage.PairCommit(payload[0], payload.Slice(1).ToArray())
+                        : new CastMessage.ComputerPairCommit(payload[0], payload.Slice(1).ToArray());
                 case CastMessageType.PairReveal:
                 case CastMessageType.ComputerPairReveal:
                     if (payload.Length != 1 + CastSecurity.NonceSize) throw Malformed(rawType);
                     return type == CastMessageType.PairReveal
-                        ? new CastMessage.PairReveal(payload[0], payload[1..].ToArray())
-                        : new CastMessage.ComputerPairReveal(payload[0], payload[1..].ToArray());
+                        ? new CastMessage.PairReveal(payload[0], payload.Slice(1).ToArray())
+                        : new CastMessage.ComputerPairReveal(payload[0], payload.Slice(1).ToArray());
                 case CastMessageType.Proof:
                     if (payload.Length == 0 || payload.Length > 128) throw Malformed(rawType);
                     return new CastMessage.Proof(payload.ToArray());
@@ -520,7 +519,7 @@ public static class CastProtocol
                     int finish = index;
                     // A four-byte start code's leading zero belongs to it, not to the unit before.
                     if (finish > begin && bytes[finish - 1] == 0) finish--;
-                    if (finish > begin) units.Add(bytes[begin..finish].ToArray());
+                    if (finish > begin) units.Add(bytes.Slice(begin, finish - begin).ToArray());
                 }
                 index += 3;
                 unitStart = index;
@@ -530,7 +529,7 @@ public static class CastProtocol
                 index++;
             }
         }
-        if (unitStart is int last && last < bytes.Length) units.Add(bytes[last..].ToArray());
+        if (unitStart is int last && last < bytes.Length) units.Add(bytes.Slice(last).ToArray());
         return units;
     }
 

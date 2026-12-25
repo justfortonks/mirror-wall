@@ -20,6 +20,7 @@ final class H264Renderer {
     private var pps: [UInt8]?
     private var formatDescription: CMVideoFormatDescription?
     private var session: VTDecompressionSession?
+    private let useHardwareDecoding: () -> Bool
     /// The choice at the last keyframe, also used when recovering between keyframes.
     private var hardwareDecoding = true
     private var waitingForKeyframe = true
@@ -82,6 +83,10 @@ final class H264Renderer {
     /// Since the last `takeCounts()`, for the once-a-second log line.
     private var counts = Counts()
     private let playoutQueue = DispatchQueue(label: "Mirror Wall playout", qos: .userInteractive)
+
+    init(useHardwareDecoding: @escaping () -> Bool = { true }) {
+        self.useHardwareDecoding = useHardwareDecoding
+    }
 
     /// Shows pictures at the pace the phone captured them, about a tenth of a second later,
     /// rather than as Wi-Fi delivers them.
@@ -229,7 +234,7 @@ final class H264Renderer {
 
         // Keep the current decoder going until this slot has a keyframe for the new one.
         if isKeyframe {
-            let useGpu = SlotStore.hardwareDecoding
+            let useGpu = useHardwareDecoding()
             if useGpu != hardwareDecoding, session != nil {
                 invalidateSession()
             }

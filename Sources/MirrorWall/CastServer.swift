@@ -25,6 +25,11 @@ final class RequestPairingCooldown {
 final class CastServer {
     let port: UInt16
     private let name: String
+    private let signingKey: () -> P256.Signing.PrivateKey
+    private let loopbackOnly: Bool
+    private let strictPairingDeadline: Bool
+    /// Set before starting. Called on the main queue with the bound port.
+    var onReady: ((UInt16) -> Void)?
     private let queue: DispatchQueue
     private let requestPairingCooldown: RequestPairingCooldown
     private var listener: NWListener?
@@ -50,7 +55,8 @@ final class CastServer {
     }
 
     private var service: NWListener.Service {
-        NWListener.Service(name: name, type: CastProtocol.serviceType, txtRecord: Self.addressRecord())
+        let record = loopbackOnly ? NWTXTRecord([CastProtocol.ipsTXTKey: "127.0.0.1"]) : Self.addressRecord()
+        return NWListener.Service(name: name, type: CastProtocol.serviceType, txtRecord: record)
     }
 
     private static func addressRecord() -> NWTXTRecord {
@@ -58,6 +64,7 @@ final class CastServer {
     }
 
     private func monitorAddresses(for listener: NWListener) {
+        guard !loopbackOnly else { return }
         // Watch interface state so a DHCP change can refresh the listing even if the route is the same.
         var context = SCDynamicStoreContext(
             version: 0, info: Unmanaged.passUnretained(listener).toOpaque(),
@@ -83,11 +90,17 @@ final class CastServer {
         addressMonitor = store
     }
 
+    /// Port zero lets the OS choose an available port.
     init(port: UInt16, name: String, requestPairingCooldown: RequestPairingCooldown,
+         signingKey: @escaping () -> P256.Signing.PrivateKey, loopbackOnly: Bool = false,
+         strictPairingDeadline: Bool = false,
          onConnection: @escaping (CastConnection) -> Void) {
         self.port = port
         self.name = name
         self.requestPairingCooldown = requestPairingCooldown
+        self.signingKey = signingKey
+        self.loopbackOnly = loopbackOnly
+        self.strictPairingDeadline = strictPairingDeadline
         self.onConnection = onConnection
         queue = DispatchQueue(label: "Mirror Wall cast \(port)", qos: .userInteractive)
     }
@@ -102,7 +115,12 @@ final class CastServer {
         if let options = parameters.defaultProtocolStack.transportProtocol as? NWProtocolTCP.Options {
             options.noDelay = true
         }
-        let listener = try NWListener(using: parameters, on: NWEndpoint.Port(rawValue: port)!)
+        let endpointPort = port == 0 ? .any : NWEndpoint.Port(rawValue: port)!
+        if loopbackOnly {
+            parameters.requiredInterfaceType = .loopback
+            parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: endpointPort)
+        }
+        let listener = try NWListener(using: parameters, on: endpointPort)
         listener.newConnectionHandler = { [weak self, weak listener] connection in
             guard let self, let listener, self.listener === listener else {
                 connection.cancel()
@@ -116,6 +134,9 @@ final class CastServer {
             case .ready:
                 // A later failure gets a fresh set of retries once the port has opened.
                 self.listenRetriesLeft = Self.listenRetryLimit
+                if let port = listener.port?.rawValue, let onReady = self.onReady {
+                    DispatchQueue.main.async { onReady(port) }
+                }
             case .failed:
                 self.closeListener()
                 self.retryListening(retriesLeft: self.listenRetriesLeft)
@@ -180,7 +201,8 @@ final class CastServer {
             nwConnection.cancel()
             return
         }
-        let connection = CastConnection(nwConnection, queue: queue, requestPairingCooldown: requestPairingCooldown)
+        let connection = CastConnection(nwConnection, queue: queue, requestPairingCooldown: requestPairingCooldown,
+                                        signingKey: signingKey, strictPairingDeadline: strictPairingDeadline)
         connections.append(connection)
         connection.onEnded = { [weak self, weak connection] in
             self?.connections.removeAll { $0 === connection }
@@ -188,6 +210,15 @@ final class CastServer {
         onConnection(connection)
         connection.start()
     }
+}
+
+/// How a phone's connection turned out once it said hello.
+enum CastAuthentication: Equatable {
+    /// As before pairing existed: the connection isn't encrypted, and the phone is who it says.
+    case plain
+    /// Encrypted, with a phone that proved it holds the key it was paired with (just now, if
+    /// `newlyPaired`).
+    case secure(phoneKey: String, newlyPaired: Bool)
 }
 
 /// One phone's connection. Set the callbacks before it starts; they run on the server's queue.
@@ -200,6 +231,8 @@ final class CastConnection {
     private let connection: NWConnection
     private let queue: DispatchQueue
     private let requestPairingCooldown: RequestPairingCooldown
+    private let signingKey: () -> P256.Signing.PrivateKey
+    private let strictPairingDeadline: Bool
     private let reader = CastReader(payloadLimit: 64 << 10)
     private var ended = false
 
@@ -223,6 +256,8 @@ final class CastConnection {
 
     /// The secure handshake under way (queue only).
     private var handshake: Handshake?
+    private var pairingDeadline: DispatchTime?
+    private var pairingTimer: DispatchSourceTimer?
     /// Set once a secure handshake is done: every message both ways is sealed from then on.
     private var sealer: CastChannel?
     private var opener: CastChannel?
@@ -231,6 +266,7 @@ final class CastConnection {
     private var refusing = false
 
     private struct Handshake {
+        var computerKey: [UInt8]
         var phoneKey: [UInt8]
         var phoneKeyText: String
         var phoneEphemeral: [UInt8]
@@ -248,10 +284,13 @@ final class CastConnection {
         var newlyPaired = false
     }
 
-    fileprivate init(_ connection: NWConnection, queue: DispatchQueue, requestPairingCooldown: RequestPairingCooldown) {
+    fileprivate init(_ connection: NWConnection, queue: DispatchQueue, requestPairingCooldown: RequestPairingCooldown,
+                     signingKey: @escaping () -> P256.Signing.PrivateKey, strictPairingDeadline: Bool) {
         self.connection = connection
         self.queue = queue
         self.requestPairingCooldown = requestPairingCooldown
+        self.signingKey = signingKey
+        self.strictPairingDeadline = strictPairingDeadline
     }
 
     fileprivate func start() {
@@ -279,6 +318,7 @@ final class CastConnection {
                       completion: @escaping (CastAuthentication) -> Void) {
         queue.async { [self] in
             guard !ended, !refusing else { return }
+            defer { reader.discardHelloPayload() }
             let done = { (result: CastAuthentication) in DispatchQueue.main.async { completion(result) } }
             let paired: Bool
             switch decision {
@@ -308,12 +348,15 @@ final class CastConnection {
             }
             let ephemeral = P256.KeyAgreement.PrivateKey()
             let ephemeralPublic = Array(ephemeral.publicKey.x963Representation)
-            let transcript1 = CastSecurity.transcript1(hello: helloPayload, computerKey: CastIdentity.publicKey, computerEphemeral: ephemeralPublic)
-            guard let signature = try? CastSecurity.sign(CastIdentity.key, transcript1) else {
+            let signingKey = signingKey()
+            let computerKey = Array(signingKey.publicKey.x963Representation)
+            let transcript1 = CastSecurity.transcript1(hello: helloPayload, computerKey: computerKey, computerEphemeral: ephemeralPublic)
+            guard let signature = try? CastSecurity.sign(signingKey, transcript1) else {
                 close()
                 return
             }
             handshake = Handshake(
+                computerKey: computerKey,
                 phoneKey: phoneKey,
                 phoneKeyText: offer.key,
                 phoneEphemeral: phoneEphemeral,
@@ -324,7 +367,7 @@ final class CastConnection {
                 requestOnlyPairing: requestOnlyPairing
             )
             transmit(.secure(CastSecure(
-                key: Data(CastIdentity.publicKey).base64EncodedString(),
+                key: Data(computerKey).base64EncodedString(),
                 ephemeral: Data(ephemeralPublic).base64EncodedString(),
                 signature: Data(signature).base64EncodedString(),
                 paired: paired,
@@ -335,12 +378,37 @@ final class CastConnection {
                 handshake?.code = code
                 handshake?.showCode(code)
             }
-            queue.asyncAfter(deadline: .now() + Self.pairingTimeLimit) { [weak self] in
-                guard let self, !self.ended, let handshake = self.handshake else { return }
-                if handshake.requestOnlyPairing { self.requestPairingCooldown.block() }
-                self.refuseNow("Pairing took too long. Connect again to get a new code.")
-            }
+            startPairingTimer()
         }
+    }
+
+    private func startPairingTimer() {
+        let deadline = DispatchTime.now() + Self.pairingTimeLimit
+        if strictPairingDeadline {
+            // Dispatch may coalesce a delayed work item by several seconds at this interval.
+            let timer = DispatchSource.makeTimerSource(flags: .strict, queue: queue)
+            timer.schedule(deadline: deadline)
+            timer.setEventHandler { [weak self] in self?.pairingTimedOut() }
+            pairingDeadline = deadline
+            pairingTimer = timer
+            timer.resume()
+        } else {
+            queue.asyncAfter(deadline: deadline) { [weak self] in self?.pairingTimedOut() }
+        }
+    }
+
+    private func pairingTimedOut() {
+        guard !ended, let handshake else { return }
+        if handshake.requestOnlyPairing { requestPairingCooldown.block() }
+        refuseNow("Pairing took too long. Connect again to get a new code.")
+    }
+
+    private func clearHandshake() {
+        hidePairingCode()
+        handshake = nil
+        pairingTimer?.cancel()
+        pairingTimer = nil
+        pairingDeadline = nil
     }
 
     /// On the main queue, gives up a finished check or replaces a phone that still has a code.
@@ -383,11 +451,15 @@ final class CastConnection {
     private func refuseNow(_ reason: String) {
         guard !refusing else { return }
         refusing = true
-        hidePairingCode()
-        handshake = nil
+        clearHandshake()
         connection.send(content: Data(wrap(.busy(CastBusy(reason: reason)))), completion: .contentProcessed { [weak self] _ in
             self?.close()
         })
+    }
+
+    /// Hangs up and drains the active message callback. Call from outside the server queue.
+    func hangUp() {
+        queue.sync { close() }
     }
 
     /// Hangs up. Call on the queue.
@@ -467,6 +539,10 @@ final class CastConnection {
 
     private func continueHandshake(_ message: CastMessage) throws {
         guard var step = handshake else { return }
+        if let pairingDeadline, DispatchTime.now() >= pairingDeadline {
+            pairingTimedOut()
+            return
+        }
         switch message {
         case .pairCommit(let round, let commitment) where step.code != nil && round == step.round && step.phoneCommitment == nil:
             let nonce = CastSecurity.newNonce()
@@ -474,12 +550,12 @@ final class CastConnection {
             step.nonce = nonce
             handshake = step
             transmit(.computerPairCommit(round: round, commitment: CastSecurity.commitment(
-                fromPhone: false, nonce: nonce, phoneKey: step.phoneKey, computerKey: CastIdentity.publicKey,
+                fromPhone: false, nonce: nonce, phoneKey: step.phoneKey, computerKey: step.computerKey,
                 round: round, bit: CastSecurity.codeBit(step.code!, round: round)
             )))
         case .pairReveal(let round, let phoneNonce) where step.code != nil && round == step.round && step.phoneCommitment != nil:
             let expected = CastSecurity.commitment(
-                fromPhone: true, nonce: phoneNonce, phoneKey: step.phoneKey, computerKey: CastIdentity.publicKey,
+                fromPhone: true, nonce: phoneNonce, phoneKey: step.phoneKey, computerKey: step.computerKey,
                 round: round, bit: CastSecurity.codeBit(step.code!, round: round)
             )
             guard sameBytes(expected, step.phoneCommitment!) else {
@@ -505,7 +581,7 @@ final class CastConnection {
             let keys = CastSecurity.sessionKeys(sharedSecret: shared, transcript2: step.transcript2)
             sealer = CastChannel(key: keys.computerToPhone)
             opener = CastChannel(key: keys.phoneToComputer)
-            handshake = nil
+            clearHandshake()
             step.completion(.secure(phoneKey: step.phoneKeyText, newlyPaired: step.newlyPaired))
         default:
             // Anything else (a bye, a message out of turn) ends it.
@@ -526,8 +602,8 @@ final class CastConnection {
     private func end() {
         guard !ended else { return }
         ended = true
-        hidePairingCode()
-        handshake = nil
+        reader.discardHelloPayload()
+        clearHandshake()
         onClose?()
         onEnded?()
         onMessage = nil

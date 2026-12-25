@@ -69,7 +69,7 @@ final class Slot: ObservableObject, Identifiable {
     /// Why Android phones can't reach this slot, shown in place of the QR code.
     @Published private(set) var androidProblem: String?
 
-    let renderer = H264Renderer()
+    let renderer = H264Renderer { SlotStore.hardwareDecoding }
     /// The slot's OBS feed, while it's on.
     private var syphonFeed: SyphonFeed?
     /// The most frames a second phones are asked to send; takes effect when the receiver starts.

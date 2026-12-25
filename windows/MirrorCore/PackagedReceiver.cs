@@ -29,7 +29,7 @@ public static class PackagedReceiver
         string plugins = Path.Combine(folder, "lib", "gstreamer-1.0");
         if (!directoryExists(plugins)) return null;
 
-        var environment = new Dictionary<string, string>(inherited, StringComparer.OrdinalIgnoreCase);
+        var environment = inherited.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.OrdinalIgnoreCase);
         environment["GST_PLUGIN_SYSTEM_PATH"] = plugins;
         environment.Remove("GST_PLUGIN_PATH");
         environment["GST_PLUGIN_SCANNER"] = Path.Combine(folder, "gst-plugin-scanner.exe");
