@@ -59,6 +59,19 @@ public enum WindowMatcher {
     /// The least a title's score can be for its window to be taken.
     public static let minimumScore = 30
 
+    /// The picked window must be an exact or cosmetic title match from the remembered program
+    /// before it can take over a saved scene's missing window.
+    public static func isStrongMatch(_ memory: RememberedWindow, _ candidate: WindowCandidate) -> Bool {
+        candidate.program.caseInsensitiveCompare(memory.program) == .orderedSame && score(memory, title: candidate.title) >= 95
+    }
+
+    /// A shared key is safe to reuse only when the pick is the sole strong match still open.
+    public static func isOnlyStrongMatch(_ memory: RememberedWindow, picked: WindowCandidate, in candidates: [WindowCandidate]) -> Bool {
+        guard isStrongMatch(memory, picked) else { return false }
+        let matches = candidates.filter { isStrongMatch(memory, $0) }
+        return matches.count == 1 && matches[0].id == picked.id
+    }
+
     /// The open window that's most likely the remembered one, or nil if none is.
     /// `allowOnlyWindow`: take the app's one open window even when its title says something quite
     /// different (a browser window whose tab changed). The caller says no when more than one

@@ -100,6 +100,9 @@ struct StatsOverlay: View {
             rows.append(Row(label: "Bitrate", value: Self.bitrate(stream.bitsPerSecond)))
         }
         rows.append(Row(label: "Lag vs best", value: stats.lag.map { "+" + Self.milliseconds($0) } ?? "not reported"))
+        if let decoder = slot.renderer.decoderDescription {
+            rows.append(Row(label: "Decoder", value: decoder))
+        }
         rows.append(Row(label: "Decode", value: stream?.macTime.map(Self.milliseconds) ?? "–"))
         rows.append(Row(label: "Round trip", value: stats.roundTrip.map(Self.milliseconds) ?? "–"))
         if let stream {

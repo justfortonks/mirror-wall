@@ -35,6 +35,9 @@
     <Compile Include="..\MirrorCore\Depacketizer.cs" Link="Core\Depacketizer.cs" />
     <Compile Include="..\MirrorCore\PlayoutClock.cs" Link="Core\PlayoutClock.cs" />
     <Compile Include="..\MirrorCore\RecordingClock.cs" Link="Core\RecordingClock.cs" />
+    <Compile Include="..\MirrorCore\RecordingBacklog.cs" Link="Core\RecordingBacklog.cs" />
+    <Compile Include="..\MirrorCore\RecordingParts.cs" Link="Core\RecordingParts.cs" />
+    <Compile Include="..\MirrorCore\HardwareDecodeWatch.cs" Link="Core\HardwareDecodeWatch.cs" />
     <Compile Include="..\MirrorCore\StreamMeter.cs" Link="Core\StreamMeter.cs" />
     <Compile Include="..\MirrorWall\Usings.cs" Link="Usings.cs" />
     <Compile Include="..\MirrorWall\Native.cs" Link="Native.cs" />
@@ -42,5 +45,7 @@
     <Compile Include="..\MirrorWall\VideoDecoder.cs" Link="VideoDecoder.cs" />
     <Compile Include="..\MirrorWall\SlotRenderer.cs" Link="SlotRenderer.cs" />
     <Compile Include="..\MirrorWall\SlotRecorder.cs" Link="SlotRecorder.cs" />
+    <Compile Include="..\MirrorWall\Mp4Writer.cs" Link="Mp4Writer.cs" />
+    <Compile Include="..\MirrorWall\GpuAdapter.cs" Link="GpuAdapter.cs" />
   </ItemGroup>
 </Project>

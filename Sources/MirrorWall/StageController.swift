@@ -126,16 +126,25 @@ final class StageController: ObservableObject {
     /// for a free arrangement or a scene, which say where each phone goes. (An automatic layout
     /// without scenes follows Settings › Wall › Stage › Phones on the Stage, as before layouts.)
     private func restorePhones() {
-        guard arrangement.isFree || currentLayoutID != nil, let store else { return }
+        guard arrangement.isFree || currentLayoutID != nil else { return }
+        setScenePhones(turnOffOthers: false)
+    }
+
+    /// Changes the slots together so syncing can't park phones from a scene that's only half applied.
+    private func setScenePhones(turnOffOthers: Bool) {
+        guard let store else { return }
         let wanted = Set(arrangement.items.filter { $0.kind == .phone }.map(\.key))
-        for slot in store.slots where wanted.contains(String(slot.id)) && !slot.showsOnStage {
-            store.setShowsOnStage(slot, on: true)
+        let changes: [(Slot, Bool)] = store.slots.compactMap { slot in
+            let on = wanted.contains(String(slot.id))
+            guard on != slot.showsOnStage, on || turnOffOthers else { return nil }
+            return (slot, on)
         }
+        store.setShowsOnStage(changes, syncStage: false)
     }
 
     /// Makes the phone items match the slots that are on the Stage: one each, in the order they
     /// were put on, and none for a slot that's off the Stage or gone.
-    func syncPhones() {
+    func syncPhones(persistChanges: Bool = true) {
         guard let store else { return }
         var items = arrangement.items
         var changed = false
@@ -168,7 +177,7 @@ final class StageController: ObservableObject {
         guard changed else { return }
         arrangement.items = items
         if let selectedID, !items.contains(where: { $0.id == selectedID }) { self.selectedID = nil }
-        persist()
+        if persistChanges { persist() }
     }
 
     func slot(for item: StageItem) -> Slot? {
@@ -270,7 +279,7 @@ final class StageController: ObservableObject {
     // MARK: - Choosing the arrangement
 
     func setAutomatic(_ layout: StageLayout) {
-        guard arrangement.automatic != layout else { return }
+        guard !isLocked, arrangement.automatic != layout else { return }
         arrangement.automatic = layout
         persist()
     }
@@ -282,7 +291,7 @@ final class StageController: ObservableObject {
 
     /// Switches to a free arrangement, keeping every picture where it is now.
     func beginFreeArrangement(area: CGSize) {
-        guard arrangement.automatic != nil, area.width > 0, area.height > 0 else { return }
+        guard !isLocked, arrangement.automatic != nil, area.width > 0, area.height > 0 else { return }
         var items = arrangement.items
         for entry in placedItems(area: area) {
             if let index = items.firstIndex(where: { $0.id == entry.item.id }) {
@@ -349,7 +358,7 @@ final class StageController: ObservableObject {
     /// Puts a picture, as it's drawn, at this place on a Stage of this size. Call `commitChange`
     /// when the dragging is over.
     func setPicture(_ id: UUID, rect: StageRect, area: CGSize) {
-        guard area.width > 0, area.height > 0, let index = arrangement.items.firstIndex(where: { $0.id == id }) else { return }
+        guard !isLocked, area.width > 0, area.height > 0, let index = arrangement.items.firstIndex(where: { $0.id == id }) else { return }
         arrangement.items[index].frame = rect.scaled(x: 1 / area.width, y: 1 / area.height)
     }
 
@@ -360,7 +369,7 @@ final class StageController: ObservableObject {
     /// Moves an item one place earlier (-1) or later (+1) among those on view: left or right in
     /// an automatic layout, behind or in front in a free one.
     func moveItem(_ id: UUID, by step: Int) {
-        guard step != 0, var index = arrangement.items.firstIndex(where: { $0.id == id }) else { return }
+        guard !isLocked, step != 0, var index = arrangement.items.firstIndex(where: { $0.id == id }) else { return }
         var target = index + step
         while arrangement.items.indices.contains(target), !isOnView(arrangement.items[target]) { target += step }
         guard arrangement.items.indices.contains(target) else { return }
@@ -373,7 +382,7 @@ final class StageController: ObservableObject {
     }
 
     func canMoveItem(_ id: UUID, by step: Int) -> Bool {
-        guard let index = arrangement.items.firstIndex(where: { $0.id == id }) else { return false }
+        guard !isLocked, let index = arrangement.items.firstIndex(where: { $0.id == id }) else { return false }
         var target = index + step
         while arrangement.items.indices.contains(target), !isOnView(arrangement.items[target]) { target += step }
         return arrangement.items.indices.contains(target)
@@ -398,31 +407,68 @@ final class StageController: ObservableObject {
 
     /// Opens Mirror Wall's window list (or macOS's picker); the chosen window goes on the Stage.
     func addWindow() {
-        WindowFeedStore.shared.pickWindowForStage { [weak self] picked in
-            self?.windowPicked(picked, replacing: nil)
-        }
+        guard !isLocked else { return }
+        pickWindow(replacing: nil)
     }
 
     /// Picks the window again for an item: one that wasn't found at launch, was closed, or is the
     /// wrong one.
     func chooseWindow(for item: StageItem) {
+        pickWindow(replacing: item.id)
+    }
+
+    private func pickWindow(replacing: UUID?) {
+        let sceneID = currentLayoutID
         WindowFeedStore.shared.pickWindowForStage { [weak self] picked in
-            self?.windowPicked(picked, replacing: item.id)
+            self?.windowPicked(picked, replacing: replacing, in: sceneID)
         }
     }
 
-    private func windowPicked(_ picked: PickedMacWindow, replacing: UUID?) {
-        let taken = arrangement.items.filter { $0.kind == .window && $0.id != replacing }.map(\.key)
-        let key = WindowFeedName.unique(WindowFeedName.make(app: picked.appName, title: picked.title), among: taken)
+    private func windowPicked(_ picked: PickedMacWindow, replacing: UUID?, in sceneID: UUID?, open: [WindowCandidate]? = nil) {
+        // A replacement belongs to the scene it was asked for in (copies share item IDs); a new window
+        // goes on whatever the Stage shows by now.
+        guard replacing != nil ? sceneID == currentLayoutID : !isLocked else { return }
+        let index = replacing.flatMap { id in arrangement.items.firstIndex { $0.id == id && $0.kind == .window } }
+        guard replacing == nil || index != nil else { return }
+        let here = Set(arrangement.items.filter { $0.kind == .window && $0.id != replacing }.map(\.key))
+        let elsewhere = Set(savedLayouts.filter { $0.id != currentLayoutID || $0.isLocked }
+            .flatMap(\.arrangement.items).filter { $0.kind == .window }.map(\.key))
+        let remembered = picked.remembered
+        let candidate = picked.windowID.flatMap { id in
+            remembered.map { WindowCandidate(id: String(id), program: $0.program, title: picked.title ?? "") }
+        }
+        var needsCatalog = false
+        let key = WindowFeedName.choose(WindowFeedName.make(app: picked.appName, title: picked.title), here: here, elsewhere: elsewhere) { key in
+            if let source = windowSources[key], source.windowExists {
+                return source.windowID != nil && source.windowID == picked.windowID
+            }
+            guard let candidate, let memory = windowMemory[key], WindowMatcher.isStrongMatch(memory, candidate) else { return false }
+            guard let open else {
+                needsCatalog = true
+                return false
+            }
+            return WindowMatcher.isOnlyStrongMatch(memory, picked: candidate, in: open)
+        }
+        if needsCatalog, !elsewhere.contains(key), MacWindowCatalog.hasAccess {
+            // The arrangement and its sources may change while macOS lists windows. Choose again
+            // against the current state before installing the pick.
+            Task { [weak self] in
+                let open = await MacWindowCatalog.windows().map(\.candidate)
+                self?.windowPicked(picked, replacing: replacing, in: sceneID, open: open)
+            }
+            return
+        }
         // Remembered first: saving what's on the Stage forgets what no item names.
-        if let remembered = picked.remembered { windowMemory[key] = remembered } else { windowMemory[key] = nil }
+        if let remembered {
+            windowMemory[key] = remembered
+        } else if !elsewhere.contains(key) {
+            windowMemory[key] = nil
+        }
         let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
         var items = arrangement.items
         let id: UUID
-        var oldKey: String?
-        if let replacing, let index = items.firstIndex(where: { $0.id == replacing }) {
-            id = replacing
-            oldKey = items[index].key
+        if let index {
+            id = items[index].id
             items[index].key = key
             items[index].label = key
         } else {
@@ -431,16 +477,10 @@ final class StageController: ObservableObject {
             items.append(item)
         }
         attach(source: source, key: key)
-        if let oldKey, oldKey != key, !items.contains(where: { $0.kind == .window && $0.key == oldKey }) {
-            // The window it replaces isn't kept.
-            windowSources[oldKey]?.stop()
-            windowSources[oldKey] = nil
-            sourceWatchers["window " + oldKey] = nil
-        }
         arrangement.items = items
         selectedID = id
-        reconcileSources()
         persist()
+        reconcileSources()
     }
 
     /// Takes a window's capture into use for an item, replacing any it had.
@@ -476,11 +516,14 @@ final class StageController: ObservableObject {
     /// again, and comes back when it opens.
     private func windowGone(_ key: String, source: StageWindowSource?) {
         guard let source, windowSources[key] === source, windowMemory[key] != nil else { return }
-        windowSources[key] = nil
-        sourceWatchers["window " + key] = nil
-        source.stop()
+        dropWindowSource(key)
         reconcileSources()
         objectWillChange.send()
+    }
+
+    private func dropWindowSource(_ key: String) {
+        sourceWatchers["window " + key] = nil
+        windowSources.removeValue(forKey: key)?.stop()
     }
 
     /// What a window on the Stage was, when it's remembered, for saying what's being looked for.
@@ -541,7 +584,7 @@ final class StageController: ObservableObject {
 
     /// Turns a window's or camera's picture a quarter turn: 1 clockwise, -1 counterclockwise.
     func rotate(_ item: StageItem, by step: Int) {
-        guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
+        guard !isLocked, let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
         let turns = ((arrangement.items[index].quarterTurns + step) % 4 + 4) % 4
         arrangement.items[index].turns = turns == 0 ? nil : turns
         persist()
@@ -570,14 +613,8 @@ final class StageController: ObservableObject {
         // Taken off on purpose: it doesn't keep its place for coming back.
         if item.kind == .phone { parkedPhones[item.key] = nil }
         if selectedID == item.id { selectedID = nil }
-        if item.kind == .window, !arrangement.items.contains(where: { $0.kind == .window && $0.key == item.key }) {
-            // Taken off on purpose: the window isn't kept for a layout to bring back.
-            windowSources[item.key]?.stop()
-            windowSources[item.key] = nil
-            sourceWatchers["window " + item.key] = nil
-        }
-        reconcileSources()
         persist()
+        reconcileSources()
         syncPhones()
     }
 
@@ -621,7 +658,16 @@ final class StageController: ObservableObject {
 
         let windowKeys = Set(arrangement.items.filter { $0.kind == .window && !$0.isHidden }.map(\.key))
         for (key, source) in windowSources {
-            if isVisible, windowKeys.contains(key) { source.start() } else { source.stop() }
+            if isVisible, windowKeys.contains(key) {
+                // A retained capture may have lost its window while another scene was showing.
+                if !source.isRunning, windowMemory[key] != nil, !source.windowExists {
+                    dropWindowSource(key)
+                } else {
+                    source.start()
+                }
+            } else {
+                source.stop()
+            }
         }
         ensureSearch()
     }
@@ -680,8 +726,9 @@ final class StageController: ObservableObject {
             var best: (key: String, match: WindowMatch)?
             for key in pending {
                 guard let memory = windowMemory[key] else { continue }
-                // An app's only window is taken whatever its title says, unless two remembered windows want it.
-                let onlyOne = pending.filter { windowMemory[$0]?.program.caseInsensitiveCompare(memory.program) == .orderedSame }.count == 1
+                // An app's only window is taken whatever its title says, but only when the Stage remembers just one
+                // window from that app: with two or more, a leftover window may be an unrelated one.
+                let onlyOne = windowMemory.values.filter { $0.program.caseInsensitiveCompare(memory.program) == .orderedSame }.count == 1
                 if let match = WindowMatcher.match(memory, in: candidates, allowOnlyWindow: onlyOne), match.score > (best?.match.score ?? -1) {
                     best = (key, match)
                 }
@@ -752,16 +799,10 @@ final class StageController: ObservableObject {
         // The scene says where its phones go.
         parkedPhones = [:]
         if layout.isLocked { isEditing = false }
-        if let store {
-            let wanted = Set(arrangement.items.filter { $0.kind == .phone }.map(\.key))
-            for slot in store.slots {
-                let shouldBeOn = wanted.contains(String(slot.id))
-                if slot.showsOnStage != shouldBeOn { store.setShowsOnStage(slot, on: shouldBeOn) }
-            }
-        }
-        reconcileSources()
-        syncPhones()
+        setScenePhones(turnOffOthers: true)
+        syncPhones(persistChanges: false)
         persist()
+        reconcileSources()
     }
 
     private func uniqueName(_ name: String, excluding id: UUID? = nil) -> String {
@@ -911,16 +952,17 @@ final class StageController: ObservableObject {
 
     /// Saves what's on the Stage, into the current scene too unless it's locked.
     private func persist() {
-        // A window no scene and no item on the Stage names is forgotten.
-        let used = Set((arrangement.items + savedLayouts.flatMap(\.arrangement.items)).filter { $0.kind == .window }.map(\.key))
-        windowMemory = windowMemory.filter { used.contains($0.key) }
-        saveWindowMemory()
-        if let data = try? JSONEncoder().encode(arrangement) { defaults.set(data, forKey: Self.arrangementKey) }
-        if let id = currentLayoutID { defaults.set(id.uuidString, forKey: Self.currentLayoutKey) } else { defaults.removeObject(forKey: Self.currentLayoutKey) }
         if let index = savedLayouts.firstIndex(where: { $0.id == currentLayoutID }), !savedLayouts[index].isLocked, savedLayouts[index].arrangement != arrangement {
             savedLayouts[index].arrangement = arrangement
             persistSavedLayouts()
         }
+        // Keep the memory and capture for windows still named by another scene.
+        let used = Set((arrangement.items + savedLayouts.flatMap(\.arrangement.items)).filter { $0.kind == .window }.map(\.key))
+        windowMemory = windowMemory.filter { used.contains($0.key) }
+        for key in Array(windowSources.keys) where !used.contains(key) { dropWindowSource(key) }
+        saveWindowMemory()
+        if let data = try? JSONEncoder().encode(arrangement) { defaults.set(data, forKey: Self.arrangementKey) }
+        if let id = currentLayoutID { defaults.set(id.uuidString, forKey: Self.currentLayoutKey) } else { defaults.removeObject(forKey: Self.currentLayoutKey) }
     }
 
     private func persistSavedLayouts() {

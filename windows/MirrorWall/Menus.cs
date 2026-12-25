@@ -24,9 +24,9 @@ internal static class Menus
         return item;
     }
 
-    public static MenuItem Submenu(string header, IEnumerable<object> items)
+    public static MenuItem Submenu(string header, IEnumerable<object> items, bool enabled = true)
     {
-        var menu = new MenuItem { Header = header };
+        var menu = new MenuItem { Header = header, IsEnabled = enabled };
         foreach (var item in items) menu.Items.Add(item);
         return menu;
     }

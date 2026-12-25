@@ -153,27 +153,62 @@ internal sealed class StageController : IStageHost
 
     private async Task PickWindowAsync(Window owner, Guid? replacing)
     {
+        if (replacing == null && Model.IsLocked) return;
+        var sceneId = Model.CurrentSceneId;
         var picked = await WindowPicker.PickAsync(owner);
         if (picked == null) return;
-        var taken = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Window && item.Id != replacing).Select(item => item.Key).ToList();
-        string key = WindowFeedName.Unique(WindowFeedName.Make(null, picked.Window.DisplayName), taken);
+        var items = Model.Arrangement.Items;
+        if (replacing is { } target)
+        {
+            // A replacement belongs to the scene it was asked for in (copies share item IDs); a new window
+            // goes on whatever the Stage shows by now.
+            if (sceneId != Model.CurrentSceneId || !items.Any(item => item.Id == target && item.Kind == StageSourceKind.Window)) return;
+        }
+        else if (Model.IsLocked) return;
+
+        var here = items.Where(item => item.Kind == StageSourceKind.Window && item.Id != replacing).Select(item => item.Key).ToHashSet();
+        var elsewhere = Model.Scenes.Where(scene => scene.Id != Model.CurrentSceneId || scene.IsLocked)
+            .SelectMany(scene => scene.Arrangement.Items).Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
+        var pickedWindow = picked.Window;
+        var candidate = pickedWindow.ToCandidate();
+        bool needsCatalog = false;
+        List<WindowCandidate>? open = null;
+        bool Holds(string key)
+        {
+            if (windowSources.TryGetValue(key, out var source) && source.WindowExists)
+                return source.Handle != IntPtr.Zero && source.Handle == pickedWindow.Handle && source.IsScreen == pickedWindow.IsScreen;
+            if (!windowMemory.TryGetValue(key, out var memory) || !WindowMatcher.IsStrongMatch(memory, candidate)) return false;
+            if (open == null)
+            {
+                needsCatalog = true;
+                return false;
+            }
+            return WindowMatcher.IsOnlyStrongMatch(memory, candidate, open);
+        }
+
+        string name = WindowFeedName.Make(null, pickedWindow.DisplayName);
+        string key = WindowFeedName.Choose(name, here, elsewhere, Holds);
+        if (needsCatalog && !elsewhere.Contains(key))
+        {
+            try
+            {
+                open = (pickedWindow.IsScreen ? WindowCatalog.Screens() : WindowCatalog.Windows())
+                    .Select(window => window.ToCandidate()).ToList();
+                key = WindowFeedName.Choose(name, here, elsewhere, Holds);
+            }
+            catch (Exception error)
+            {
+                Debug.WriteLine($"Stage window search: {error.Message}");
+            }
+        }
+
         // Remembered first: the model saving what's on the Stage forgets what no item names.
-        windowMemory[key] = picked.Window.ToRemembered();
-        var source = new StageWindowSource(picked.Item, key, picked.Window);
-        string? oldKey = null;
+        windowMemory[key] = pickedWindow.ToRemembered();
+        AttachWindow(key, new StageWindowSource(picked.Item, key, pickedWindow));
         if (replacing is { } id)
-        {
-            oldKey = Model.ChangeSource(id, key, key);
-            if (oldKey == null) return;
-        }
+            Model.ChangeSource(id, key, key);
         else
-        {
             Model.AddItem(StageSourceKind.Window, key, key);
-        }
-        AttachWindow(key, source);
-        if (oldKey != null && oldKey != key) ForgetWindowSourceIfUnused(oldKey);
-        ReconcileSources();
-        Changed?.Invoke();
     }
 
     /// <summary>Takes a window's capture into use for an item, replacing any it had.</summary>
@@ -220,24 +255,13 @@ internal sealed class StageController : IStageHost
     /// <summary>What a window on the Stage was, when it's remembered, for saying what's being looked for.</summary>
     public RememberedWindow? RememberedFor(StageItem item) => windowMemory.GetValueOrDefault(item.Key);
 
-    private void ForgetWindowSourceIfUnused(string key)
-    {
-        if (Model.Arrangement.Items.Any(item => item.Kind == StageSourceKind.Window && item.Key == key)) return;
-        if (windowSources.Remove(key, out var source)) source.Stop();
-    }
-
     /// <summary>Puts a camera on the Stage.</summary>
     public void AddCamera(CameraDevice device) => Model.AddItem(StageSourceKind.Camera, device.Id, device.Name);
 
     public void ChooseCamera(CameraDevice device, StageItem item) => Model.ChangeSource(item.Id, device.Id, device.Name);
 
     /// <summary>Takes an item off the Stage. A phone's slot stays; it's just off the Stage.</summary>
-    public void Remove(StageItem item)
-    {
-        Model.Remove(item.Id);
-        // Taken off on purpose: the window isn't kept for a scene to bring back.
-        if (item.Kind == StageSourceKind.Window) ForgetWindowSourceIfUnused(item.Key);
-    }
+    public void Remove(StageItem item) => Model.Remove(item.Id);
 
     // MARK: Sources
 
@@ -266,11 +290,16 @@ internal sealed class StageController : IStageHost
         }
 
         var windowKeys = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Window && !item.IsHidden).Select(item => item.Key).ToHashSet();
-        foreach (var (key, source) in windowSources)
+        foreach (var (key, source) in windowSources.ToList())
         {
             if (isVisible && windowKeys.Contains(key))
             {
-                if (!source.IsRunning && source.State != StageSourceState.Stopped) source.Start();
+                if (source.IsRunning) continue;
+                // A retained capture may have lost its window while another scene was showing.
+                if (windowMemory.ContainsKey(key) && !source.WindowExists)
+                    windowSources.Remove(key);
+                else if (source.State != StageSourceState.Stopped)
+                    source.Start();
             }
             else if (source.IsRunning)
             {
@@ -341,8 +370,9 @@ internal sealed class StageController : IStageHost
             foreach (string key in pending)
             {
                 var memory = windowMemory[key];
-                // A program's only window is taken whatever its title says, unless two remembered windows want it.
-                bool onlyOne = pending.Count(other => string.Equals(windowMemory[other].Program, memory.Program, StringComparison.OrdinalIgnoreCase)) == 1;
+                // A program's only window is taken whatever its title says, but only when the Stage remembers just one
+                // window from that program: with two or more, a leftover window may be an unrelated one.
+                bool onlyOne = windowMemory.Values.Count(other => string.Equals(other.Program, memory.Program, StringComparison.OrdinalIgnoreCase)) == 1;
                 var match = WindowMatcher.Match(memory, candidates, onlyOne);
                 if (match != null && (best == null || match.Score > best.Score))
                 {
@@ -581,10 +611,14 @@ internal sealed class StageController : IStageHost
 
     private void Persist()
     {
-        // A window no scene and no item on the Stage names is forgotten.
+        // Keep the memory and capture for windows still named by another scene.
         var used = Model.Arrangement.Items.Concat(Model.Scenes.SelectMany(scene => scene.Arrangement.Items))
             .Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
         foreach (string key in windowMemory.Keys.Where(key => !used.Contains(key)).ToList()) windowMemory.Remove(key);
+        foreach (string key in windowSources.Keys.Where(key => !used.Contains(key)).ToList())
+        {
+            if (windowSources.Remove(key, out var source)) source.Stop();
+        }
         settings.StageWindows = new Dictionary<string, RememberedWindow>(windowMemory);
         settings.StageArrangement = Model.Arrangement;
         settings.StageScenes = Model.Scenes.ToList();

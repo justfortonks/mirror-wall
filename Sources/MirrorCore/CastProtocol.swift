@@ -1,5 +1,10 @@
 import Foundation
 
+public enum CastProtocol {
+    public static let serviceType = "_mirrorwall._tcp"
+    public static let ipsTXTKey = "ips"
+}
+
 /// Mirror Wall Cast: how the Android app sends its screen to a slot (see docs/mirror-wall-cast.md).
 ///
 /// One TCP connection per phone. Every message is a one-byte type, a four-byte big-endian payload
@@ -70,14 +75,13 @@ public struct CastHello: Codable, Equatable {
 }
 
 /// The keys a phone offers in its hello (version 2). Mirror Wall answers with `CastSecure` when it
-/// requires pairing, when the phone does, or when the two are already paired; otherwise it answers
-/// welcome as before and the connection stays as open as version 1.
+/// requires pairing, when the phone does, or when it has the phone's key or device ID saved.
 public struct CastHelloSecure: Codable, Equatable {
     /// The phone's long-term public key (65-byte uncompressed P-256 point), base64.
     public var key: String
     /// A one-time public key for this connection, base64.
     public var ephemeral: String
-    /// The phone asks for a secure connection (Mirror Wall Cast 0.208 sent this from a switch it has since dropped).
+    /// The phone asks for a secure connection.
     public var require: Bool?
     /// The computers the phone is paired with: each key's `CastSecurity.fingerprint`, base64.
     public var known: [String]?
@@ -98,7 +102,7 @@ public struct CastSecure: Codable, Equatable {
     public var ephemeral: String
     /// Its signature (DER, base64) over the first transcript.
     public var signature: String
-    /// Whether the computer already knows this phone. If not, pairing comes next.
+    /// Whether both sides remember each other. If not, pairing comes next.
     public var paired: Bool
     /// The computer's name, shown on the phone while pairing.
     public var computer: String
@@ -244,12 +248,15 @@ public final class CastReader {
 
     /// No picture comes anywhere near this; anything bigger means the stream is out of step.
     public static let maxPayload = 16 << 20
+    public var payloadLimit: Int
     /// The last hello's payload exactly as it came, which a secure connection's transcript covers.
     public private(set) var helloPayload: [UInt8]?
     private var buffer: [UInt8] = []
     private var start = 0
 
-    public init() {}
+    public init(payloadLimit: Int = CastReader.maxPayload) {
+        self.payloadLimit = payloadLimit
+    }
 
     /// Adds bytes and returns the messages they complete. Unknown message types are skipped, so a
     /// newer phone app can add messages. Throws if the stream can't be followed any more.
@@ -259,7 +266,7 @@ public final class CastReader {
         while buffer.count - start >= 5 {
             let type = buffer[start]
             let length = buffer[(start + 1)...(start + 4)].reduce(0) { $0 << 8 | Int($1) }
-            guard length <= Self.maxPayload else { throw Failure.tooLarge(length) }
+            guard length <= payloadLimit else { throw Failure.tooLarge(length) }
             guard buffer.count - start >= 5 + length else { break }
             let payload = Array(buffer[(start + 5)..<(start + 5 + length)])
             start += 5 + length

@@ -20,6 +20,9 @@ final class H264Renderer {
     private var pps: [UInt8]?
     private var formatDescription: CMVideoFormatDescription?
     private var session: VTDecompressionSession?
+    private let useHardwareDecoding: () -> Bool
+    /// The choice at the last keyframe, also used when recovering between keyframes.
+    private var hardwareDecoding = true
     private var waitingForKeyframe = true
 
     // Recovering a decoder that rejects every frame. UDP thread only:
@@ -68,6 +71,7 @@ final class H264Renderer {
 
     private let lock = NSLock()
     // Guarded by `lock`.
+    private var sessionDecoderDescription: String?
     private var layers: [AVSampleBufferDisplayLayer] = []
     private var lastPicture: CMSampleBuffer?
     private var pictureFormat: CMVideoFormatDescription?
@@ -79,6 +83,10 @@ final class H264Renderer {
     /// Since the last `takeCounts()`, for the once-a-second log line.
     private var counts = Counts()
     private let playoutQueue = DispatchQueue(label: "Mirror Wall playout", qos: .userInteractive)
+
+    init(useHardwareDecoding: @escaping () -> Bool = { true }) {
+        self.useHardwareDecoding = useHardwareDecoding
+    }
 
     /// Shows pictures at the pace the phone captured them, about a tenth of a second later,
     /// rather than as Wi-Fi delivers them.
@@ -95,6 +103,11 @@ final class H264Renderer {
     /// Current picture size in pixels, once known.
     var dimensions: CMVideoDimensions? {
         formatDescription.map(CMVideoFormatDescriptionGetDimensions)
+    }
+
+    /// Where this session decodes pictures, for Stats for Nerds. Read from any thread.
+    var decoderDescription: String? {
+        lock.withLock { sessionDecoderDescription }
     }
 
     /// Called with each decoded picture and its frame's RTP timestamp, for recording. Runs on
@@ -196,12 +209,13 @@ final class H264Renderer {
         }
 
         guard let formatDescription, !videoNALs.isEmpty else { return false }
+        let isKeyframe = frame.isKeyframe
 
         // Frames after a quiet spell (a phone resuming its stream) or from a keyframe on are kept
         // for a while, so a decoder that loses its way can start again from there.
         let gap = lastFrameArrival.map { arrival - $0 } ?? 0
         lastFrameArrival = arrival
-        if gap >= Self.restartGap || frame.isKeyframe { clearRecent() }
+        if gap >= Self.restartGap || isKeyframe { clearRecent() }
         if gap >= Self.restartGap {
             // Each resume is a new chance to play the decoder a restart, even mid stuck spell.
             replayTried = false
@@ -218,8 +232,17 @@ final class H264Renderer {
             recoverDecoder(format: formatDescription)
         }
 
+        // Keep the current decoder going until this slot has a keyframe for the new one.
+        if isKeyframe {
+            let useGpu = useHardwareDecoding()
+            if useGpu != hardwareDecoding, session != nil {
+                invalidateSession()
+            }
+            hardwareDecoding = useGpu
+        }
+
         if waitingForKeyframe {
-            guard frame.isKeyframe else { return false }
+            guard isKeyframe else { return false }
             waitingForKeyframe = false
         }
         remember(frame, videoNALs: videoNALs, arrival: arrival)
@@ -227,7 +250,8 @@ final class H264Renderer {
     }
 
     /// Hands one frame to the decoder. Returns true if the decoder took it.
-    private func decode(_ frame: H264Frame, videoNALs: [[UInt8]], arrival: Double, format: CMVideoFormatDescription) -> Bool {
+    private func decode(_ frame: H264Frame, videoNALs: [[UInt8]], arrival: Double,
+                        format: CMVideoFormatDescription, replaying: Bool = false) -> Bool {
         guard let session = session ?? makeSession(format: format),
               let sample = Self.makeSampleBuffer(avcc: avccData(for: videoNALs), format: format) else {
             return false
@@ -248,6 +272,8 @@ final class H264Renderer {
                     self.successStreak += 1
                 }
             }
+            // Replayed frames rebuild the decoder without showing or recording them again.
+            guard !replaying else { return }
             self.present(imageBuffer, rtpTimestamp: frame.timestamp, arrival: arrival)
             self.onPicture?(imageBuffer, frame.timestamp)
         }
@@ -299,7 +325,7 @@ final class H264Renderer {
             onLog?("Mirror Wall app: the decoder rejected \(streak) frames in a row (error \(status)); "
                    + "starting a new decoder and playing it the last \(recent.count) frames again")
             for item in recent {
-                _ = decode(item.frame, videoNALs: item.videoNALs, arrival: item.arrival, format: format)
+                _ = decode(item.frame, videoNALs: item.videoNALs, arrival: item.arrival, format: format, replaying: true)
             }
         } else {
             onLog?("Mirror Wall app: the decoder rejected \(streak) frames in a row (error \(status)); "
@@ -394,18 +420,30 @@ final class H264Renderer {
 
     private func makeSession(format: CMVideoFormatDescription) -> VTDecompressionSession? {
         let attributes: [CFString: Any] = [kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any]()]
+        let specification = hardwareDecoding ? nil :
+            [kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: false] as CFDictionary
         var newSession: VTDecompressionSession?
         let status = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: format,
-            decoderSpecification: nil,
+            decoderSpecification: specification,
             imageBufferAttributes: attributes as CFDictionary,
             outputCallback: nil,
             decompressionSessionOut: &newSession
         )
         guard status == noErr, let newSession else { return nil }
         VTSessionSetProperty(newSession, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
+        var value: Unmanaged<CFTypeRef>?
+        let propertyStatus = VTSessionCopyProperty(
+            newSession, key: kVTDecompressionPropertyKey_UsingHardwareAcceleratedVideoDecoder,
+            allocator: kCFAllocatorDefault, valueOut: &value
+        )
+        let usesGpu = propertyStatus == noErr && (value?.takeRetainedValue() as? Bool) == true
         session = newSession
+        lock.withLock { sessionDecoderDescription = usesGpu ? "GPU (VideoToolbox)" : "CPU" }
+        if !hardwareDecoding {
+            onLog?("Mirror Wall app: Decoding on the CPU because GPU decoding is off.")
+        }
         return newSession
     }
 
@@ -414,6 +452,7 @@ final class H264Renderer {
         session = nil
         waitingForKeyframe = true
         lock.withLock {
+            sessionDecoderDescription = nil
             decoderEpoch += 1
             failureStreak = 0
             successStreak = 0

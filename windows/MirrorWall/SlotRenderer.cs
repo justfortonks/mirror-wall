@@ -83,6 +83,13 @@ internal sealed class SlotRenderer : Observable
         lock (gate) return current?.Retain();
     }
 
+    /// <summary>Told which decoder is in use, and when it changes (the graphics card, or the processor and why).
+    /// Runs on the UDP thread; set by the slot, which puts it in its log.</summary>
+    public Action<string>? Notice { get; set; }
+
+    /// <summary>Where the pictures are decoded, "GPU (D3D11)" or "CPU". Read on the UDP thread.</summary>
+    public string? DecoderDescription => decoder?.Description;
+
     /// <summary>The stream's codec, profile and level, e.g. "H.264 High 4.2". Read on the UDP thread.</summary>
     public string? CodecDescription => sps == null ? null
         : decoder?.Codec == VideoCodec.Hevc ? CodecDescriptions.Hevc(sps) : CodecDescriptions.H264(sps);
@@ -91,12 +98,20 @@ internal sealed class SlotRenderer : Observable
     /// Returns true if it produced a picture.</summary>
     public bool Render(VideoFrame frame, double arrival)
     {
-        if (decoder == null || decoder.Codec != frame.Codec)
+#if NETFRAMEWORK
+        // Lite uses the software decoder and has no hardware decoding setting.
+        const bool useGpu = false;
+#else
+        bool useGpu = Settings.Current.HardwareDecoding;
+#endif
+        if (decoder == null || decoder.Codec != frame.Codec
+            || (decoder.RequestedHardwareDecoding != useGpu && frame.IsKeyframe))
         {
-            // A new stream, or the receiver restarted in the other mode.
+            // A new stream, a different codec, or a keyframe to start the new decoder with.
+            if (decoder?.Codec != frame.Codec) sps = null;
             decoder?.Dispose();
-            decoder = new VideoDecoder(frame.Codec);
-            sps = null;
+            FFmpegLibraries.Load();
+            decoder = new VideoDecoder(frame.Codec, useGpu, message => Notice?.Invoke(message));
         }
         foreach (var nal in frame.NalUnits)
         {

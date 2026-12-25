@@ -10,6 +10,94 @@ if it hasn't been released yet.
 - Mirror Wall Lite is a separate, portable app for mirroring one iPhone over AirPlay. Connect with
   the PIN shown in the window, then take screenshots or record video if needed.
 
+## December 21, 2026: fixes for Stage scenes, reconnects and freezes (Mac and Windows)
+
+- A saved Stage scene no longer shows a window you picked for a different scene. Picking the same window in
+  two scenes still shares it.
+- On the Mac, choosing a scene keeps its phones in the order it was saved with.
+- A locked scene can't be rearranged from the View menu or the Stage's right-click menu any more.
+- Two slots can no longer end up with the same name in OBS.
+- A phone that drops and reconnects quickly gets a clean start: its recording goes into a new file, the old
+  stream's numbers are cleared, the tile doesn't stick on Connecting, and an Android pairing code closes
+  with the connection it belongs to.
+- A connection that sends nothing for 30 seconds is treated as disconnected. A receiver that keeps crashing
+  is restarted at most five times in two minutes, then the slot says it failed.
+- Quitting waits for recordings to be written, so their ends aren't cut off.
+- The app no longer freezes while it stops or restarts receivers.
+
+## December 21, 2026: fixes for full disks, busy ports and recording
+
+- If another program is using a slot's Android port, the slot now says Android phones can't connect,
+  where it used to show a QR code that didn't work (Mac and Windows).
+- A full disk no longer crashes the Mac app.
+- When the Mac has to restart its video decoder, it no longer shows, records or sends to OBS the
+  last few seconds a second time.
+- On the Mac, a recording that fails to start with H.265, or can't resize the picture, now tries again
+  instead of saving nothing.
+- On the Mac, a window capture stopped just as it starts no longer keeps running.
+
+## December 21, 2026: Paired Android phones stay encrypted (Mac, Windows and Android)
+
+- Paired Android phones stay encrypted, even with **Require pairing** off. Update both Mirror Wall
+  on the computer and Mirror Wall Cast on the phone. **Who can mirror** now explains that a device
+  can fake a ticked phone's ID and that **Require pairing** stops that for Android phones.
+- A pairing window can give way to another phone. Canceling a pairing window or letting a
+  phone-requested pairing time out pauses new phone-requested pairings on that slot for five minutes.
+  Removing a slot closes its pairing window. Mirror Wall keeps messages small until the slot takes
+  the phone.
+- Android shows a still screen again after a reconnect, and pictures no longer pile up while
+  reconnecting. Slot discovery works on Android 12 and older, tries every address of a computer,
+  and removes slots that have gone away.
+- **Sharper Picture** falls back to H.264. **Keep the screen on** applies at once, and rotating
+  during Android's permission prompt no longer drops the share.
+
+## December 21, 2026: Windows recordings use the graphics card
+
+- Windows checks which H.264 encoders can record at the phone's size, tries the graphics card
+  first, and uses the processor when needed. Each slot's log names the encoder and counts
+  pictures left out if recording falls behind.
+- Recordings get keyframes about every two seconds while pictures are arriving. Disconnecting
+  finishes the file even with pictures backed up, and starting a recording during a reconnect
+  waits for the new phone's picture.
+- A full or disconnected recording drive now reports a save error without crashing Mirror Wall.
+
+## December 21, 2026: a switch for GPU decoding
+
+- There's now a switch, **Decode video on the GPU**, in Settings › General › Video on Mac and
+  Windows. It's on by default. A change applies to phones that connect from then on.
+
+## December 19, 2026: Windows decodes video on the graphics card
+
+- Windows now decodes each phone's video on the PC's graphics card (Direct3D 11 video decoding) when it
+  can, as the Mac always has, instead of on the processor. That is much lighter on the processor with
+  several phones on the wall. A PC whose card can't decode a stream, or has no card to use, decodes it on
+  the processor as before; and if a card stops working in the middle of a stream, Mirror Wall moves that
+  phone to the processor by itself without losing the picture. Each slot's log says which one it is using
+  and why, with the name of the graphics adapter.
+- Stats for Nerds has a new **Decoder** row on both: "GPU (D3D11)" or "CPU" on Windows, "GPU (VideoToolbox)"
+  on the Mac. **Decode** is the time from a frame arriving to its picture being ready, so it's the number
+  to compare.
+- There is no switch for it in the app, to keep the Mac and Windows the same. To decode on the processor
+  alone, set `"HardwareDecoding": false` in `%APPDATA%\Mirror Wall\settings.json`.
+
+## December 18, 2026: Android phones find a Mac that has a second network address (Mac and Android)
+
+- The phone now tries the Mac's addresses in turn. Bonjour's first answer could be a self-assigned
+  169.254 address that goes nowhere. Update both the Android app and the Mac app.
+
+## December 15, 2026: Direct Connection's PIN is required (Mac)
+
+- A slot with **Direct Connection** on now only accepts an iPhone that has entered the slot's PIN.
+  Before, a device could skip the PIN.
+- An iPhone enters the PIN once per slot and isn't asked again, even after you quit and reopen
+  Mirror Wall. After updating, or after you change the PIN, it enters it one more time.
+
+## December 13, 2026: Separate movies, a steadier Android Stop button, and Stage windows (Mac, Windows and Android)
+
+- When another Android phone takes over a recording slot, it gets a separate movie under its own name, even if it connects immediately.
+- Android: while sharing, Mirror Wall Cast keeps **Stop sharing** available and disables controls for connecting to a different slot. You can still scan a pairing code when prompted.
+- Stage: when a scene remembers two or more windows from one app, an unrelated leftover window of that app is no longer put in the place of a window that's closed. Its place offers **Choose Window…** until the window comes back.
+
 ## December 10, 2026: The Stage's controls stack down the left side, and Mac builds Apple has checked (Mac and Windows)
 
 - Moving the mouse over the Stage now brings up its controls as a card down the **left side**, stacked top

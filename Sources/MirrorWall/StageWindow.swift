@@ -199,12 +199,8 @@ struct StageView: View {
             }
         }
         .contextMenu {
-            Menu("Add to Stage") {
-                StageAddItems(stage: stage, store: store)
-            }
-            Menu("Layout") {
-                StageLayoutItems(stage: stage)
-            }
+            StageAddMenu(stage: stage, store: store)
+            StageLayoutMenu(title: "Layout", stage: stage)
             Menu("Scenes") {
                 StageSceneItems(stage: stage)
             }
@@ -1146,6 +1142,27 @@ private struct StagePhone: View {
 
 // MARK: - Menus
 
+/// Observe the Stage here so the View menu updates when a scene is locked or unlocked.
+private struct StageLayoutMenu: View {
+    let title: String
+    @ObservedObject var stage: StageController
+
+    var body: some View {
+        Menu(title) { StageLayoutItems(stage: stage) }
+            .disabled(stage.isLocked)
+    }
+}
+
+private struct StageAddMenu: View {
+    @ObservedObject var stage: StageController
+    let store: SlotStore
+
+    var body: some View {
+        Menu("Add to Stage") { StageAddItems(stage: stage, store: store) }
+            .disabled(stage.isLocked)
+    }
+}
+
 /// The Stage's layouts: the automatic ones, free placement, your saved layouts and how to save
 /// them, ticked for the one in use. For the View menu, the Layout button and the Stage's own menu.
 struct StageLayoutItems: View {
@@ -1263,15 +1280,11 @@ struct StageCommands: Commands {
             Divider()
             Button("Show Stage") { store.showStage() }
                 .keyboardShortcut("1")
-            Menu("Stage Layout") {
-                StageLayoutItems(stage: store.stage)
-            }
+            StageLayoutMenu(title: "Stage Layout", stage: store.stage)
             Menu("Stage Scenes") {
                 StageSceneItems(stage: store.stage)
             }
-            Menu("Add to Stage") {
-                StageAddItems(stage: store.stage, store: store)
-            }
+            StageAddMenu(stage: store.stage, store: store)
             Menu("Phones on Stage") {
                 StageSlotItems(store: store)
             }

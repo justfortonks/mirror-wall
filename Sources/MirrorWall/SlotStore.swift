@@ -98,6 +98,11 @@ final class SlotStore: ObservableObject {
     static let menuBarIconKey = "showMenuBarIcon"
     /// Settings › General: open to the Stage at launch, with the wall tucked away.
     static let opensToStageKey = "opensToStage"
+    /// Settings › General › Video: use the GPU to decode video when it can. On by default.
+    nonisolated static let hardwareDecodingKey = "hardwareDecoding"
+    nonisolated static var hardwareDecoding: Bool {
+        UserDefaults.standard.object(forKey: hardwareDecodingKey) as? Bool ?? true
+    }
     /// Settings › Wall & Stage › Stage › Phones on the Stage (StagePhones).
     static let stagePhonesKey = "stagePhones"
     /// Settings › Phones › Android phones: show a QR code for Android phones on empty slots (on by default).
@@ -331,7 +336,8 @@ final class SlotStore: ObservableObject {
     // MARK: - Android pairing
 
     private var castTrust: CastTrust {
-        CastTrust(requirePairing: requireCastPairing, pairedKeys: Set(pairedPhones.map(\.key)))
+        CastTrust(requirePairing: requireCastPairing, pairedKeys: Set(pairedPhones.map(\.key)),
+                  pairedDeviceIDs: Set(pairedPhones.map(\.deviceID)))
     }
 
     /// Applies to Android phones that connect from now on; phones sharing now carry on.
@@ -463,9 +469,8 @@ final class SlotStore: ObservableObject {
         objectWillChange.send()
     }
 
-    /// - Parameter wait: true when quitting, so every file is complete before the app exits.
-    func stopAllRecordings(wait: Bool = false) {
-        slots.forEach { $0.stopRecording(wait: wait) }
+    func stopAllRecordings() {
+        slots.forEach { $0.stopRecording() }
         objectWillChange.send()
     }
 
@@ -496,10 +501,28 @@ final class SlotStore: ObservableObject {
     }
 
     func remove(_ slot: Slot) {
+        slot.stop()
+        pairingWindows.removeValue(forKey: slot.id)?.dismiss()
+        // A Direct Connection receiver can still write the list on its way out.
+        ReceiverProcess.stops.beforeRelaunch { [self] in
+            guard slots.contains(where: { $0 === slot }) else { return }
+            // Settings may have queued another start while we waited.
+            if slot.state != .stopped { slot.stop() }
+            finishRemoving(slot)
+        }
+    }
+
+    private func finishRemoving(_ slot: Slot) {
+        do {
+            try DirectConnectionPairing.shared.clearClients(for: slot.id)
+        } catch {
+            NSLog("Couldn't clear the Direct Connection list for slot \(slot.id): %@", error.localizedDescription)
+            if !terminating, let uxplayURL { slot.start(uxplay: uxplayURL) }
+            return
+        }
         closeOwnWindow(slot)
         slot.setOBSFeed(false, name: "")
         slot.stopRecording()
-        slot.stop()
         StandbyPictures.discard(slot.config.standby)
         standbyWatchers[slot.id] = nil
         awakeWatchers[slot.id] = nil
@@ -590,8 +613,15 @@ final class SlotStore: ObservableObject {
     /// The QR code and the address only say where the slot is; they add no security.
     func showAndroidAddress(for slot: Slot) {
         let port = slot.config.castPort
-        let hosts = ComputerAddress.ipv4()
         let alert = NSAlert()
+        if let problem = slot.androidProblem {
+            alert.messageText = "Android phones can't connect to \(slot.name)"
+            alert.informativeText = "\(problem), most likely because another program is using it. Close that program, then choose Restart Receiver for this slot."
+            alert.addButton(withTitle: "OK")
+            alert.runModal()
+            return
+        }
+        let hosts = ComputerAddress.ipv4()
         guard !hosts.isEmpty else {
             alert.messageText = "Android address for \(slot.name)"
             alert.informativeText = "This Mac has no network address right now. Connect it to Wi-Fi or Ethernet first."
@@ -638,12 +668,23 @@ final class SlotStore: ObservableObject {
     /// Slots using Direct Connection restart to apply it.
     func setDirectLinkPIN(_ pin: Int) {
         guard (1...9999).contains(pin), pin != directLinkPIN else { return }
+        let affected = slots.filter { $0.directLinkPIN != nil }
+        affected.forEach { $0.stop() }
+        // Settings reads the value back immediately. Commit only the latest edit, after even
+        // previously stopped receivers (e.g. an Android takeover) have finished writing.
         directLinkPIN = pin
-        defaults.set(pin, forKey: directLinkPINKey)
-        for slot in slots where slot.directLinkPIN != nil {
-            slot.directLinkPIN = pin
-            restart(slot)
+        ReceiverProcess.stops.beforeRelaunch { [self] in
+            guard directLinkPIN == pin else { return }
+            do {
+                try DirectConnectionPairing.shared.clearClients()
+                defaults.set(pin, forKey: directLinkPINKey)
+            } catch {
+                NSLog("Couldn't clear the Direct Connection lists: %@", error.localizedDescription)
+                directLinkPIN = defaults.integer(forKey: directLinkPINKey)
+            }
+            for slot in slots where slot.directLinkPIN != nil { slot.directLinkPIN = directLinkPIN }
         }
+        if let uxplayURL { affected.forEach { $0.start(uxplay: uxplayURL) } }
     }
 
     /// Looks again at whether AirPlay Receiver is on, and restarts the slots whose Direct
@@ -770,9 +811,15 @@ final class SlotStore: ObservableObject {
     }
 
     func setShowsOnStage(_ slot: Slot, on: Bool) {
-        slot.setShowsOnStage(on)
+        setShowsOnStage([(slot, on)], syncStage: true)
+    }
+
+    /// Applies a scene's slot switches before saving them or letting the Stage sync.
+    func setShowsOnStage(_ changes: [(Slot, Bool)], syncStage: Bool) {
+        guard !changes.isEmpty else { return }
+        for (slot, on) in changes { slot.setShowsOnStage(on) }
         save()
-        stage.syncPhones()
+        if syncStage { stage.syncPhones() }
     }
 
     func closeOwnWindow(_ slot: Slot) {

@@ -11,6 +11,7 @@ struct SettingsView: View {
     @State private var directLinkPINText = ""
     @AppStorage(SlotStore.bounceKey) private var bounceOnDisconnect = true
     @AppStorage(SlotStore.menuBarIconKey) private var showsMenuBarIcon = true
+    @AppStorage(SlotStore.hardwareDecodingKey) private var hardwareDecoding = true
     // Read so the rows update when a folder is chosen; SaveFolders reads the same keys.
     @AppStorage(SaveFolders.Kind.recordings.key) private var recordingsPath = ""
     @AppStorage(SaveFolders.Kind.screenshots.key) private var screenshotsPath = ""
@@ -66,6 +67,14 @@ struct SettingsView: View {
                 Text("While it's running")
             } footer: {
                 SettingNote("Awake ends once no phone is mirroring or recording.", more: "Closing the lid or choosing Sleep still works. With the menu bar icon, closing the wall's window leaves Mirror Wall running, so phones keep mirroring to their own windows and OBS; quit from the icon's menu.")
+            }
+
+            Section {
+                Toggle("Decode video on the GPU", isOn: $hardwareDecoding)
+            } header: {
+                Text("Video")
+            } footer: {
+                SettingNote("Applies to phones that connect from now on.", more: "Turn it off if a picture looks wrong. The processor then decodes every phone's video, which is more work for it. Stats for Nerds shows which one is decoding.")
             }
 
             Section {
@@ -186,7 +195,7 @@ struct SettingsView: View {
             } header: {
                 Text("Who can mirror")
             } footer: {
-                SettingNote("Off: any phone on your network can mirror. Changing this restarts the slots.", more: "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
+                SettingNote("Off: any phone on your network can mirror. Changing this restarts the slots. A device can fake a ticked phone's ID; for Android phones, Require pairing stops that.", more: "Phones mirroring now will need to reconnect after a change. When Android pairing is required, being paired is what lets Android phones in, not a tick here. If a ticked phone can't connect, turn this off, mirror once, and turn it back on.")
             }
 
             Section {

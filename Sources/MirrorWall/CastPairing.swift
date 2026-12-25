@@ -15,9 +15,7 @@ enum CastIdentity {
     static let fingerprint: String = Data(CastSecurity.fingerprint(publicKey)).base64EncodedString()
 
     private static var file: URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support")
-        return support.appendingPathComponent("Mirror Wall/cast-identity.key")
+        MirrorWallStorage.applicationSupportFolder.appendingPathComponent("cast-identity.key")
     }
 
     private static func load() -> P256.Signing.PrivateKey {
@@ -44,11 +42,16 @@ struct PairedPhone: Codable, Identifiable, Equatable {
     var id: String { key }
 }
 
-/// What a slot needs to answer an Android phone: whether this Mac requires pairing, and the keys of
-/// the phones paired with it.
+/// The pairing setting and the saved keys and device IDs of paired Android phones.
 struct CastTrust: Equatable {
     var requirePairing = false
     var pairedKeys: Set<String> = []
+    var pairedDeviceIDs: Set<String> = []
+
+    func decision(for hello: CastHello) -> CastSecurity.ConnectionDecision {
+        CastSecurity.connectionDecision(for: hello, requirePairing: requirePairing, pairedKeys: pairedKeys,
+                                        pairedDeviceIDs: pairedDeviceIDs, computerFingerprint: CastIdentity.fingerprint)
+    }
 }
 
 /// How a phone's connection turned out once it said hello.

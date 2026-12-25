@@ -1,7 +1,7 @@
 import Foundation
 
-/// Names for Mac windows that Mirror Wall sends to OBS (File › Send a Window to OBS), as OBS's
-/// Syphon Client lists them after "[Mirror Wall]".
+/// Names for Mac windows that Mirror Wall puts on the Stage or sends to OBS, where Syphon Client
+/// lists them after "[Mirror Wall]".
 public enum WindowFeedName {
     /// The longest name made from a window's title, so a browser tab's page title doesn't make
     /// an unreadable entry in OBS's list.
@@ -27,6 +27,27 @@ public enum WindowFeedName {
         var number = 2
         while taken.contains("\(name) \(number)") { number += 1 }
         return "\(name) \(number)"
+    }
+
+    /// Reuses a saved scene's key for the same window before looking for a free key. A key on the
+    /// Stage belongs to its own item, and a saved key for a different window stays reserved.
+    public static func choose(_ name: String, here: Set<String>, elsewhere: Set<String>, holds: (String) -> Bool) -> String {
+        let prefix = name + " "
+        let family = elsewhere.subtracting(here).compactMap { key -> (number: Int, key: String)? in
+            if key == name { return (1, key) }
+            guard key.hasPrefix(prefix), let number = Int(key.dropFirst(prefix.count)),
+                  number >= 2, key == "\(prefix)\(number)" else { return nil }
+            return (number, key)
+        }
+        for (_, key) in family.sorted(by: { $0.number < $1.number }) where holds(key) { return key }
+
+        // Every reserved key in this family has already been checked for reuse.
+        var number = 1
+        while true {
+            let key = number == 1 ? name : "\(prefix)\(number)"
+            if !here.contains(key), !elsewhere.contains(key) { return key }
+            number += 1
+        }
     }
 
     private static func clean(_ text: String?) -> String? {

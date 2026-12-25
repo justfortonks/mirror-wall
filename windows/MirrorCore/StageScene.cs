@@ -212,6 +212,37 @@ public static class WindowFeedName
         return $"{name} {number}";
     }
 
+    /// <summary>Reuses a saved scene's key for the same window before looking for a free key. A key
+    /// on the Stage belongs to its own item, and a saved key for a different window stays reserved.</summary>
+    public static string Choose(string name, IReadOnlySet<string> here, IReadOnlySet<string> elsewhere, Func<string, bool> holds)
+    {
+        string prefix = name + " ";
+        int FamilyNumber(string key)
+        {
+            if (key == name) return 1;
+            if (key.StartsWith(prefix, StringComparison.Ordinal) &&
+                int.TryParse(key.AsSpan(prefix.Length), out int number) && number >= 2 && key == $"{prefix}{number}")
+                return number;
+            return 0;
+        }
+
+        var family = elsewhere.Where(key => !here.Contains(key))
+            .Select(key => (Key: key, Number: FamilyNumber(key)))
+            .Where(entry => entry.Number > 0)
+            .OrderBy(entry => entry.Number);
+        foreach (var entry in family)
+        {
+            if (holds(entry.Key)) return entry.Key;
+        }
+
+        // Every reserved key in this family has already been checked for reuse.
+        for (int number = 1; ; number++)
+        {
+            string key = number == 1 ? name : $"{prefix}{number}";
+            if (!here.Contains(key) && !elsewhere.Contains(key)) return key;
+        }
+    }
+
     private static string? Clean(string? text)
     {
         string? trimmed = text?.Trim();

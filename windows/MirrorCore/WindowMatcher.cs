@@ -54,6 +54,19 @@ public static class WindowMatcher
     /// <summary>The least a title's score can be for its window to be taken.</summary>
     public const int MinimumScore = 30;
 
+    /// <summary>The picked window must be an exact or cosmetic title match from the remembered
+    /// program before it can take over a saved scene's missing window.</summary>
+    public static bool IsStrongMatch(RememberedWindow memory, WindowCandidate candidate) =>
+        string.Equals(candidate.Program, memory.Program, StringComparison.OrdinalIgnoreCase) && Score(memory, candidate.Title) >= 95;
+
+    /// <summary>A shared key is safe to reuse only when the pick is the sole strong match still open.</summary>
+    public static bool IsOnlyStrongMatch(RememberedWindow memory, WindowCandidate picked, IEnumerable<WindowCandidate> candidates)
+    {
+        if (!IsStrongMatch(memory, picked)) return false;
+        var matches = candidates.Where(candidate => IsStrongMatch(memory, candidate)).Take(2).ToList();
+        return matches.Count == 1 && matches[0].Id == picked.Id;
+    }
+
     /// <summary>
     /// The open window that's most likely the remembered one, or null if none is.
     /// </summary>

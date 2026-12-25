@@ -54,11 +54,13 @@ internal static class CastIdentity
 /// <summary>An Android phone paired with this PC (Settings › Phones › Android phones).</summary>
 public sealed record PairedPhone(string Key, string Name, string Model, string DeviceId, DateTime PairedAt);
 
-/// <summary>What a slot needs to answer an Android phone: whether this PC requires pairing, and the
-/// keys of the phones paired with it.</summary>
-internal sealed record CastTrust(bool RequirePairing, IReadOnlySet<string> PairedKeys)
+/// <summary>The pairing setting and the saved keys and device IDs of paired Android phones.</summary>
+internal sealed record CastTrust(bool RequirePairing, IReadOnlySet<string> PairedKeys, IReadOnlySet<string> PairedDeviceIds)
 {
-    public static CastTrust None { get; } = new(false, new HashSet<string>());
+    public static CastTrust None { get; } = new(false, new HashSet<string>(), new HashSet<string>());
+
+    public CastSecurity.ConnectionDecision DecideConnection(CastHello hello) =>
+        CastSecurity.DecideConnection(hello, RequirePairing, PairedKeys, PairedDeviceIds, CastIdentity.Fingerprint);
 }
 
 /// <summary>How a phone's connection turned out once it said hello: plain (as before pairing

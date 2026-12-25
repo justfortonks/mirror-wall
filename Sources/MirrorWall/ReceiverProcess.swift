@@ -8,22 +8,27 @@ import MirrorCore
 /// blocks of about 16 KB, which left the app up to ~18 seconds behind on connects, screen-offs
 /// and disconnects. On a terminal it arrives line by line.
 final class ReceiverProcess {
+    static let stops = ReceiverStops()
+    private let exited = DispatchGroup()
     private let process = Process()
     private var masterFD: Int32 = -1
     private var reader: DispatchSourceRead?
     private var partialLine = ""
-    private let onLine: (String) -> Void
+    private var onLine: ((String) -> Void)?
+    private let writesClients: Bool
 
     /// Both callbacks arrive on the main queue.
-    init(executable: URL, arguments: [String], onLine: @escaping (String) -> Void, onExit: @escaping (Int32) -> Void) {
+    init(executable: URL, arguments: [String], writesClients: Bool, onLine: @escaping (String) -> Void, onExit: @escaping (Int32) -> Void) {
         self.onLine = onLine
+        self.writesClients = writesClients
         process.executableURL = executable
         process.arguments = arguments
         if let environment = Self.packagedEnvironment(for: executable) {
             process.environment = environment
         }
         process.standardInput = FileHandle.nullDevice
-        process.terminationHandler = { process in
+        process.terminationHandler = { [exited] process in
+            exited.leave()
             let status = process.terminationStatus
             DispatchQueue.main.async { onExit(status) }
         }
@@ -53,9 +58,11 @@ final class ReceiverProcess {
         let terminal = FileHandle(fileDescriptor: slave, closeOnDealloc: true)
         process.standardOutput = terminal
         process.standardError = terminal
+        exited.enter()
         do {
             try process.run()
         } catch {
+            exited.leave()
             close(master)
             throw error
         }
@@ -65,25 +72,17 @@ final class ReceiverProcess {
         startReading()
     }
 
-    var isRunning: Bool { process.isRunning }
-
-    /// Asks uxplay to shut down cleanly (SIGINT), then forces it if it hasn't exited.
-    func stop(waitingUpTo timeout: TimeInterval = 1.5) {
-        defer { reader?.cancel() }
-        guard process.isRunning else { return }
-        process.interrupt()
-        let deadline = Date().addingTimeInterval(timeout)
-        while process.isRunning && Date() < deadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        guard process.isRunning else { return }
-        process.terminate()
-        let killDeadline = Date().addingTimeInterval(1)
-        while process.isRunning && Date() < killDeadline {
-            Thread.sleep(forTimeInterval: 0.05)
-        }
-        if process.isRunning {
-            kill(process.processIdentifier, SIGKILL)
+    /// Keep the terminal draining until the child exits, even after its slot is removed.
+    func stop(slot: Int) {
+        onLine = nil
+        if process.isRunning { process.interrupt() }
+        Self.stops.track(slot: slot, writesClients: writesClients) { [self] in
+            defer { reader?.cancel() }
+            guard exited.wait(timeout: .now() + 1.5) == .timedOut else { return }
+            if process.isRunning { process.terminate() }
+            guard exited.wait(timeout: .now() + 1) == .timedOut else { return }
+            if process.isRunning { kill(process.processIdentifier, SIGKILL) }
+            exited.wait()
         }
     }
 
@@ -107,6 +106,7 @@ final class ReceiverProcess {
     }
 
     private func received(_ text: String) {
+        guard let onLine else { return }
         // A terminal ends lines with "\r\n".
         partialLine += text.replacingOccurrences(of: "\r", with: "")
         var lines = partialLine.components(separatedBy: "\n")

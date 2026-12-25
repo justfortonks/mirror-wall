@@ -531,7 +531,12 @@ struct SlotQRCode: View {
 
     var body: some View {
         VStack(spacing: 4) {
-            if let image {
+            if let problem = slot.androidProblem {
+                Text("Android phones can't connect\n\(problem)")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
+            } else if let image {
                 Image(nsImage: image)
                     .interpolation(.none)
                     .resizable()
@@ -544,7 +549,7 @@ struct SlotQRCode: View {
                     .minimumScaleFactor(0.8)
             }
         }
-        .help("Android: scan with Mirror Wall Cast to share to \(slot.name)")
+        .help(slot.androidProblem ?? "Android: scan with Mirror Wall Cast to share to \(slot.name)")
         // The address can change (Wi-Fi roaming, VPN), so look again now and then.
         .task(id: slot.name) {
             while !Task.isCancelled {

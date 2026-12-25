@@ -31,7 +31,7 @@ final class LiteCapture {
     func startMovie(in folder: URL, phoneName: String?, renderer: H264Renderer,
                     onError: @escaping (String) -> Void, onRecovered: @escaping () -> Void) {
         lock.withLock {
-            let recorder = SlotRecorder(folder: folder, baseName: LiteSaveFolders.fileBaseName(phoneName),
+            let recorder = SlotRecorder(folder: folder, source: movieSource(for: phoneName),
                                         createFolder: false, pendingWrites: pendingMovies)
             recorder.onError = onError
             recorder.onRecovered = onRecovered
@@ -44,7 +44,12 @@ final class LiteCapture {
     }
 
     func renameMovie(for phone: String?) {
-        lock.withLock { recorder?.baseName = LiteSaveFolders.fileBaseName(phone) }
+        lock.withLock { recorder?.source = movieSource(for: phone) }
+    }
+
+    private func movieSource(for phone: String?) -> RecordingSource {
+        // Lite creates a new recorder for each connection.
+        RecordingSource(name: LiteSaveFolders.fileBaseName(phone), deviceID: "", session: 0)
     }
 
     func append(_ image: CVImageBuffer, timestamp: UInt32, at arrival: TimeInterval) {

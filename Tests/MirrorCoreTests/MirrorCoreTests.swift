@@ -129,10 +129,22 @@ final class SlotConfigTests: XCTestCase {
         XCTAssertFalse(args.contains("-h265"))
         XCTAssertEqual(args[args.firstIndex(of: "-nc")! + 1], "no")
         XCTAssertTrue(SlotConfig(id: 2, name: "x").uxplayArguments(maxFrameRate: 30, sharpPicture: true).contains("-h265"))
-        XCTAssertFalse(args.contains("-p2p"))
-        let direct = SlotConfig(id: 2, name: "x").uxplayArguments(maxFrameRate: 30, directLinkPIN: 42)
-        XCTAssertTrue(direct.contains("-p2p"))
-        XCTAssertEqual(direct[direct.firstIndex(of: "-pin")! + 1], "0042")
+    }
+
+    func testDirectConnectionArgumentsIncludePairingFilesOnlyWithPIN() {
+        let slot = SlotConfig(id: 2, name: "x")
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("Direct Connection")
+        let pairing = DirectConnectionPairing(directory: folder)
+        let args = slot.uxplayArguments(maxFrameRate: 30, pairing: pairing)
+        XCTAssertEqual(args, slot.uxplayArguments)
+        XCTAssertTrue(Set(args).isDisjoint(with: ["-p2p", "-pin", "-key", "-reg"]))
+
+        let direct = slot.uxplayArguments(maxFrameRate: 30, directLinkPIN: 42, pairing: pairing)
+        XCTAssertEqual(direct, args + [
+            "-p2p", "-pin", "0042",
+            "-key", folder.appendingPathComponent("slot-2.pem").path,
+            "-reg", folder.appendingPathComponent("slot-2.clients").path,
+        ])
         let logged = SlotConfig.loggable(direct)
         XCTAssertEqual(logged[logged.firstIndex(of: "-pin")! + 1], "****")
         XCTAssertFalse(logged.contains("0042"))
@@ -264,6 +276,18 @@ final class WindowTitleTests: XCTestCase {
             SlotConfig(id: 3, name: "Mirror Wall 3", lastPhoneName: "iPad"),
         ])
         XCTAssertEqual(titles, [1: "MacMirror-iPhone-1", 2: "MacMirror-iPhone-2", 3: "MacMirror-iPad"])
+    }
+
+    func testClashingNamesKeepUniqueNamesInAnyOrder() {
+        let slots = [SlotConfig(id: 1, name: "Demo"), SlotConfig(id: 2, name: "Demo"), SlotConfig(id: 3, name: "Demo-1")]
+        let expected = [1: "MacMirror-Demo-1-2", 2: "MacMirror-Demo-2", 3: "MacMirror-Demo-1"]
+        XCTAssertEqual(SlotConfig.windowTitles(for: slots), expected)
+        XCTAssertEqual(SlotConfig.windowTitles(for: [slots[2], slots[0], slots[1]]), expected)
+
+        let moreSlots = slots + [SlotConfig(id: 4, name: "Demo-1-2")]
+        XCTAssertEqual(SlotConfig.windowTitles(for: moreSlots), [
+            1: "MacMirror-Demo-1-3", 2: "MacMirror-Demo-2", 3: "MacMirror-Demo-1", 4: "MacMirror-Demo-1-2",
+        ])
     }
 
     func testOlderSavedSlotsStillDecode() throws {
@@ -583,6 +607,61 @@ final class ChangeLogTests: XCTestCase {
 }
 
 final class CastProtocolTests: XCTestCase {
+    func testConnectionDecisionWithoutUsableOffer() {
+        let legacy = CastHello(name: "HC50", model: "Zebra", deviceID: "phone")
+        let legacyWithOffer = CastHello(protocol: 1, name: "HC50", model: "Zebra", deviceID: "phone",
+                                        secure: CastHelloSecure(key: "phone key", ephemeral: "ephemeral", require: true))
+        let modernWithoutOffer = CastHello(protocol: 3, name: "HC50", model: "Zebra", deviceID: "phone")
+        for hello in [legacy, legacyWithOffer, modernWithoutOffer] {
+            XCTAssertEqual(CastSecurity.connectionDecision(for: hello, requirePairing: false, pairedKeys: ["phone key"],
+                                                           pairedDeviceIDs: [], computerFingerprint: "computer"), .plain)
+            XCTAssertEqual(CastSecurity.connectionDecision(for: hello, requirePairing: false, pairedKeys: ["phone key"],
+                                                           pairedDeviceIDs: ["phone"], computerFingerprint: "computer"), .pairedPhoneRequiresEncryption)
+            XCTAssertEqual(CastSecurity.connectionDecision(for: hello, requirePairing: true, pairedKeys: ["phone key"],
+                                                           pairedDeviceIDs: ["phone"], computerFingerprint: "computer"), .pairingRequired)
+        }
+    }
+
+    func testConnectionDecisionWithOffer() {
+        func decide(requirePairing: Bool = false, phoneRequires: Bool? = nil,
+                    held: Bool = false, known: [String]? = nil, savedID: Bool = false) -> CastSecurity.ConnectionDecision {
+            let offer = CastHelloSecure(key: "phone key", ephemeral: "ephemeral", require: phoneRequires, known: known)
+            let hello = CastHello(protocol: 2, name: "HC50", model: "Zebra", deviceID: "phone", secure: offer)
+            return CastSecurity.connectionDecision(for: hello, requirePairing: requirePairing,
+                                                   pairedKeys: held ? ["phone key"] : [], pairedDeviceIDs: savedID ? ["phone"] : [],
+                                                   computerFingerprint: "computer")
+        }
+        XCTAssertEqual(decide(), .plain)
+        XCTAssertEqual(decide(phoneRequires: false, known: ["computer"]), .plain)
+        XCTAssertEqual(decide(requirePairing: true), .secure(paired: false))
+        XCTAssertEqual(decide(phoneRequires: true), .secure(paired: false)) // Mirror Wall Cast 0.208
+        XCTAssertEqual(decide(held: true), .secure(paired: false)) // missing known
+        XCTAssertEqual(decide(held: true, known: []), .secure(paired: false))
+        XCTAssertEqual(decide(held: true, known: ["other computer"]), .secure(paired: false))
+        XCTAssertEqual(decide(held: true, known: ["other computer", "computer"]), .secure(paired: true))
+        XCTAssertEqual(decide(known: ["computer"], savedID: true), .secure(paired: false)) // new key
+    }
+
+    func testReaderPayloadLimitCanBeRaisedWhenSlotAcceptsPhone() throws {
+        let limit = 64 << 10
+        let atLimit = CastMessage.log(Array(repeating: 0, count: limit))
+        let overLimit = CastMessage.log(Array(repeating: 0, count: limit + 1))
+        let encoded = overLimit.encoded()
+
+        let reader = CastReader(payloadLimit: limit)
+        XCTAssertEqual(try reader.push(atLimit.encoded()), [atLimit])
+        XCTAssertEqual(try reader.push(Array(encoded.prefix(4))), [])
+        XCTAssertThrowsError(try reader.push([encoded[4]])) {
+            XCTAssertEqual($0 as? CastReader.Failure, .tooLarge(limit + 1))
+        }
+
+        let accepted = CastReader(payloadLimit: limit)
+        XCTAssertEqual(try accepted.push(Array(encoded.prefix(4))), [])
+        accepted.payloadLimit = CastReader.maxPayload
+        XCTAssertEqual(try accepted.push(Array(encoded.dropFirst(4))), [overLimit])
+        XCTAssertEqual(try CastReader().push(encoded), [overLimit])
+    }
+
     func testRoundTripsEveryMessageOneByteAtATime() throws {
         let messages: [CastMessage] = [
             .hello(CastHello(name: "Front Desk", model: "Zebra HC50", deviceID: "abc123")),
@@ -941,6 +1020,17 @@ final class WindowFeedNameTests: XCTestCase {
         XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Notes"]), "Safari")
         XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Safari"]), "Safari 2")
         XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Safari", "Safari 2"]), "Safari 3")
+    }
+
+    func testStageKeyReusesASavedMatchEvenWhenTheBaseIsFree() {
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: [], elsewhere: ["Safari 2", "Safari 10"]) { _ in true }, "Safari 2")
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: ["Safari 2"], elsewhere: ["Safari 2", "Safari 10"]) { _ in true }, "Safari 10")
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: [], elsewhere: ["Safari"]) { _ in true }, "Safari")
+    }
+
+    func testStageKeySkipsWindowsOnStageAndSavedKeysForOtherWindows() {
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: ["Safari 2"], elsewhere: ["Safari", "Safari 3"]) { _ in false }, "Safari 4")
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: [], elsewhere: ["Safari 02", "Safari 1", "Safari 2 3", "Safari News"]) { _ in true }, "Safari")
     }
 }
 

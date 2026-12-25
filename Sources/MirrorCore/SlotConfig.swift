@@ -146,8 +146,8 @@ public struct SlotConfig: Codable, Hashable, Identifiable {
     /// 3840×2160, and send portrait pictures twice as tall and wide as with H.264's 1920×1080.
     /// With `directLinkPIN` (1...9999), the receiver is also offered over the direct iPhone-to-Mac
     /// link AirDrop uses, for phones that aren't on the Mac's network; each phone types the PIN
-    /// the first time it connects.
-    public func uxplayArguments(maxFrameRate: Int, allowedDevices: [String]? = nil, sharpPicture: Bool = false, computer: UInt32 = 0, directLinkPIN: Int? = nil) -> [String] {
+    /// the first time it connects and is remembered in `pairing`.
+    public func uxplayArguments(maxFrameRate: Int, allowedDevices: [String]? = nil, sharpPicture: Bool = false, computer: UInt32 = 0, directLinkPIN: Int? = nil, pairing: DirectConnectionPairing = .shared) -> [String] {
         var arguments = [
             "-n", name,
             "-nh",                      // don't append "@hostname" to the name
@@ -171,7 +171,11 @@ public struct SlotConfig: Codable, Hashable, Identifiable {
         }
         if let directLinkPIN {
             // uxplay only allows -p2p with a PIN, since any nearby iPhone can then see the slot.
-            arguments += ["-p2p", "-pin", String(format: "%04d", min(max(directLinkPIN, 1), 9999))]
+            arguments += [
+                "-p2p", "-pin", String(format: "%04d", min(max(directLinkPIN, 1), 9999)),
+                "-key", pairing.keyFile(for: id).path,
+                "-reg", pairing.clientsFile(for: id).path,
+            ]
         }
         if let allowedDevices {
             arguments.append("-restrict")
@@ -227,17 +231,28 @@ public extension SlotConfig {
 
     /// Titles for the slots' own windows, which their OBS feeds also go by: "MacMirror-" plus the
     /// slot's name if someone renamed it, else the last phone's name, or the slot's name before any
-    /// phone has connected. Slots whose names would clash get "-<slot number>".
+    /// phone has connected. Reserve unique names first, then give clashing names "-<slot number>"
+    /// and, if needed, another number so they can't take a name another slot already uses.
     static func windowTitles(for slots: [SlotConfig]) -> [Int: String] {
-        let bases = slots.map { slot -> (Int, String) in
+        let bases = slots.map { slot -> (id: Int, title: String) in
             let phone = slot.lastPhoneName.flatMap { $0.isEmpty ? nil : $0 }
             let name = slot.hasCustomName ? slot.name : phone ?? slot.name
             return (slot.id, "MacMirror-" + name)
         }
         var counts: [String: Int] = [:]
         for (_, base) in bases { counts[base, default: 0] += 1 }
-        return Dictionary(uniqueKeysWithValues: bases.map { id, base in
-            (id, counts[base]! > 1 ? "\(base)-\(id)" : base)
-        })
+        var titles = Dictionary(uniqueKeysWithValues: bases.filter { counts[$0.title] == 1 })
+        var used = Set(titles.values)
+        for (id, base) in bases.sorted(by: { $0.id < $1.id }) where counts[base] != 1 {
+            let numbered = "\(base)-\(id)"
+            var title = numbered
+            var number = 2
+            while !used.insert(title).inserted {
+                title = "\(numbered)-\(number)"
+                number += 1
+            }
+            titles[id] = title
+        }
+        return titles
     }
 }

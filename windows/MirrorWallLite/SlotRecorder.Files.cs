@@ -5,15 +5,20 @@ namespace MirrorWall;
 // Lite creates one recorder per connection, including when recording stays armed.
 internal sealed partial class SlotRecorder
 {
-    private void Start(int side)
+    public SlotRecorder(string folder, string baseName) : this(folder, new RecordingSource(baseName, "", 0))
     {
+    }
+
+    private void Start(int side, RecordingSource source)
+    {
+        parts.BeginFile(source);
         string? path = null;
         try
         {
             // FFmpeg opens by name. Reserve a new, empty file for it first.
-            using (var file = LiteFiles.Create(folder, BaseName, DateTime.Now, LiteSaveKind.Recording))
+            using (var file = LiteFiles.Create(folder, source.Name, DateTime.Now, LiteSaveKind.Recording))
                 path = file.Name;
-            writer = new Mp4Writer(path, side);
+            writer = new Mp4Writer(path, side, failedEncoders);
         }
         catch (Exception error)
         {
@@ -26,10 +31,6 @@ internal sealed partial class SlotRecorder
         }
     }
 
-    public void Close()
-    {
-        EndFile();
-        work.CompleteAdding();
-        thread.Join(); // Don't exit in the middle of a slow encoder's trailer.
-    }
+    // Don't exit in the middle of a slow encoder's trailer.
+    public void Close() => Close(waitForFinish: true);
 }

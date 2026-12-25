@@ -1,34 +1,29 @@
+using MirrorWall.Core;
+
 namespace MirrorWall;
 
 internal sealed partial class SlotRecorder
 {
-    private int part;
-    private DateTime startedAt = DateTime.Now;
     /// <summary>The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33",
     /// picked when its first file starts so no other recording has it.</summary>
     private string stem = "";
 
-    /// <summary>Finishes the current file and stops for good, waiting until the file is complete.</summary>
-    public void Close()
-    {
-        EndFile();
-        work.CompleteAdding();
-        thread.Join(5000);
-    }
+    /// <summary>Stops for good and waits up to 15 seconds to finish the file. If an encoder or disk
+    /// call stalls past the deadline, the fragmented MP4 still plays up to its last complete fragment.</summary>
+    public void Close() => Close(waitForFinish: false);
 
-    private void Start(int side)
+    private void Start(int side, RecordingSource source)
     {
-        part++;
+        int part = parts.BeginFile(source);
         if (part == 1)
         {
-            startedAt = DateTime.Now;
-            stem = FileNames.Claim(Stem(BaseName, startedAt), folder, ".mp4");
+            stem = FileNames.Claim(Stem(source.Name, DateTime.Now), folder, ".mp4");
         }
         string path = Path.Combine(folder, FileName(stem, part));
         try
         {
             Directory.CreateDirectory(folder);
-            writer = new Mp4Writer(path, side);
+            writer = new Mp4Writer(path, side, failedEncoders);
         }
         catch (Exception error) when (error is InvalidOperationException or IOException or UnauthorizedAccessException or DllNotFoundException or NotSupportedException)
         {
