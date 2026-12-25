@@ -280,6 +280,9 @@ internal sealed class StageWindowSource : StagePictureSource
     /// <summary>A whole screen rather than a window.</summary>
     public bool IsScreen { get; }
 
+    /// <summary>When the picker gave no handle, keep treating the capture as occupied.</summary>
+    public bool WindowExists => Handle == IntPtr.Zero || (IsScreen ? WindowCatalog.ScreenExists(Handle) : WindowCatalog.Exists(Handle));
+
     /// <summary>The window is minimized, so Windows isn't drawing it and its picture has stopped. Checked
     /// every second while the capture runs.</summary>
     public bool IsMinimized

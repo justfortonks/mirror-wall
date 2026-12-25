@@ -8,7 +8,7 @@ import MirrorCore
 final class Slot: ObservableObject, Identifiable {
     enum State: Equatable {
         case stopped
-        /// Receiver running, no phone attached.
+        /// Receiver starting or running, no phone attached.
         case waiting
         /// A phone is connecting; no picture yet.
         case connecting
@@ -44,7 +44,7 @@ final class Slot: ObservableObject, Identifiable {
     /// several times a second, closing any menu open on it. Views that show it re-read it on a
     /// timer; `hasPicture` tells them when it starts and stops.
     private(set) var lastFrameAt: Date?
-    /// True once a picture has arrived, until the slot stops.
+    /// True once a picture has arrived for the current stream.
     @Published private(set) var hasPicture = false
     /// When video started arriving that the decoder can't decode, so the picture is stuck on its
     /// last frame while the phone carries on; nil while pictures decode.
@@ -66,6 +66,8 @@ final class Slot: ObservableObject, Identifiable {
     @Published private(set) var recordingError: String?
     /// When the last screenshot was saved, for a moment's confirmation in the tile.
     @Published private(set) var screenshotSavedAt: Date?
+    /// Why Android phones can't reach this slot, shown in place of the QR code.
+    @Published private(set) var androidProblem: String?
 
     let renderer = H264Renderer()
     /// The slot's OBS feed, while it's on.
@@ -96,7 +98,10 @@ final class Slot: ObservableObject, Identifiable {
     var onPairingCode: ((CastPairingPrompt?) -> Void)?
 
     private var process: ReceiverProcess?
-    private var recordingDeviceID = ""
+    /// Nil until this stream's phone introduces itself. An empty ID can be reported by uxplay.
+    private var recordingDeviceID: String?
+    /// A different phone's request can start a new movie while video keeps flowing.
+    private var recordingSession = 0
     /// Used on the UDP thread and the main queue, so guarded by `recorderLock`.
     private var recorder: SlotRecorder?
     private let recorderLock = NSLock()
@@ -116,6 +121,8 @@ final class Slot: ObservableObject, Identifiable {
     private var castPhoneHello: CastHello?
     /// An Android phone pairing, or proving it's paired, before it can have the slot.
     private var castPhoneChecking: CastConnection?
+    /// The connection whose pairing code is currently shown.
+    private var pairingPhone: CastConnection?
     /// When the phone last paused its stream. A locked phone can still send a frame or two (its lock
     /// screen), so frames only count as a resume once they keep coming after this.
     private var pausedAt: Date?
@@ -129,6 +136,7 @@ final class Slot: ObservableObject, Identifiable {
     private var uxplayURL: URL?
     private var watchdog: Timer?
     static let silenceLimit: TimeInterval = 10
+    private static let connectingSilenceLimit: TimeInterval = 30
     /// iOS ends Screen Mirroring about a minute after its screen really goes off. A phone that
     /// paused its stream but is still checking in well after that has its screen on, just dimmed
     /// or showing a still picture (iPhones at zero brightness pause the stream too).
@@ -137,17 +145,18 @@ final class Slot: ObservableObject, Identifiable {
     private var generation = 0
     /// When the receiver last started, to tell a crash after running a while (start a fresh one)
     /// from one that can't run at all (show the error).
-    private var processStartedAt: Date?
+    private var processStartedAt: Double?
+    private var restartBudget = ReceiverRestartBudget()
 
     // Touched only on the UDP thread or the cast queue, under `streamLock`. (Only one of them
     // carries video at a time: uxplay is stopped while an Android phone has the slot.)
     private let streamLock = NSLock()
-    /// Which stream the video belongs to: bumped whenever the slot starts, stops or an Android
-    /// phone takes it over, so a picture decoded just before can't update the slot just after
-    /// (marking a freshly restarted, empty slot Live). Changed only on the main queue, under
-    /// `streamLock`; read under it on the UDP thread and the cast queue, and without it on the
-    /// main queue.
+    /// The token for queued video updates. Changes on the main queue under `streamLock`
+    /// when the stream resets, even when the receiver process stays the same.
     private var streamSession = 0
+    /// Only these inputs may deliver video. Old socket callbacks can outlive a stop.
+    private var rtpGeneration: Int?
+    private var streamingPhone: CastConnection?
     private let depacketizer = H264Depacketizer()
     private let meter = StreamMeter()
     private var lostPacketsCounted = 0
@@ -165,11 +174,17 @@ final class Slot: ObservableObject, Identifiable {
             self?.record(image: image, rtpTimestamp: rtpTimestamp)
         }
         renderer.onLog = { [weak self] line in
-            DispatchQueue.main.async { self?.append(line) }
+            // Called by render under streamLock.
+            guard let session = self?.streamSession else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.streamSession == session else { return }
+                self.append(line)
+            }
         }
         renderer.onPictureStuck = { [weak self] stuck in
-            DispatchQueue.main.async {
-                guard let self, !stuck || self.carriesPhoneFrames else { return }
+            guard let session = self?.streamSession else { return }
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.streamSession == session, !stuck || self.carriesPhoneFrames else { return }
                 self.pictureStuckSince = stuck ? (self.pictureStuckSince ?? Date()) : nil
             }
         }
@@ -179,43 +194,55 @@ final class Slot: ObservableObject, Identifiable {
 
     /// - Parameter freshLog: false when restarting after a disconnect, to keep what led up to it.
     func start(uxplay: URL, freshLog: Bool = true) {
-        guard process == nil else { return }
+        guard process == nil, watchdog == nil else { return }
         generation += 1
         let currentGeneration = generation
         uxplayURL = uxplay
         if freshLog {
+            restartBudget.reset()
             log.lines = []
             openLogFile()
         }
+        // Reserve the slot immediately. Callers may restore Disconnected before launch.
+        startWatchdog()
+        state = .waiting
+        ReceiverProcess.stops.whenReady(slot: id) { [weak self] in
+            guard let self, self.generation == currentGeneration else { return }
+            self.launch(uxplay: uxplay, generation: currentGeneration)
+        } onTimeout: { [weak self] in
+            guard let self, self.generation == currentGeneration else { return }
+            self.launchFailed("couldn't start uxplay: the previous receiver did not stop in time")
+        }
+    }
+
+    /// Bind only after the old sender has exited. Its packets on a new socket would look current.
+    private func launch(uxplay: URL, generation currentGeneration: Int) {
         if directLinkPIN != nil {
             do {
                 try DirectConnectionPairing.shared.createDirectory()
             } catch {
                 append("Couldn't create the Direct Connection pairing folder: \(error.localizedDescription)")
-                state = .failed("couldn't start uxplay: \(error.localizedDescription)")
+                launchFailed("couldn't start uxplay: \(error.localizedDescription)")
                 return
             }
         }
         let arguments = config.uxplayArguments(maxFrameRate: maxFrameRate, allowedDevices: allowedDevices, sharpPicture: sharpPicture, computer: ReceiverTag.current, directLinkPIN: directLinkPIN)
-        streamLock.withLock { streamSession += 1 }
-        depacketizer.reset()
-        meter.reset()
-        lastPacketAt = nil
-
         let receiver = UDPReceiver(port: config.rtpPort) { [weak self] datagram in
-            self?.handle(datagram)
+            self?.handle(datagram, generation: currentGeneration)
         }
         do {
             try receiver.start()
         } catch {
-            state = .failed("\(error)")
+            launchFailed("\(error)")
             return
         }
         self.receiver = receiver
+        streamLock.withLock { rtpGeneration = currentGeneration }
 
         let process = ReceiverProcess(
             executable: uxplay,
             arguments: arguments,
+            writesClients: directLinkPIN != nil,
             onLine: { [weak self] line in
                 guard let self, self.generation == currentGeneration else { return }
                 self.append(line, fromReceiver: true)
@@ -228,46 +255,90 @@ final class Slot: ObservableObject, Identifiable {
         do {
             try process.start()
         } catch {
-            receiver.stop()
-            self.receiver = nil
-            state = .failed("couldn't start uxplay: \(error.localizedDescription)")
+            launchFailed("couldn't start uxplay: \(error.localizedDescription)")
             return
         }
         self.process = process
-        processStartedAt = Date()
+        processStartedAt = Self.uptime()
         startCastServer()
-        startWatchdog()
         viaDirectLink = false
         stats.link = nil
         append("Started: uxplay \(SlotConfig.loggable(arguments).joined(separator: " "))")
-        state = .waiting
+    }
+
+    private func launchFailed(_ message: String) {
+        append(message)
+        fail(message)
     }
 
     func stop() {
-        // A recording carries on into the next connection, in a new file.
-        recorderLock.withLock { recorder?.endFile() }
         generation += 1
-        streamLock.withLock { streamSession += 1 }
         watchdog?.invalidate()
         watchdog = nil
-        lastSignOfLifeAt = nil
-        process?.stop()
-        process = nil
+        stopReceiver()
+        resetStream()
+        castPhoneChecking = nil
+        closePairingCode()
         castServer?.stop()
         castServer = nil
+        androidProblem = nil
         castPhone = nil
-        castPhoneChecking = nil
-        receiver?.stop()
+        castPhoneHello = nil
+        phoneTurns = nil
+        viaDirectLink = false
+        stats.link = nil
+        phoneName = nil
+        state = .stopped
+    }
+
+    private func stopReceiver() {
+        streamLock.withLock { rtpGeneration = nil }
+        process?.stop(slot: id)
+        process = nil
+        processStartedAt = nil
+        if let receiver { ReceiverProcess.stops.track(slot: id) { receiver.stop() } }
         receiver = nil
-        renderer.reset()
+    }
+
+    /// Ends the old stream while leaving the recording armed and the phone's display name in place.
+    private func resetStream() {
+        let sourceName = phoneName ?? config.lastPhoneName ?? name
+        streamLock.withLock {
+            streamSession += 1
+            streamingPhone = nil
+            depacketizer.reset()
+            meter.reset()
+            lostPacketsCounted = depacketizer.lostPackets
+            lastPacketAt = nil
+            lastNotified = 0
+            lastDimensions = nil
+            lastLatencyReport = 0
+            castStreamCodec = .h264
+            renderer.reset()
+            _ = renderer.takeCounts()
+            recorderLock.withLock {
+                recorder?.endFile()
+                recordingSession += 1
+                recorder?.source = RecordingSource(name: sourceName, deviceID: "", session: recordingSession)
+            }
+        }
+        recordingDeviceID = nil
         stats.clearStream()
+        lastSignOfLifeAt = nil
+        pausedAt = nil
         lastFrameAt = nil
         hasPicture = false
         pictureStuckSince = nil
         videoSize = nil
-        phoneName = nil
         connectedSince = nil
-        state = .stopped
+    }
+
+    private func fail(_ message: String) {
+        // Close the stream and any pairing window before leaving the tile Failed.
+        let phone = phoneName
+        stop()
+        phoneName = phone
+        state = .failed(message)
     }
 
     func restart(uxplay: URL) {
@@ -426,7 +497,7 @@ final class Slot: ObservableObject, Identifiable {
     func startRecording() {
         guard recordingSince == nil else { return }
         let recorder = SlotRecorder(folder: SlotRecorder.defaultFolder, source: RecordingSource(
-            name: phoneName ?? config.lastPhoneName ?? name, deviceID: recordingDeviceID, session: generation))
+            name: phoneName ?? config.lastPhoneName ?? name, deviceID: recordingDeviceID ?? "", session: recordingSession))
         recorder.onError = { [weak self, weak recorder] message in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -456,11 +527,10 @@ final class Slot: ObservableObject, Identifiable {
         append("Recording to \(SlotRecorder.defaultFolder.path)")
     }
 
-    /// - Parameter wait: true when quitting, so the file is complete before the app exits.
-    func stopRecording(wait: Bool = false) {
+    func stopRecording() {
         guard recordingSince != nil else { return }
         recorderLock.withLock {
-            recorder?.endFile(wait: wait)
+            recorder?.endFile()
             recorder = nil
         }
         recordingSince = nil
@@ -476,9 +546,10 @@ final class Slot: ObservableObject, Identifiable {
 
     // MARK: - UDP thread
 
-    private func handle(_ datagram: [UInt8]) {
+    private func handle(_ datagram: [UInt8], generation: Int) {
         guard let packet = RTPPacket(datagram) else { return }
         streamLock.withLock {
+            guard rtpGeneration == generation else { return }
             let frames = depacketizer.push(packet)
             let arrivedAt = Self.uptime()
             meter.packet(bytes: packet.payload.count, lost: depacketizer.lostPackets - lostPacketsCounted, at: arrivedAt)
@@ -488,9 +559,11 @@ final class Slot: ObservableObject, Identifiable {
     }
 
     /// Cast queue: one picture from the Android phone.
-    private func handleCastVideo(captureMicros: Int64, accessUnit: [UInt8]) {
+    private func handleCastVideo(captureMicros: Int64, accessUnit: [UInt8], from phone: CastConnection) {
         let nalUnits = annexBNALUnits(accessUnit)
+        guard !nalUnits.isEmpty else { return }
         streamLock.withLock {
+            guard streamingPhone === phone else { return }
             if let codec = castCodec(of: nalUnits) { castStreamCodec = codec }
             let frame = H264Frame(nalUnits: nalUnits, timestamp: castRTPTimestamp(captureMicros: captureMicros), codec: castStreamCodec)
             let arrivedAt = Self.uptime()
@@ -501,17 +574,23 @@ final class Slot: ObservableObject, Identifiable {
             if arrivedAt - lastLatencyReport >= 1 {
                 lastLatencyReport = arrivedAt
                 let latency = arrivedAt - Double(captureMicros) / 1e6
-                DispatchQueue.main.async { [weak self] in self?.stats.recordLatency(latency) }
+                let session = streamSession
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.streamSession == session else { return }
+                    self.stats.recordLatency(latency)
+                }
             }
         }
     }
 
     /// Under `streamLock`: decodes frames from either kind of phone and keeps the tile up to date.
     private func deliver(_ frames: [H264Frame], arrivedAt: Double) {
+        let session = streamSession
         if let lastPacketAt, arrivedAt - lastPacketAt >= 2 {
             let gap = arrivedAt - lastPacketAt
             DispatchQueue.main.async { [weak self] in
-                self?.append(String(format: "Mirror Wall app: video arriving again after %.1f s with none", gap))
+                guard let self, self.streamSession == session else { return }
+                self.append(String(format: "Mirror Wall app: video arriving again after %.1f s with none", gap))
             }
         }
         lastPacketAt = arrivedAt
@@ -521,12 +600,11 @@ final class Slot: ObservableObject, Identifiable {
             meter.frame(at: arrivedAt, isKeyframe: frame.isKeyframe, macTime: shown ? Self.uptime() - arrivedAt : nil)
             rendered = rendered || shown
         }
-        let session = streamSession
         if let snapshot = meter.snapshotIfDue(at: arrivedAt) {
             let codec = renderer.codecDescription
             let (counts, waitingForKeyframe) = renderer.takeCounts()
             DispatchQueue.main.async { [weak self] in
-                guard let self, self.receiver != nil, self.streamSession == session else { return }
+                guard let self, self.streamSession == session else { return }
                 self.stats.stream = snapshot
                 self.stats.codec = codec
                 self.append(Self.countsLine(snapshot, counts, waitingForKeyframe: waitingForKeyframe, state: self.state))
@@ -543,7 +621,7 @@ final class Slot: ObservableObject, Identifiable {
         lastDimensions = dimensions
 
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.receiver != nil, self.streamSession == session else { return }
+            guard let self, self.streamSession == session else { return }
             self.lastFrameAt = Date()
             if !self.hasPicture { self.hasPicture = true }
             if let dimensions {
@@ -576,17 +654,25 @@ final class Slot: ObservableObject, Identifiable {
     // MARK: - Android phones (Mirror Wall Cast)
 
     private func startCastServer() {
+        androidProblem = nil
+        let port = config.castPort
         let server = CastServer(
-            port: config.castPort, name: config.name, requestPairingCooldown: requestPairingCooldown
+            port: port, name: config.name, requestPairingCooldown: requestPairingCooldown
         ) { [weak self] phone in
             self?.castPhoneConnected(phone)
+        }
+        server.onListenFailed = { [weak self, weak server] in
+            guard let self, let server, self.castServer === server else { return }
+            self.androidProblem = "Port \(port) couldn't be opened"
+            self.append("Android phones can't connect to this slot: couldn't listen on port \(port)")
         }
         do {
             server.setAdvertised(!carriesPhoneFrames)
             try server.start()
             castServer = server
         } catch {
-            append("Android phones can't connect to this slot: couldn't listen on port \(config.castPort) (\(error))")
+            androidProblem = "Port \(port) couldn't be opened"
+            append("Android phones can't connect to this slot: couldn't listen on port \(port) (\(error))")
         }
     }
 
@@ -596,7 +682,7 @@ final class Slot: ObservableObject, Identifiable {
             guard let self, let phone else { return }
             switch message {
             case .video(let captureMicros, let accessUnit):
-                if phone.isAccepted { self.handleCastVideo(captureMicros: captureMicros, accessUnit: accessUnit) }
+                if phone.isAccepted { self.handleCastVideo(captureMicros: captureMicros, accessUnit: accessUnit, from: phone) }
             default:
                 DispatchQueue.main.async { self.castMessage(message, from: phone) }
             }
@@ -685,17 +771,18 @@ final class Slot: ObservableObject, Identifiable {
                 phone.refuse("\(name) is pairing with another phone. Try again in a minute.")
                 return
             }
-            onPairingCode?(nil)
+            closePairingCode()
         }
         castPhoneChecking = phone
         phone.authenticate(hello, decision: decision, requirePairing: castTrust.requirePairing,
                            slotName: name, computerName: SlotStore.computerName ?? name, showCode: { [weak self, weak phone] code in
-            guard let self else { return }
+            guard let self, let phone else { return }
             guard let code else {
-                if self.castPhoneChecking == nil || self.castPhoneChecking === phone { self.onPairingCode?(nil) }
+                if self.pairingPhone === phone { self.closePairingCode() }
                 return
             }
-            guard let phone, self.castPhoneChecking === phone else { return }
+            guard self.castPhoneChecking === phone else { return }
+            self.pairingPhone = phone
             self.append("Pairing an Android phone: \(hello.name) (\(hello.model)), code shown on this Mac")
             self.onPairingCode?(CastPairingPrompt(phoneName: hello.name, phoneModel: hello.model, code: code) { [weak phone] in
                 phone?.cancelPairing()
@@ -703,8 +790,15 @@ final class Slot: ObservableObject, Identifiable {
         }) { [weak self, weak phone] result in
             guard let self, let phone, self.castPhoneChecking === phone else { return }
             self.castPhoneChecking = nil
+            if self.pairingPhone === phone { self.closePairingCode() }
             self.castPhoneReady(hello, from: phone, result)
         }
+    }
+
+    private func closePairingCode() {
+        guard pairingPhone != nil else { return }
+        pairingPhone = nil
+        onPairingCode?(nil)
     }
 
     /// The phone is through pairing or the handshake (or needed neither): it takes the slot,
@@ -734,16 +828,11 @@ final class Slot: ObservableObject, Identifiable {
         // generation bump keeps the stopping uxplay's exit, and any pending restart, from
         // touching the slot.
         generation += 1
-        process?.stop()
-        process = nil
-        streamLock.withLock {
-            streamSession += 1
-            depacketizer.reset()
-            castStreamCodec = .h264
-        }
+        stopReceiver()
+        resetStream()
         apply(.clientConnecting(name: hello.name, model: hello.model, deviceID: hello.deviceID))
         stats.link = secure ? "Network, paired and encrypted" : "Network, not encrypted"
-        lastSignOfLifeAt = Date()
+        streamLock.withLock { streamingPhone = phone }
         phone.accept(CastWelcome(slot: name, maxFrameRate: maxFrameRate, sharpPicture: sharpPicture))
     }
 
@@ -751,26 +840,10 @@ final class Slot: ObservableObject, Identifiable {
     /// Disconnected, then a fresh uxplay so iPhones can see the slot again.
     private func castPhoneLeft(_ phone: CastConnection) {
         if phone === castPhoneChecking { castPhoneChecking = nil }
+        if phone === pairingPhone { closePairingCode() }
         guard phone === castPhone else { return }
-        // The next phone can take this slot before the delayed receiver restart runs.
-        streamLock.withLock {
-            streamSession += 1
-            renderer.reset()
-        }
-        recorderLock.withLock { recorder?.endFile() }
-        hasPicture = false
-        lastFrameAt = nil
-        videoSize = nil
-        pictureStuckSince = nil
-        castPhone = nil
-        phoneTurns = nil
         append("\(phoneName ?? "The Android phone") disconnected")
-        connectedSince = nil
-        if state != .waiting && state != .disconnected {
-            phoneDropped()
-        } else {
-            restartReceiverSoon()
-        }
+        phoneDropped()
     }
 
     // MARK: - Main queue
@@ -792,7 +865,7 @@ final class Slot: ObservableObject, Identifiable {
                 // A new day: start a new file, so History holds one file per slot per day.
                 openLogFile()
             }
-            logFile?.write(Data((stamp + " " + line + "\n").utf8))
+            try? logFile?.write(contentsOf: Data((stamp + " " + line + "\n").utf8))
             // Once-a-second counts go to the file only, so they don't crowd the log window.
             if !line.hasPrefix("Mirror Wall app counts:") && !line.contains("Mirror Wall receiver counts:") {
                 log.lines.append(line)
@@ -837,14 +910,19 @@ final class Slot: ObservableObject, Identifiable {
             if direct != viaDirectLink { viaDirectLink = direct }
             stats.link = direct ? "Direct (no shared network)" : "Network"
         case .clientConnecting(let name, let model, let deviceID):
-            // The decoder needs no reset here: a new stream starts with new parameter sets, which
-            // rebuild it. (This line can also arrive after the new stream's first frames.)
-            lastSignOfLifeAt = nil
+            // A request can follow the first pictures or come from a phone uxplay won't admit.
+            // Split the movie for a different phone while keeping the decoder and its callbacks.
+            let differentPhone = recordingDeviceID != nil && (recordingDeviceID != deviceID || phoneName != name)
+            let now = Date()
             phoneName = name
-            connectedSince = Date()
+            if !hasPicture || differentPhone || connectedSince == nil { connectedSince = now }
             recordingDeviceID = deviceID
             recorderLock.withLock {
-                recorder?.source = RecordingSource(name: name, deviceID: deviceID, session: generation)
+                if differentPhone {
+                    recorder?.endFile()
+                    recordingSession += 1
+                }
+                recorder?.source = RecordingSource(name: name, deviceID: deviceID, session: recordingSession)
             }
             stats.phoneModel = model.isEmpty ? nil : phoneModelName(model)
             lookUpModelName(model)
@@ -859,14 +937,16 @@ final class Slot: ObservableObject, Identifiable {
                 updateFeedBezel()
                 onConfigChanged?()
             }
-            state = .connecting
+            lastSignOfLifeAt = hasPicture ? now : nil
+            state = hasPicture ? .live : .connecting
         case .streamStarted:
-            if state == .connecting || state == .paused || state == .disconnected { state = .live }
+            if state == .paused || (hasPicture && (state == .connecting || state == .disconnected)) {
+                state = hasPicture ? .live : .connecting
+            }
         case .streamPaused:
             pausedAt = Date()
             if state == .live || state == .connecting { state = .paused }
         case .openConnections(0), .lostConnection:
-            connectedSince = nil
             if state != .waiting && state != .disconnected {
                 phoneDropped()
             }
@@ -903,33 +983,46 @@ final class Slot: ObservableObject, Identifiable {
             state = .live
             return
         }
-        guard let lastSignOfLifeAt, state == .live || state == .paused || state == .connecting,
-              Date().timeIntervalSince(lastSignOfLifeAt) > Self.silenceLimit else { return }
-        append("No check-in or video from the phone for \(Int(Self.silenceLimit)) seconds; treating it as disconnected")
+        guard carriesPhoneFrames else { return }
+        // A request alone starts the longer clock. A check-in or a picture switches to the
+        // normal silence limit. Receiver start/pause messages don't count as check-ins.
+        let limit = lastSignOfLifeAt == nil ? Self.connectingSilenceLimit : Self.silenceLimit
+        guard let last = lastSignOfLifeAt ?? connectedSince, Date().timeIntervalSince(last) >= limit else { return }
+        append("No check-in or video from the phone for \(Int(limit)) seconds; treating it as disconnected")
         if viaDirectLink, state == .paused {
             append("It was on Direct Connection with its screen off: a locked iPhone can stop using the direct link, and then needs the slot picked again")
         }
-        connectedSince = nil
         phoneDropped()
     }
 
     private func phoneDropped() {
-        let wasMirroring = state == .live || state == .paused || state == .connecting
+        let wasMirroring = carriesPhoneFrames
+        resetStream()
+        castPhone = nil
+        castPhoneHello = nil
+        phoneTurns = nil
+        viaDirectLink = false
+        stats.link = nil
         state = .disconnected
         restartReceiverSoon()
         if wasMirroring { onPhoneDropped?() }
     }
 
-    /// After a phone disconnects, uxplay sometimes fails to rebuild its video output, and the next
-    /// connection then gets no video at all. So each disconnect gets a fresh uxplay. The tile
-    /// keeps saying Disconnected, and the slot's name comes back on the phone within a second or
-    /// two. This also clears the last picture, so a new connection never shows a stale frame.
+    /// After a phone disconnects, uxplay sometimes fails to rebuild its video output. Start a fresh
+    /// receiver after a moment if the slot is still disconnected from that same drop.
     private func restartReceiverSoon() {
         let currentGeneration = generation
+        let droppedSession = streamSession
         // A moment for uxplay to finish logging the disconnect.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self, self.generation == currentGeneration, self.state == .disconnected,
-                  let uxplay = self.uxplayURL else { return }
+            guard let self, self.generation == currentGeneration, self.streamSession == droppedSession,
+                  self.state == .disconnected else { return }
+            if self.hasPicture {
+                if self.connectedSince == nil { self.connectedSince = Date() }
+                self.state = .live
+                return
+            }
+            guard let uxplay = self.uxplayURL else { return }
             let phone = self.phoneName
             self.append("Restarting the receiver so the next connection starts fresh")
             self.stop()
@@ -979,24 +1072,13 @@ final class Slot: ObservableObject, Identifiable {
     private func processExited(_ status: Int32) {
         append("uxplay exited with status \(status)")
         process = nil
-        receiver?.stop()
-        receiver = nil
-        // A receiver that ran a while and quit by itself, most often crashing as a phone
-        // disconnects (in H.265 mode especially), gets replaced like after any disconnect. One
-        // that quits within seconds of starting is shown as failed rather than restarted over
-        // and over.
-        let ranAWhile = processStartedAt.map { Date().timeIntervalSince($0) > 5 } ?? false
-        guard ranAWhile, let uxplay = uxplayURL else {
-            // A slot that can't run takes no Android phones either: it would let one connect,
-            // then never show its picture. Restart starts listening again.
-            castServer?.stop()
-            castServer = nil
-            castPhone = nil
-            castPhoneChecking = nil
-            state = .failed("The receiver stopped (exit status \(status)). Use Restart, or check the log.")
+        let now = Self.uptime()
+        guard let uxplay = uxplayURL, let processStartedAt,
+              restartBudget.allowRestart(at: now, receiverUptime: now - processStartedAt) else {
+            fail("The receiver stopped (exit status \(status)). Use Restart, or check the log.")
             return
         }
-        let wasMirroring = state == .live || state == .paused || state == .connecting
+        let wasMirroring = carriesPhoneFrames
         let phone = phoneName
         append("Starting a fresh receiver")
         stop()

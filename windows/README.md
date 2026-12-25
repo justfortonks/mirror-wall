@@ -130,11 +130,22 @@ log says which is in use; Stats for Nerds has a **Decoder** row. Turn off **Deco
 Settings › General › Video to decode on the processor alone. Builds are numbered 0.&lt;commit count&gt;,
 like the Mac's; Help › About shows the commit and date.
 
+Recording probes the H.264 encoder with a picture at the file's size before it opens the MP4. It
+tries Media Foundation on the graphics card, Intel Quick Sync, NVIDIA NVENC and AMD AMF, then Media
+Foundation on the processor and libx264. The slot's log names the encoder for each file and gives
+the reasons if it had to use the processor. If an encoder stops working mid-file, the recorder
+finishes the file and tries another encoder after two seconds. Recordings are fragmented MP4 with
+keyframes about two seconds apart while pictures are arriving. Each slot's recorder holds up to 30
+queued pictures and 160 MiB of pixel buffers, with room for at least three large pictures. If the
+encoder falls behind, the slot's log counts the pictures left out. When you stop recording or quit,
+the recorder gives queued pictures up to ten seconds to finish, then skips to the newest queued
+picture and gives the file up to five more seconds to finish.
+
 | Folder | What |
 |--------|------|
 | `MirrorCore` | Stream logic shared with the tests: RTP, reassembling frames, timing, receiver output, slot settings, Mirror Wall Cast messages |
 | `MirrorCore.Tests` | Its tests (`dotnet test windows/MirrorCore.Tests`, runs on any OS) |
-| `MirrorWall.DecoderTests` | The video decoder against real FFmpeg libraries, including the fall back from the graphics card (`MIRRORWALL_FFMPEG_DIR=<folder with avcodec-63.dll> dotnet test windows/MirrorWall.DecoderTests`; CI runs it with the receiver's FFmpeg) |
+| `MirrorWall.DecoderTests` | The decoder and MP4 writer against real FFmpeg 9 libraries (`MIRRORWALL_FFMPEG_DIR=<FFmpeg library folder> dotnet test windows/MirrorWall.DecoderTests`). CI uses the receiver's FFmpeg. On a Mac with Homebrew FFmpeg 9, use `/opt/homebrew/opt/ffmpeg/lib`. |
 | `MirrorWall` | The app (WPF). Builds on Linux or a Mac for checking, runs only on Windows |
 | `MirrorSpout` | The Spout sender DLL |
 | `receiver` | uxplay's Windows build and its Windows patch |

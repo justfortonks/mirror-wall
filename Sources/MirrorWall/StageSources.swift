@@ -275,6 +275,9 @@ final class StageWindowSource: ObservableObject {
 
     var isRunning: Bool { stream != nil }
 
+    /// When the picker gave no window ID, keep treating the capture as occupied.
+    var windowExists: Bool { windowID.map(Self.exists) ?? true }
+
     func start() {
         guard stream == nil else { return }
         let configuration = makeConfiguration()
@@ -293,7 +296,10 @@ final class StageWindowSource: ObservableObject {
         Task {
             do {
                 try await stream.startCapture()
+                // A stop while starting may have run before there was anything to stop.
+                if self.stream !== stream { try? await stream.stopCapture() }
             } catch {
+                guard self.stream === stream else { return }
                 finish("Couldn't start: \(error.localizedDescription)")
             }
         }

@@ -135,6 +135,12 @@ internal static class WindowCatalog
 
     public static bool Exists(IntPtr handle) => IsWindow(handle);
 
+    public static bool ScreenExists(IntPtr handle)
+    {
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        return GetMonitorInfo(handle, ref info);
+    }
+
     public static bool IsMinimized(IntPtr handle) => IsIconic(handle);
 
     public static string TitleOf(IntPtr handle)

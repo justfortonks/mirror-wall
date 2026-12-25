@@ -245,7 +245,8 @@ final class H264Renderer {
     }
 
     /// Hands one frame to the decoder. Returns true if the decoder took it.
-    private func decode(_ frame: H264Frame, videoNALs: [[UInt8]], arrival: Double, format: CMVideoFormatDescription) -> Bool {
+    private func decode(_ frame: H264Frame, videoNALs: [[UInt8]], arrival: Double,
+                        format: CMVideoFormatDescription, replaying: Bool = false) -> Bool {
         guard let session = session ?? makeSession(format: format),
               let sample = Self.makeSampleBuffer(avcc: avccData(for: videoNALs), format: format) else {
             return false
@@ -266,6 +267,8 @@ final class H264Renderer {
                     self.successStreak += 1
                 }
             }
+            // Replayed frames rebuild the decoder without showing or recording them again.
+            guard !replaying else { return }
             self.present(imageBuffer, rtpTimestamp: frame.timestamp, arrival: arrival)
             self.onPicture?(imageBuffer, frame.timestamp)
         }
@@ -317,7 +320,7 @@ final class H264Renderer {
             onLog?("Mirror Wall app: the decoder rejected \(streak) frames in a row (error \(status)); "
                    + "starting a new decoder and playing it the last \(recent.count) frames again")
             for item in recent {
-                _ = decode(item.frame, videoNALs: item.videoNALs, arrival: item.arrival, format: format)
+                _ = decode(item.frame, videoNALs: item.videoNALs, arrival: item.arrival, format: format, replaying: true)
             }
         } else {
             onLog?("Mirror Wall app: the decoder rejected \(streak) frames in a row (error \(status)); "

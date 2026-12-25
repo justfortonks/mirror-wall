@@ -3,7 +3,7 @@ import CoreMedia
 import MirrorCore
 import VideoToolbox
 
-/// Writes one slot's pictures to movie files, compressing them with the Mac's HEVC encoder.
+/// Writes one slot's pictures to movie files, using the Mac's HEVC or H.264 encoder.
 ///
 /// It records the pictures already decoded for the tile rather than copying the phone's video,
 /// because a copied stream can only start on a keyframe, and an iPhone sends one only when
@@ -35,6 +35,11 @@ final class SlotRecorder {
     private var canvasPool: CVPixelBufferPool?
     var source: RecordingSource
     private var parts = RecordingParts()
+    private var codec = RecordingCodec()
+    private var fileUsesHEVC = true
+    private var pictures = 0
+    /// Keep this name for the same source until a file actually takes a picture.
+    private var pendingURL: URL?
     /// The recording's name without its part number, e.g. "iPhone 2026-10-11 21.05.33", picked
     /// when its first file starts so no other recording has it.
     private var stem = ""
@@ -91,15 +96,17 @@ final class SlotRecorder {
             let since = refusingSince ?? arrival
             refusingSince = since
             if arrival - since > Self.stallLimit {
-                report("the encoder stopped taking pictures; starting a new file")
-                endFile(at: arrival)
-                retryAfter = arrival + Self.retryDelay
+                abandonFile(writer, at: arrival, message: "the encoder stopped taking pictures; starting a new file")
             }
             return
         }
         refusingSince = nil
         guard let squared = fitted(image) else {
             report("couldn't fit a \(width)×\(height) picture into the recording")
+            transfer = nil
+            canvasPool = nil
+            endFile(at: arrival)
+            retryAfter = arrival + Self.retryDelay
             return
         }
         let time = CMTime(seconds: clock.time(rtp: rtpTimestamp, arrival: arrival), preferredTimescale: Self.timescale)
@@ -107,6 +114,8 @@ final class SlotRecorder {
             abandonFile(writer, at: arrival)
             return
         }
+        pictures += 1
+        pendingURL = nil
         let recovered = failingLock.withLock {
             defer { failing = false }
             return failing
@@ -120,15 +129,11 @@ final class SlotRecorder {
         onError?(message)
     }
 
-    /// Gives up on a file whose writer has failed: it can't be finished, but its fragments so far
-    /// still play. The next picture after a short pause starts a new file.
-    private func abandonFile(_ writer: AVAssetWriter, at arrival: Double) {
-        fail(writer)
-        self.writer = nil
-        input = nil
-        adaptor = nil
-        side = nil
-        currentURL = nil
+    /// Close the file after an encoder failure and give the next one a moment before it starts.
+    private func abandonFile(_ writer: AVAssetWriter, at arrival: Double, message: String? = nil) {
+        codec.fileFailed(hevc: fileUsesHEVC, pictures: pictures)
+        if let message { report(message) } else { fail(writer) }
+        endFile(at: arrival)
         retryAfter = arrival + Self.retryDelay
     }
 
@@ -152,77 +157,111 @@ final class SlotRecorder {
         return output
     }
 
-    /// Finishes the current file but keeps recording: the next picture starts a new one.
-    func endFile(wait: Bool = false) {
-        endFile(at: Double(DispatchTime.now().uptimeNanoseconds) / 1e9, wait: wait)
+    /// A file can still be finishing after its recorder or slot has gone away.
+    private static let finishing = DispatchGroup()
+
+    static func waitForFinishes() {
+        // Longer than any one recorder needs to close its file.
+        _ = finishing.wait(timeout: .now() + 16)
     }
 
-    private func endFile(at arrival: Double, wait: Bool = false) {
+    /// Finishes the current file but keeps recording: the next picture starts a new one.
+    func endFile() {
+        endFile(at: Double(DispatchTime.now().uptimeNanoseconds) / 1e9)
+    }
+
+    private func endFile(at arrival: Double) {
         guard let writer, let input else { return }
         self.writer = nil
         self.input = nil
         adaptor = nil
         side = nil
         currentURL = nil
+        if pictures == 0 {
+            discardEmptyFile(writer)
+            return
+        }
         guard writer.status == .writing else { return }
         input.markAsFinished()
         // Keep the last picture on screen until now, e.g. through a still screen that sent no frames.
         writer.endSession(atSourceTime: CMTime(seconds: clock.time(atArrival: arrival), preferredTimescale: Self.timescale))
-        let done = DispatchSemaphore(value: 0)
+        Self.finishing.enter()
         writer.finishWriting { [weak self] in
+            defer { Self.finishing.leave() }
             if writer.status == .failed { self?.fail(writer) }
-            done.signal()
         }
-        // When the app is quitting, wait so the file is complete before it exits.
-        if wait { _ = done.wait(timeout: .now() + 3) }
+    }
+
+    private func discardEmptyFile(_ writer: AVAssetWriter) {
+        if writer.status == .writing { writer.cancelWriting() }
+        try? FileManager.default.removeItem(at: writer.outputURL)
     }
 
     private func startFile(side: Int, format: OSType, at arrival: Double) {
         // If this one can't start either, wait before trying again.
         retryAfter = arrival + Self.retryDelay
-        let part = parts.beginFile(for: source)
-        if part == 1 {
-            stem = UniqueFileNames.claim(Self.stem(base: source.name, startedAt: Date()), in: folder, fileExtension: "mov")
+        if transfer == nil {
+            let status = VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &transfer)
+            guard status == noErr, let transfer else {
+                transfer = nil
+                report("couldn't set up the recording picture resizer (error \(status))")
+                return
+            }
+            VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Letterbox)
+        }
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: format,
+            kCVPixelBufferWidthKey: side,
+            kCVPixelBufferHeightKey: side,
+            kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any](),
+        ]
+        canvasPool = nil
+        let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &canvasPool)
+        guard status == kCVReturnSuccess, canvasPool != nil else {
+            report("couldn't create the recording picture buffers (error \(status))")
+            return
+        }
+
+        let url: URL
+        if let pendingURL, !parts.needsNewFile(for: source) {
+            url = pendingURL
+        } else {
+            let part = parts.beginFile(for: source)
+            if part == 1 {
+                stem = UniqueFileNames.claim(Self.stem(base: source.name, startedAt: Date()), in: folder, fileExtension: "mov")
+            }
+            url = folder.appendingPathComponent(Self.fileName(stem: stem, part: part))
+            pendingURL = url
         }
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let url = folder.appendingPathComponent(Self.fileName(stem: stem, part: part))
         do {
             let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
             writer.movieTimeScale = Self.timescale
             writer.movieFragmentInterval = CMTime(seconds: 2, preferredTimescale: 600)
-            let hevc = writer.canApply(outputSettings: Self.videoSettings(side: side), forMediaType: .video)
+            let hevc = codec.useHEVC && writer.canApply(outputSettings: Self.videoSettings(side: side), forMediaType: .video)
             let input = AVAssetWriterInput(mediaType: .video, outputSettings: Self.videoSettings(side: side, hevc: hevc))
             input.mediaTimeScale = Self.timescale
             input.expectsMediaDataInRealTime = true
             guard writer.canAdd(input) else {
                 report("couldn't record a \(side)×\(side) video")
+                discardEmptyFile(writer)
                 return
             }
             writer.add(input)
             let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: nil)
             guard writer.startWriting() else {
+                codec.fileFailed(hevc: hevc, pictures: 0)
                 fail(writer)
+                discardEmptyFile(writer)
                 return
             }
             writer.startSession(atSourceTime: .zero)
-            if transfer == nil {
-                VTPixelTransferSessionCreate(allocator: kCFAllocatorDefault, pixelTransferSessionOut: &transfer)
-                if let transfer {
-                    VTSessionSetProperty(transfer, key: kVTPixelTransferPropertyKey_ScalingMode, value: kVTScalingMode_Letterbox)
-                }
-            }
-            let attributes: [CFString: Any] = [
-                kCVPixelBufferPixelFormatTypeKey: format,
-                kCVPixelBufferWidthKey: side,
-                kCVPixelBufferHeightKey: side,
-                kCVPixelBufferIOSurfacePropertiesKey: [CFString: Any](),
-            ]
-            canvasPool = nil
-            CVPixelBufferPoolCreate(kCFAllocatorDefault, nil, attributes as CFDictionary, &canvasPool)
             self.writer = writer
             self.input = input
             self.adaptor = adaptor
             self.side = side
+            fileUsesHEVC = hevc
+            pictures = 0
             currentURL = url
             refusingSince = nil
             // Started: the next file (e.g. after the phone rotates) may start at once.
@@ -236,7 +275,7 @@ final class SlotRecorder {
     /// play it, and it needs about half H.264's bitrate for the same picture. A phone's screen is
     /// mostly still, so about 5 Mbps for a 1920 square (a 16:9 picture that wide; the black bars
     /// cost almost nothing) looks like what the phone sent, a third of H.264's 15 Mbps before.
-    /// `hevc` false gives H.264 at that 15 Mbps, if this Mac can't encode HEVC.
+    /// `hevc` false gives H.264 at that 15 Mbps if HEVC is unavailable or fails to start.
     static func videoSettings(side: Int, hevc: Bool = true) -> [String: Any] {
         let pixels = Double(side * side * 9 / 16) * 60
         let bitsPerSecond = hevc ? max(2_500_000, pixels * 0.04) : max(4_000_000, pixels * 0.12)

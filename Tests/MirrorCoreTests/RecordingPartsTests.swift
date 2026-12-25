@@ -2,6 +2,14 @@ import XCTest
 import MirrorCore
 
 final class RecordingPartsTests: XCTestCase {
+    func testFirstRequestAfterVideoDoesNotSplitTheMovie() {
+        var parts = RecordingParts()
+        let earlyVideo = RecordingSource(name: "Slot", deviceID: "", session: 1)
+        let identified = RecordingSource(name: "Demo", deviceID: "a", session: 1)
+        XCTAssertEqual(parts.beginFile(for: earlyVideo), 1)
+        XCTAssertFalse(parts.needsNewFile(for: identified))
+    }
+
     func testFastHandoffStartsANewFileEvenWithTheSamePhoneName() {
         var parts = RecordingParts()
         let first = RecordingSource(name: "HC50", deviceID: "a", session: 1)

@@ -112,6 +112,22 @@ public class SlotConfigTests
         });
         Assert.Equal(new Dictionary<int, string> { [1] = "MacMirror-iPhone-1", [2] = "MacMirror-iPhone-2", [3] = "MacMirror-iPad" }, titles);
     }
+
+    [Fact]
+    public void ClashingNamesKeepUniqueNamesInAnyOrder()
+    {
+        SlotConfig[] slots = [new(1, "Demo"), new(2, "Demo"), new(3, "Demo-1")];
+        var expected = new Dictionary<int, string> { [1] = "MacMirror-Demo-1-2", [2] = "MacMirror-Demo-2", [3] = "MacMirror-Demo-1" };
+        var titles = SlotConfig.WindowTitles(slots);
+        var reordered = SlotConfig.WindowTitles([slots[2], slots[0], slots[1]]);
+        var moreTitles = SlotConfig.WindowTitles([.. slots, new SlotConfig(4, "Demo-1-2")]);
+        Assert.Equal(expected.OrderBy(entry => entry.Key), titles.OrderBy(entry => entry.Key));
+        Assert.Equal(expected.OrderBy(entry => entry.Key), reordered.OrderBy(entry => entry.Key));
+        Assert.Equal(new Dictionary<int, string>
+        {
+            [1] = "MacMirror-Demo-1-3", [2] = "MacMirror-Demo-2", [3] = "MacMirror-Demo-1", [4] = "MacMirror-Demo-1-2",
+        }.OrderBy(entry => entry.Key), moreTitles.OrderBy(entry => entry.Key));
+    }
 }
 
 public class UxPlayEventTests

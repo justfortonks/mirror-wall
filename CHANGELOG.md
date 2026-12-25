@@ -5,6 +5,32 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 21, 2026: fixes for Stage scenes, reconnects and freezes (Mac and Windows)
+
+- A saved Stage scene no longer shows a window you picked for a different scene. Picking the same window in
+  two scenes still shares it.
+- On the Mac, choosing a scene keeps its phones in the order it was saved with.
+- A locked scene can't be rearranged from the View menu or the Stage's right-click menu any more.
+- Two slots can no longer end up with the same name in OBS.
+- A phone that drops and reconnects quickly gets a clean start: its recording goes into a new file, the old
+  stream's numbers are cleared, the tile doesn't stick on Connecting, and an Android pairing code closes
+  with the connection it belongs to.
+- A connection that sends nothing for 30 seconds is treated as disconnected. A receiver that keeps crashing
+  is restarted at most five times in two minutes, then the slot says it failed.
+- Quitting waits for recordings to be written, so their ends aren't cut off.
+- The app no longer freezes while it stops or restarts receivers.
+
+## December 21, 2026: fixes for full disks, busy ports and recording
+
+- If another program is using a slot's Android port, the slot now says Android phones can't connect,
+  where it used to show a QR code that didn't work (Mac and Windows).
+- A full disk no longer crashes the Mac app.
+- When the Mac has to restart its video decoder, it no longer shows, records or sends to OBS the
+  last few seconds a second time.
+- On the Mac, a recording that fails to start with H.265, or can't resize the picture, now tries again
+  instead of saving nothing.
+- On the Mac, a window capture stopped just as it starts no longer keeps running.
+
 ## December 21, 2026: Paired Android phones stay encrypted (Mac, Windows and Android)
 
 - Paired Android phones stay encrypted, even with **Require pairing** off. Update both Mirror Wall
@@ -19,6 +45,16 @@ if it hasn't been released yet.
   and removes slots that have gone away.
 - **Sharper Picture** falls back to H.264. **Keep the screen on** applies at once, and rotating
   during Android's permission prompt no longer drops the share.
+
+## December 21, 2026: Windows recordings use the graphics card
+
+- Windows checks which H.264 encoders can record at the phone's size, tries the graphics card
+  first, and uses the processor when needed. Each slot's log names the encoder and counts
+  pictures left out if recording falls behind.
+- Recordings get keyframes about every two seconds while pictures are arriving. Disconnecting
+  finishes the file even with pictures backed up, and starting a recording during a reconnect
+  waits for the new phone's picture.
+- A full or disconnected recording drive now reports a save error without crashing Mirror Wall.
 
 ## December 21, 2026: a switch for GPU decoding
 

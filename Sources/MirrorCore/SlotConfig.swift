@@ -231,17 +231,28 @@ public extension SlotConfig {
 
     /// Titles for the slots' own windows, which their OBS feeds also go by: "MacMirror-" plus the
     /// slot's name if someone renamed it, else the last phone's name, or the slot's name before any
-    /// phone has connected. Slots whose names would clash get "-<slot number>".
+    /// phone has connected. Reserve unique names first, then give clashing names "-<slot number>"
+    /// and, if needed, another number so they can't take a name another slot already uses.
     static func windowTitles(for slots: [SlotConfig]) -> [Int: String] {
-        let bases = slots.map { slot -> (Int, String) in
+        let bases = slots.map { slot -> (id: Int, title: String) in
             let phone = slot.lastPhoneName.flatMap { $0.isEmpty ? nil : $0 }
             let name = slot.hasCustomName ? slot.name : phone ?? slot.name
             return (slot.id, "MacMirror-" + name)
         }
         var counts: [String: Int] = [:]
         for (_, base) in bases { counts[base, default: 0] += 1 }
-        return Dictionary(uniqueKeysWithValues: bases.map { id, base in
-            (id, counts[base]! > 1 ? "\(base)-\(id)" : base)
-        })
+        var titles = Dictionary(uniqueKeysWithValues: bases.filter { counts[$0.title] == 1 })
+        var used = Set(titles.values)
+        for (id, base) in bases.sorted(by: { $0.id < $1.id }) where counts[base] != 1 {
+            let numbered = "\(base)-\(id)"
+            var title = numbered
+            var number = 2
+            while !used.insert(title).inserted {
+                title = "\(numbered)-\(number)"
+                number += 1
+            }
+            titles[id] = title
+        }
+        return titles
     }
 }

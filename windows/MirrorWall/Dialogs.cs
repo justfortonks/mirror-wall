@@ -128,6 +128,12 @@ internal static class AndroidAddressDialog
 {
     public static void Show(Window owner, Slot slot)
     {
+        if (slot.AndroidProblem is { } problem)
+        {
+            MessageBox.Show(owner, $"{problem}, most likely because another program is using it. Close that program, then choose Restart Receiver for this slot.",
+                $"Android phones can't connect to {slot.Name}", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
         int port = slot.Config.CastPort;
         var hosts = ComputerAddress.IPv4();
         if (hosts.Count == 0)

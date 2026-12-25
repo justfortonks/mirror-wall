@@ -278,6 +278,18 @@ final class WindowTitleTests: XCTestCase {
         XCTAssertEqual(titles, [1: "MacMirror-iPhone-1", 2: "MacMirror-iPhone-2", 3: "MacMirror-iPad"])
     }
 
+    func testClashingNamesKeepUniqueNamesInAnyOrder() {
+        let slots = [SlotConfig(id: 1, name: "Demo"), SlotConfig(id: 2, name: "Demo"), SlotConfig(id: 3, name: "Demo-1")]
+        let expected = [1: "MacMirror-Demo-1-2", 2: "MacMirror-Demo-2", 3: "MacMirror-Demo-1"]
+        XCTAssertEqual(SlotConfig.windowTitles(for: slots), expected)
+        XCTAssertEqual(SlotConfig.windowTitles(for: [slots[2], slots[0], slots[1]]), expected)
+
+        let moreSlots = slots + [SlotConfig(id: 4, name: "Demo-1-2")]
+        XCTAssertEqual(SlotConfig.windowTitles(for: moreSlots), [
+            1: "MacMirror-Demo-1-3", 2: "MacMirror-Demo-2", 3: "MacMirror-Demo-1", 4: "MacMirror-Demo-1-2",
+        ])
+    }
+
     func testOlderSavedSlotsStillDecode() throws {
         let data = Data(#"[{"id":1,"name":"Desk"}]"#.utf8)
         let slots = try JSONDecoder().decode([SlotConfig].self, from: data)
@@ -1008,6 +1020,17 @@ final class WindowFeedNameTests: XCTestCase {
         XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Notes"]), "Safari")
         XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Safari"]), "Safari 2")
         XCTAssertEqual(WindowFeedName.unique("Safari", among: ["Safari", "Safari 2"]), "Safari 3")
+    }
+
+    func testStageKeyReusesASavedMatchEvenWhenTheBaseIsFree() {
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: [], elsewhere: ["Safari 2", "Safari 10"]) { _ in true }, "Safari 2")
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: ["Safari 2"], elsewhere: ["Safari 2", "Safari 10"]) { _ in true }, "Safari 10")
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: [], elsewhere: ["Safari"]) { _ in true }, "Safari")
+    }
+
+    func testStageKeySkipsWindowsOnStageAndSavedKeysForOtherWindows() {
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: ["Safari 2"], elsewhere: ["Safari", "Safari 3"]) { _ in false }, "Safari 4")
+        XCTAssertEqual(WindowFeedName.choose("Safari", here: [], elsewhere: ["Safari 02", "Safari 1", "Safari 2 3", "Safari News"]) { _ in true }, "Safari")
     }
 }
 

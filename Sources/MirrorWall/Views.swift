@@ -658,20 +658,26 @@ struct AndroidQRCode: View {
         GeometryReader { proxy in
             // Left out when the tile is too small to scan from.
             let side = min(proxy.size.width * 0.55, proxy.size.height * 0.32, 170)
-            if let image, side >= 70 {
+            if slot.androidProblem != nil || (image != nil && side >= 70) {
                 VStack(spacing: 0) {
                     // Outside the dark backing, so it pushes the code down without darkening the tile above it.
                     Spacer(minLength: 0)
                     VStack(spacing: 4) {
-                        Image(nsImage: image)
-                            .interpolation(.none)
-                            .resizable()
-                            .frame(width: side, height: side)
-                            .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-                        Text("Android: scan with Mirror Wall Cast")
-                            .font(.system(size: 10))
-                        Text(address)
-                            .font(.system(size: 10, design: .monospaced))
+                        if let problem = slot.androidProblem {
+                            Text("Android phones can't connect\n\(problem)")
+                                .font(.system(size: 10))
+                                .multilineTextAlignment(.center)
+                        } else if let image {
+                            Image(nsImage: image)
+                                .interpolation(.none)
+                                .resizable()
+                                .frame(width: side, height: side)
+                                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                            Text("Android: scan with Mirror Wall Cast")
+                                .font(.system(size: 10))
+                            Text(address)
+                                .font(.system(size: 10, design: .monospaced))
+                        }
                     }
                     .foregroundStyle(.white)
                     .padding(.vertical, 5)

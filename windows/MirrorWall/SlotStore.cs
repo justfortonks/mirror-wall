@@ -19,6 +19,8 @@ internal sealed class SlotStore : Observable
 
     private readonly Settings settings = Settings.Current;
     private readonly Dictionary<int, PopOutWindow> popOutWindows = new();
+    /// <summary>Recorders still closing, including those from removed slots.</summary>
+    private readonly List<Task> recordingFinishes = new();
     private StageWindow? stageWindow;
     /// <summary>Set while quitting, so windows closing then are still reopened next launch.</summary>
     private bool terminating;
@@ -39,7 +41,7 @@ internal sealed class SlotStore : Observable
         if (!SlotConfig.FrameRates.Contains(settings.MaxFrameRate)) settings.MaxFrameRate = 30;
         foreach (var config in configs.OrderBy(config => config.Id))
         {
-            var slot = new Slot(config);
+            var slot = new Slot(config, TrackRecordingFinish);
             Watch(slot);
             Slots.Add(slot);
         }
@@ -381,7 +383,7 @@ internal sealed class SlotStore : Observable
         if (!CanAddSlot) return;
         var used = Slots.Select(slot => slot.Id).ToHashSet();
         int id = Enumerable.Range(1, MaxSlots).First(candidate => !used.Contains(candidate));
-        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)));
+        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)), TrackRecordingFinish);
         Watch(slot);
         int index = Slots.TakeWhile(existing => existing.Id < id).Count();
         Slots.Insert(index, slot);
@@ -638,13 +640,29 @@ internal sealed class SlotStore : Observable
     public void PrepareForExit()
     {
         BeginExit();
+        foreach (var slot in Slots) slot.AskReceiverToQuit();
         // Cameras (and their lights) and window captures stop.
         Stage.Suspend();
         WindowFeeds.StopAll();
-        // Every receiver is asked to quit first, so they shut down together rather than in turn.
-        foreach (var slot in Slots) slot.AskReceiverToQuit();
+        // Also covers updater quit and receivers from slots no longer in the list.
         foreach (var slot in Slots) slot.Shutdown();
+        ReceiverProcess.Stops.WaitForAll();
         DnsServiceAdvertiser.WaitForWithdrawals(TimeSpan.FromSeconds(1.5));
+        try
+        {
+            // Longer than any one recorder needs to close its file.
+            Task.WaitAll(recordingFinishes.ToArray(), TimeSpan.FromSeconds(16));
+        }
+        catch (AggregateException error)
+        {
+            System.Diagnostics.Trace.TraceError($"Recording: {error.Flatten()}");
+        }
+    }
+
+    private void TrackRecordingFinish(Task finish)
+    {
+        recordingFinishes.RemoveAll(task => task.IsCompletedSuccessfully);
+        recordingFinishes.Add(finish);
     }
 
     private Dictionary<int, string> WindowTitles => SlotConfig.WindowTitles(Slots.Select(slot => slot.Config));

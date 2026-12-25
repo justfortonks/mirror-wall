@@ -5,6 +5,16 @@ namespace MirrorWall.Core.Tests;
 public class RecordingPartsTests
 {
     [Fact]
+    public void FirstRequestAfterVideoDoesNotSplitTheMovie()
+    {
+        var parts = new RecordingParts();
+        var earlyVideo = new RecordingSource("Slot", "", 1);
+        var identified = new RecordingSource("Demo", "a", 1);
+        Assert.Equal(1, parts.BeginFile(earlyVideo));
+        Assert.False(parts.NeedsNewFile(identified));
+    }
+
+    [Fact]
     public void FastHandoffStartsANewFileEvenWithTheSamePhoneName()
     {
         var parts = new RecordingParts();
