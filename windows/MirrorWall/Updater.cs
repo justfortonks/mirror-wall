@@ -173,21 +173,26 @@ internal static class Updater
         string root = DownloadRoot;
         // A new folder each time, so nothing left in a known place can stand in for the download.
         string folder = Path.Combine(root, Guid.NewGuid().ToString("N"));
+        // Windows can start the installer without handing back its process.
+        bool started = false;
         Process? installer = null;
         try
         {
-            installer = await DownloadAndStart(owner, release, expected, folder);
+            (started, installer) = await DownloadAndStart(owner, release, expected, folder);
         }
         finally
         {
-            if (installer == null) await Task.Run(() => DeleteDownload(root, folder));
+            if (!started) await Task.Run(() => DeleteDownload(root, folder));
         }
-        if (installer == null) return;
-        using (installer) ReopenAfter(installer);
+        if (!started) return;
+        if (installer != null)
+        {
+            using (installer) ReopenAfter(installer);
+        }
         App.Current.Quit();
     }
 
-    private static async Task<Process?> DownloadAndStart(Window? owner, LatestRelease release, string expected, string folder)
+    private static async Task<(bool Started, Process? Installer)> DownloadAndStart(Window? owner, LatestRelease release, string expected, string folder)
     {
         var progress = new ProgressWindow($"Downloading Mirror Wall {release.Version}…") { Owner = owner?.IsVisible == true ? owner : null };
         progress.Show();
@@ -217,7 +222,7 @@ internal static class Updater
         {
             progress.Close();
             Problem(owner, $"Mirror Wall couldn't download {release.Version}.", error.Message, offerPage: true);
-            return null;
+            return (false, null);
         }
         progress.Close();
 
@@ -232,33 +237,33 @@ internal static class Updater
             {
                 held.Dispose();
                 Problem(owner, $"Mirror Wall couldn't install {release.Version}.", "The download doesn't match the checksum GitHub has for it, so it may be damaged or not the real file. Nothing was changed; try again in a moment.", offerPage: true);
-                return null;
+                return (false, null);
             }
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
             held?.Dispose();
             Problem(owner, $"Mirror Wall couldn't check {release.Version}.", error.Message, offerPage: true);
-            return null;
+            return (false, null);
         }
 
         using var keepOpen = held;
         try
         {
             // Asks Windows' permission now, while Mirror Wall is still open to say if it's refused.
-            return Process.Start(new ProcessStartInfo
+            return (true, Process.Start(new ProcessStartInfo
             {
                 FileName = setup,
                 Arguments = "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS",
                 UseShellExecute = true,
                 Verb = "runas",
-            });
+            }));
         }
         catch (Win32Exception error)
         {
             // 1223: "No" to Windows' prompt.
             if (error.NativeErrorCode != 1223) Problem(owner, $"Mirror Wall couldn't install {release.Version}.", error.Message, offerPage: true);
-            return null;
+            return (false, null);
         }
     }
 
