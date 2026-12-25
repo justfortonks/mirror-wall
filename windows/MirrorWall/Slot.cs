@@ -61,6 +61,11 @@ internal sealed class Slot : Observable
     /// <summary>When the current phone connected; null when none is.</summary>
     public DateTime? ConnectedSince { get => connectedSince; private set => Set(ref connectedSince, value); }
 
+    private DateTime? pictureStuckSince;
+    /// <summary>When GPU fallback left the picture stuck on its last frame.</summary>
+    public DateTime? PictureStuckSince { get => pictureStuckSince; private set => Set(ref pictureStuckSince, value); }
+    public bool IsPictureStuck => State == SlotState.Live && PictureStuckSince != null;
+
     /// <summary>When the last picture arrived; null until the first one. Not announced on every
     /// change: views that show it re-read it on their one-second timer.</summary>
     public DateTime? LastFrameAt { get; private set; }
@@ -226,6 +231,15 @@ internal sealed class Slot : Observable
             int session = streamSession;
             dispatcher.BeginInvoke(() => { if (streamSession == session) Append(message); });
         };
+        Renderer.OnPictureStuck = stuck =>
+        {
+            int session = streamSession;
+            dispatcher.BeginInvoke(() =>
+            {
+                if (streamSession != session) return;
+                PictureStuckSince = stuck ? PictureStuckSince ?? DateTime.Now : null;
+            });
+        };
     }
 
     /// <param name="freshLog">false when restarting after a disconnect, to keep what led up to it.</param>
@@ -361,6 +375,7 @@ internal sealed class Slot : Observable
         pausedAt = null;
         LastFrameAt = null;
         HasPicture = false;
+        PictureStuckSince = null;
         VideoSize = null;
         ConnectedSince = null;
     }

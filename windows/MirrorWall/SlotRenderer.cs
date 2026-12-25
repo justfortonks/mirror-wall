@@ -24,6 +24,7 @@ internal sealed class SlotRenderer : Observable
 {
     private readonly Dispatcher dispatcher;
     private VideoDecoder? decoder;
+    private bool pictureStuck;
     private byte[]? sps;
 
     private readonly object gate = new();
@@ -87,6 +88,9 @@ internal sealed class SlotRenderer : Observable
     /// Runs on the UDP thread; set by the slot, which puts it in its log.</summary>
     public Action<string>? Notice { get; set; }
 
+    /// <summary>Called on the decoding thread when fallback leaves the picture stuck or it recovers.</summary>
+    public Action<bool>? OnPictureStuck { get; set; }
+
     /// <summary>Where the pictures are decoded, "GPU (D3D11)" or "CPU". Read on the UDP thread.</summary>
     public string? DecoderDescription => decoder?.Description;
 
@@ -104,7 +108,9 @@ internal sealed class SlotRenderer : Observable
         {
             // A new stream, a different codec, or a keyframe to start the new decoder with.
             if (decoder?.Codec != frame.Codec) sps = null;
-            decoder?.Dispose();
+            var old = decoder;
+            decoder = null;
+            old?.Dispose();
             FFmpegLibraries.Load();
             decoder = new VideoDecoder(frame.Codec, useGpu, message => Notice?.Invoke(message));
         }
@@ -114,6 +120,12 @@ internal sealed class SlotRenderer : Observable
             if (isSps) sps = nal;
         }
         var picture = decoder.Decode(frame);
+        bool stuck = picture == null && (pictureStuck || decoder.IsPictureStuck);
+        if (stuck != pictureStuck)
+        {
+            pictureStuck = stuck;
+            OnPictureStuck?.Invoke(stuck);
+        }
         if (picture == null) return false;
         Dimensions = (picture.Width, picture.Height);
         OnPicture?.Invoke(picture);
@@ -222,6 +234,7 @@ internal sealed class SlotRenderer : Observable
     {
         decoder?.Dispose();
         decoder = null;
+        pictureStuck = false;
         sps = null;
         Dimensions = null;
         lock (gate)

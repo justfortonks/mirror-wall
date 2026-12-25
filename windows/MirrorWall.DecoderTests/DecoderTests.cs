@@ -68,7 +68,7 @@ public sealed unsafe class DecoderTests
     // MARK: Running a decoder
 
     /// <summary>The pictures one run gave, as their pixels (null where a frame gave none).</summary>
-    private sealed record Run(List<byte[]?> Pictures, List<string> Notices, string Description, bool RequestedHardwareDecoding)
+    private sealed record Run(List<byte[]?> Pictures, List<bool> Stuck, List<string> Notices, string Description, bool RequestedHardwareDecoding)
     {
         public int Count => Pictures.Count(picture => picture != null);
     }
@@ -78,14 +78,16 @@ public sealed unsafe class DecoderTests
         var notices = new List<string>();
         using var decoder = new Disposable(new VideoDecoder(frames[0].Codec, useGpu, notices.Add, pretence));
         var pictures = new List<byte[]?>();
+        var stuck = new List<bool>();
         for (int i = 0; i < frames.Count; i++)
         {
             beforeFrame?.Invoke(i, decoder.Value);
             var picture = decoder.Value.Decode(frames[i]);
             pictures.Add(picture == null ? null : Pixels(picture));
+            stuck.Add(decoder.Value.IsPictureStuck);
             picture?.Release();
         }
-        return new Run(pictures, notices, decoder.Value.Description, decoder.Value.RequestedHardwareDecoding);
+        return new Run(pictures, stuck, notices, decoder.Value.Description, decoder.Value.RequestedHardwareDecoding);
     }
 
     private sealed class Disposable(VideoDecoder value) : IDisposable
@@ -201,6 +203,7 @@ public sealed unsafe class DecoderTests
         Assert.Equal(Hash(processor.Pictures[dies + refused - 1]), Hash(run.Pictures[dies + refused - 1]));
         // After that it carries on, with no keyframe needed.
         Assert.Equal(Hashes(processor).Skip(dies + refused), Hashes(run).Skip(dies + refused));
+        Assert.DoesNotContain(true, run.Stuck);
         Assert.Equal(2, run.Notices.Count);
         Assert.Contains("stopped decoding", run.Notices[1]);
         Assert.Equal("CPU", run.Description);
@@ -208,17 +211,42 @@ public sealed unsafe class DecoderTests
     }
 
     [Fact]
+    public void AFailedCpuOpenLeavesTheDecoderClosed()
+    {
+        var frames = Load("h264-short.h264", VideoCodec.H264);
+        using var decoder = new VideoDecoder(VideoCodec.H264, useGpu: true, pretence: GpuPretence.Works);
+        var picture = decoder.Decode(frames[0]);
+        Assert.NotNull(picture);
+        picture.Release();
+        decoder.PretendGpuBroken = true;
+        decoder.PretendCpuOpenFails = true;
+        int fallback = HardwareDecodeWatch.FailedFramesAllowed;
+        for (int i = 1; i < fallback; i++) Assert.Null(decoder.Decode(frames[i]));
+
+        var openError = Assert.Throws<InvalidOperationException>(() => decoder.Decode(frames[fallback]));
+        Assert.Contains("couldn't open", openError.Message);
+        Assert.Throws<InvalidOperationException>(() => decoder.Decode(frames[fallback + 1]));
+        decoder.Dispose();
+        decoder.Dispose();
+    }
+
+    [Fact]
     public void ACardThatStopsAfterALongStretchWaitsForTheNextKeyframe()
     {
-        var frames = Load("h264-long.h264", VideoCodec.H264); // keyframes at 0 and 250
-        Assert.Equal(new[] { 0, 250 }, frames.Select((frame, i) => (frame, i)).Where(pair => pair.frame.IsKeyframe).Select(pair => pair.i));
+        var frames = Load("h264-long.h264", VideoCodec.H264);
+        const int nextKeyframe = 350;
+        Assert.Equal(new[] { 0, nextKeyframe }, frames.Select((frame, i) => (frame, i)).Where(pair => pair.frame.IsKeyframe).Select(pair => pair.i));
         var processor = Decode(frames, useGpu: false);
-        const int dies = 160; // more than a replay keeps
+        const int dies = 310; // more than a replay keeps
         var run = Decode(frames, useGpu: true, GpuPretence.Works, (i, decoder) => { if (i == dies) decoder.PretendGpuBroken = true; });
 
         Assert.Equal(Hashes(processor).Take(dies), Hashes(run).Take(dies));
-        Assert.All(run.Pictures.Skip(dies).Take(250 - dies), picture => Assert.Null(picture));
-        Assert.Equal(Hashes(processor).Skip(250), Hashes(run).Skip(250));
+        Assert.All(run.Pictures.Skip(dies).Take(nextKeyframe - dies), picture => Assert.Null(picture));
+        Assert.Equal(Hashes(processor).Skip(nextKeyframe), Hashes(run).Skip(nextKeyframe));
+        Assert.NotNull(run.Pictures[nextKeyframe]);
+        int stuckAt = dies + HardwareDecodeWatch.FailedFramesAllowed - 1;
+        Assert.Equal(Enumerable.Range(0, frames.Count).Select(i => i >= stuckAt && i < nextKeyframe), run.Stuck);
+        Assert.Contains("Waiting for the phone's next keyframe.", run.Notices);
     }
 
     [Fact]

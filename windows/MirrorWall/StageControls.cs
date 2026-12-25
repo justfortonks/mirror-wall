@@ -316,7 +316,7 @@ internal sealed class StageControls
     {
         bool shown = Model.PhoneIsShown(slot.Id.ToString());
         var label = new StackPanel { Orientation = Orientation.Horizontal };
-        label.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Themes.StatusBrush(slot.State), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
+        label.Children.Add(new Ellipse { Width = 8, Height = 8, Fill = Themes.StatusBrush(slot.State, slot.IsPictureStuck), Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center });
         label.Children.Add(new TextBlock { Text = slot.Name, FontWeight = FontWeights.SemiBold, FontSize = 12, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis, MaxWidth = 180 });
         if (slot.RecordingSince != null)
         {

@@ -58,7 +58,7 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Clear();
         foreach (var slot in store.Slots.ToList())
         {
-            menu.Items.Add($"{Dot(slot.State)} {slot.Name}: {Status(slot)}", null, (_, _) => Later(() => store.OpenOwnWindow(slot)));
+            menu.Items.Add($"{Dot(slot)} {slot.Name}: {Status(slot)}", null, (_, _) => Later(() => store.OpenOwnWindow(slot)));
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Show Stage", null, (_, _) => Later(store.ShowStage));
@@ -94,7 +94,7 @@ internal sealed class TrayIcon : IDisposable
     /// <summary>After the menu has closed, as the app's other menus do.</summary>
     private static void Later(Action action) => Application.Current.Dispatcher.BeginInvoke(action);
 
-    private static string Dot(SlotState state) => state switch
+    private static string Dot(Slot slot) => slot.IsPictureStuck ? "🔴" : slot.State switch
     {
         // The same colors as the wall's status dots (Themes.StatusBrush).
         SlotState.Live => "🟢",
@@ -117,7 +117,7 @@ internal sealed class TrayIcon : IDisposable
             SlotState.Connecting => "Connecting" + phone,
             SlotState.Disconnected => "Disconnected",
             SlotState.Paused => "Screen off" + phone + recording,
-            _ => "Live" + phone + recording,
+            _ => (slot.IsPictureStuck ? "Picture stuck" : "Live") + phone + recording,
         };
     }
 

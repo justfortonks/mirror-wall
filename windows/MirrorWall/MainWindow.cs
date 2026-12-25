@@ -247,7 +247,8 @@ internal sealed class MainWindow : Window
             if (slotWatchers.ContainsKey(slot.Id)) continue;
             PropertyChangedEventHandler handler = (_, e) =>
             {
-                if (e.PropertyName is nameof(Slot.State) or nameof(Slot.RecordingSince) or nameof(Slot.ShowsPicture) or nameof(Slot.HasPicture))
+                if (e.PropertyName is nameof(Slot.State) or nameof(Slot.RecordingSince) or nameof(Slot.ShowsPicture)
+                    or nameof(Slot.HasPicture) or nameof(Slot.PictureStuckSince))
                     QueueUpdate();
             };
             slot.PropertyChanged += handler;

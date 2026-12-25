@@ -371,7 +371,7 @@ internal sealed class SlotTile : UserControl
         popOutButton.Content = poppedOut ? Glyphs.PopIn : Glyphs.PopOut;
         popOutButton.ToolTip = poppedOut ? "Close this slot's own window" : "Open this slot in its own window, for OBS";
 
-        Themes.PaintStatusDot(dot, slot.State);
+        Themes.PaintStatusDot(dot, slot.State, slot.IsPictureStuck);
         bool recording = slot.RecordingSince != null && showsPicture;
         frame.BorderBrush = Brushes.Red;
         frame.BorderThickness = new Thickness(recording && !slot.DrawsBezel ? 2 : 0);
@@ -430,7 +430,7 @@ internal sealed class SlotTile : UserControl
         }
         statusText.Text = StatusText(slot, now);
         // The live timer stands out, in figures that don't jiggle as they change.
-        bool timer = slot.State == SlotState.Live && slot.ConnectedSince != null;
+        bool timer = slot.State == SlotState.Live && !slot.IsPictureStuck && slot.ConnectedSince != null;
         statusText.FontFamily = timer ? TimerFont : SystemFonts.MessageFontFamily;
         statusText.FontSize = timer ? 13 : 12;
         statusText.Opacity = timer ? 1 : 0.7;
@@ -446,6 +446,7 @@ internal sealed class SlotTile : UserControl
         SlotState.Connecting => "Connecting",
         SlotState.Disconnected => slot.PhoneName is { } phone ? $"{phone} disconnected" : "Disconnected",
         SlotState.Paused => $"Screen off {Format(now - slot.StateSince)}",
+        SlotState.Live when slot.PictureStuckSince is DateTime stuck => $"Picture stuck {Format(now - stuck)}",
         _ => slot.ConnectedSince is DateTime connected ? Format(now - connected) : "Live",
     };
 

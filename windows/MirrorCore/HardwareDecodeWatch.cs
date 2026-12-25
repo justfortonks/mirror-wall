@@ -63,7 +63,7 @@ public sealed class FrameReplay
     private long bytes;
     private bool complete;
 
-    public FrameReplay(int maxFrames = 150, long maxBytes = 12L * 1024 * 1024)
+    public FrameReplay(int maxFrames = 300, long maxBytes = 12L * 1024 * 1024)
     {
         MaxFrames = maxFrames;
         MaxBytes = maxBytes;

@@ -101,6 +101,21 @@ public class FrameReplayTests
     }
 
     [Fact]
+    public void TheDefaultReplayHolds300Frames()
+    {
+        var replay = new FrameReplay();
+        byte[] data = Bytes(10);
+        replay.Add(data, 0, true);
+        for (uint i = 1; i < 300; i++) replay.Add(data, i, false);
+        Assert.True(replay.CanReplay);
+        Assert.Equal(300, replay.Frames.Count);
+
+        replay.Add(data, 300, false);
+        Assert.False(replay.CanReplay);
+        Assert.Empty(replay.Frames);
+    }
+
+    [Fact]
     public void ATooLongStretchIsLetGoAndNothingIsKeptUntilTheNextKeyframe()
     {
         var replay = new FrameReplay(maxFrames: 5);
