@@ -1,11 +1,21 @@
 using System.Security.Cryptography;
+#if !NETFRAMEWORK
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+#endif
 using MirrorWall.Core;
 
 namespace MirrorWall;
 
+#if NETFRAMEWORK
+// Lite generates a new identity for this launch and never saves phones or their IDs.
+internal static class CastIdentity
+{
+    public static ECDsa Key { get; } = new ECDsaCng(256);
+    public static byte[] PublicKey { get; } = CastSecurity.PublicKeyBytes(Key);
+}
+#else
 /// <summary>
 /// This PC's long-term Mirror Wall Cast key: paired phones know the PC by it, and it signs every
 /// secure connection. Made the first time it's needed and kept in
@@ -63,6 +73,8 @@ internal sealed record CastTrust(bool RequirePairing, IReadOnlySet<string> Paire
         CastSecurity.DecideConnection(hello, RequirePairing, PairedKeys, PairedDeviceIds, CastIdentity.Fingerprint);
 }
 
+#endif
+
 /// <summary>How a phone's connection turned out once it said hello: plain (as before pairing
 /// existed), or secure with a phone that proved it holds <see cref="PhoneKey"/>.</summary>
 internal sealed record CastAuthentication(bool Secure, string? PhoneKey, bool NewlyPaired)
@@ -70,6 +82,7 @@ internal sealed record CastAuthentication(bool Secure, string? PhoneKey, bool Ne
     public static CastAuthentication Plain { get; } = new(false, null, false);
 }
 
+#if !NETFRAMEWORK
 /// <summary>What the pairing window shows for one phone, and how to cancel it.</summary>
 internal sealed record CastPairingPrompt(string PhoneName, string PhoneModel, int Code, Action Cancel);
 
@@ -157,3 +170,4 @@ internal sealed class CastPairingWindow : Window
         Close();
     }
 }
+#endif

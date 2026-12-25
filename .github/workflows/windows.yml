@@ -222,6 +222,9 @@ jobs:
       - name: Test the stream logic
         run: dotnet test windows/MirrorCore.Tests
 
+      - name: Test Lite Cast vectors on .NET Framework 4.8
+        run: dotnet test windows/MirrorWallLite.Tests -c Release
+
       - name: Package Mirror Wall Lite
         shell: pwsh
         env:

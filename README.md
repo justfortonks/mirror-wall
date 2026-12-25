@@ -22,14 +22,14 @@ These requirements apply to the packaged releases.
 
 ## Mirror Wall Lite
 
-Mirror Wall Lite is a portable Mac and Windows app that shows one iPhone's screen over AirPlay.
+Mirror Wall Lite is a portable Mac and Windows app that shows one phone at a time. iPhones use AirPlay and Android phones use Mirror Wall Cast.
 On x64 PCs, Lite requires Windows 10 (1903 or newer) or Windows 11. It uses the .NET Framework 4.8 or later supplied by Windows. Recording requires the Windows Media Foundation H.264 encoder.
 
 [Mac ZIP](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite.zip) · [Windows ZIP](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite-Windows.zip) · [Windows EXE](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallLite.exe)
 
 1. Unzip the download and open Mirror Wall Lite, or run the Windows EXE directly.
-2. Put your iPhone and computer on the same Wi-Fi, then on your iPhone open **Control Center › Screen Mirroring**.
-3. Choose `Mirror Wall - <computer name>` and enter the PIN shown in the app.
+2. Put your phone and computer on the same Wi-Fi.
+3. On iPhone, open **Control Center › Screen Mirroring**, pick `Mirror Wall - <computer name>` and enter Lite’s PIN. On Android, open **Mirror Wall Cast**, pick the same name, and enter the six-digit code shown in Lite. Lite requires a fresh code for each Android connection and stores no pairing codes or paired phones.
 
 On Windows, if SmartScreen appears, choose **More info › Run anyway**. Click **Allow** at the firewall prompt.
 

@@ -258,6 +258,11 @@ public final class CastReader {
         self.payloadLimit = payloadLimit
     }
 
+    /// Call after the connection has used the hello to decide its handshake.
+    public func discardHelloPayload() {
+        helloPayload = nil
+    }
+
     /// Adds bytes and returns the messages they complete. Unknown message types are skipped, so a
     /// newer phone app can add messages. Throws if the stream can't be followed any more.
     public func push(_ bytes: [UInt8]) throws -> [CastMessage] {

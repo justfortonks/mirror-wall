@@ -1,6 +1,6 @@
 import Foundation
 
-/// Interprets the receiver's output without keeping the output itself.
+/// Tracks Lite's single slot from receiver events and Cast messages.
 public struct LiteConnection {
     public enum Phase: Equatable {
         case waiting, connecting, live, paused, disconnected
@@ -20,10 +20,13 @@ public struct LiteConnection {
     public private(set) var phoneName: String?
     public private(set) var hasPicture = false
     public private(set) var isMirroring = false
+    public private(set) var isCasting = false
     private var attemptedConnection = false
     private var waitingSince: TimeInterval
     private var lastActivity: TimeInterval?
     private var pausedAt: TimeInterval?
+    private var castPing: UInt64?
+    private var answeredCastPing = false
 
     /// Times are seconds from a steady clock, such as system uptime.
     public init(at now: TimeInterval, disconnected: Bool = false) {
@@ -47,6 +50,42 @@ public struct LiteConnection {
         return .none
     }
 
+    public var hasPhone: Bool {
+        phase == .connecting || phase == .live || phase == .paused
+    }
+
+    /// An Android hello counts as a connection attempt. The slot stays free until proof succeeds.
+    public mutating func castAttempted() {
+        attemptedConnection = true
+    }
+
+    public mutating func castConnected(name: String, at now: TimeInterval) {
+        isCasting = true
+        attemptedConnection = true
+        phoneName = name
+        lastActivity = now
+        phase = .connecting
+    }
+
+    public mutating func castHeartbeat(ping: UInt64, at now: TimeInterval) {
+        castPing = ping
+        lastActivity = now
+    }
+
+    public mutating func castPong(_ ping: UInt64, at now: TimeInterval) {
+        guard ping == castPing else { return }
+        answeredCastPing = true
+        lastActivity = now
+    }
+
+    public mutating func castPaused(_ paused: Bool) {
+        phase = paused ? .paused : (hasPicture ? .live : .connecting)
+    }
+
+    public mutating func castDisconnected(at now: TimeInterval) {
+        if isCasting { _ = disconnect(at: now) }
+    }
+
     private mutating func apply(_ event: UxPlayEvent, at now: TimeInterval) -> Action {
         switch event {
         case .clientConnecting(let name, _, _):
@@ -61,17 +100,17 @@ public struct LiteConnection {
             pausedAt = nil
             phase = hasPicture ? .live : .connecting
         case .streamPaused:
-            guard isActive else { return .none }
+            guard hasPhone else { return .none }
             if phase != .paused { pausedAt = now }
             phase = .paused
         case .heartbeat:
-            if isActive { lastActivity = now }
+            if hasPhone { lastActivity = now }
         case .remoteAddress:
             attemptedConnection = true
         case .openConnections(let count) where count > 0:
             attemptedConnection = true
         case .openConnections(0), .lostConnection:
-            if isActive { return disconnect(at: now) }
+            if hasPhone { return disconnect(at: now) }
         default:
             break
         }
@@ -85,14 +124,14 @@ public struct LiteConnection {
         hasPicture = true
         isMirroring = true
         lastActivity = max(lastActivity ?? now, now)
-        if phase != .paused || pausedAt.map({ now - $0 > 3 }) == true {
+        if phase != .paused || (!isCasting && pausedAt.map({ now - $0 > 3 }) == true) {
             phase = .live
             pausedAt = nil
         }
     }
 
     public mutating func checkSilence(at now: TimeInterval) -> Action {
-        guard isActive, let lastActivity else { return .none }
+        guard hasPhone, let lastActivity, !isCasting || answeredCastPing else { return .none }
         if now - lastActivity > Self.silenceLimit { return disconnect(at: now) }
         if phase == .paused, hasPicture, let pausedAt, now - pausedAt > Self.stillScreenLimit {
             phase = .live
@@ -106,13 +145,13 @@ public struct LiteConnection {
             fail("The receiver stopped (exit status \(status)).")
             return .none
         }
-        if isActive || phase == .disconnected { return disconnect(at: now) }
+        if hasPhone || phase == .disconnected { return disconnect(at: now) }
         return .restart
     }
 
     /// A password failure already counts as an attempt, even when rotation relaunches uxplay.
     public mutating func prepareForPINRotation(at now: TimeInterval) {
-        if isActive { self = Self(at: now) }
+        if hasPhone { self = Self(at: now) }
         attemptedConnection = true
     }
 
@@ -120,11 +159,8 @@ public struct LiteConnection {
         phase = .failed(reason)
         hasPicture = false
         isMirroring = false
+        isCasting = false
         phoneName = nil
-    }
-
-    private var isActive: Bool {
-        phase == .connecting || phase == .live || phase == .paused
     }
 
     private mutating func disconnect(at now: TimeInterval) -> Action {

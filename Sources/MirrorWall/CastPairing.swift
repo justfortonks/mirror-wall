@@ -54,13 +54,13 @@ struct CastTrust: Equatable {
     }
 }
 
-/// How a phone's connection turned out once it said hello.
-enum CastAuthentication: Equatable {
-    /// As before pairing existed: the connection isn't encrypted, and the phone is who it says.
-    case plain
-    /// Encrypted, with a phone that proved it holds the key it was paired with (just now, if
-    /// `newlyPaired`).
-    case secure(phoneKey: String, newlyPaired: Bool)
+extension CastServer {
+    /// Full Mirror Wall keeps its identity across launches, loaded only when needed.
+    convenience init(port: UInt16, name: String, requestPairingCooldown: RequestPairingCooldown,
+                     onConnection: @escaping (CastConnection) -> Void) {
+        self.init(port: port, name: name, requestPairingCooldown: requestPairingCooldown,
+                  signingKey: { CastIdentity.key }, onConnection: onConnection)
+    }
 }
 
 /// What the pairing window shows for one phone, and how to cancel it.

@@ -25,7 +25,12 @@
     <None Include="$(PkgFFmpeg_AutoGen)\LICENSE.txt" Link="FFmpeg.AutoGen-LICENSE.txt" CopyToPublishDirectory="PreserveNewest" />
     <PackageReference Include="System.Memory" Version="4.6.3" />
     <Reference Include="Microsoft.CSharp" />
-    <!-- Only the portable receiver and stream types. Keep the full app and tests on net10. -->
+    <PackageReference Include="System.Text.Json" Version="10.0.16" />
+    <Reference Include="System.Numerics" />
+    <Compile Include="..\MirrorCore\CastProtocol.cs" Link="Core\CastProtocol.cs" />
+    <Compile Include="..\MirrorCore\CastSecurity.cs" Link="Core\CastSecurity.cs" />
+    <Compile Include="..\MirrorWall\CastServer.cs" Link="CastServer.cs" />
+    <Compile Include="..\MirrorWall\CastPairing.cs" Link="CastPairing.cs" />
     <Compile Include="..\MirrorCore\LiteConnection.cs" Link="Core\LiteConnection.cs" />
     <Compile Include="..\MirrorCore\LiteReceiver.cs" Link="Core\LiteReceiver.cs" />
     <Compile Include="..\MirrorCore\LiteSaves.cs" Link="Core\LiteSaves.cs" />

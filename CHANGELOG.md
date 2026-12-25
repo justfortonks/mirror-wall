@@ -9,6 +9,8 @@ if it hasn't been released yet.
 
 - Mirror Wall Lite is a separate, portable app for mirroring one iPhone over AirPlay. Connect with
   the PIN shown in the window, then take screenshots or record video if needed.
+- The same slot also accepts an Android phone through Mirror Wall Cast. Enter the fresh six-digit
+  code shown in Lite for each connection. Lite stores no codes or paired phones.
 
 ## December 21, 2026: fixes for Stage scenes, reconnects and freezes (Mac and Windows)
 

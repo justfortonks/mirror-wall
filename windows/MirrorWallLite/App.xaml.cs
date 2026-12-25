@@ -13,14 +13,17 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        selfTest = e.Args.Contains("--self-test");
+        // Only a local launch with BOTH --self-test and a log destination
+        // enables the loopback client and its in-process reading of the prompt.
+        selfTest = e.Args.Contains("--self-test") &&
+            !string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("MIRRORWALL_LITE_SELFTEST_LOG"));
         if (selfTest)
         {
             TestLog.Write("Starting Lite viewer.");
             AppDomain.CurrentDomain.UnhandledException += (_, args) =>
             {
                 if (args.ExceptionObject is Exception error)
-                    TestLog.Write($"Unhandled {error.GetBaseException().GetType().Name}: {error.GetBaseException().Message}");
+                    TestLog.Write($"Unhandled {error.GetBaseException().GetType().Name} in {error.GetBaseException().TargetSite?.Name}.");
             };
         }
         if (!Instance.Take(instance))

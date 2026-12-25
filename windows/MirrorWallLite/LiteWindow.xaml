@@ -85,14 +85,15 @@
             <Viewbox StretchDirection="DownOnly" Margin="12,16,12,34">
                 <StackPanel Width="370" TextBlock.TextAlignment="Center" TextBlock.FontSize="14">
                     <TextBlock x:Name="Heading" Style="{StaticResource Heading}" Margin="0,0,0,30"
-                               Text="Show your iPhone here"/>
+                               Text="Show your phone here"/>
                     <Viewbox StretchDirection="DownOnly">
                         <TextBlock xml:space="preserve">1.  On your iPhone, open Control Center › Screen Mirroring</TextBlock>
                     </Viewbox>
                     <TextBlock Margin="0,14" TextWrapping="Wrap" xml:space="preserve">2.  Pick <Run x:Name="ReceiverName" FontWeight="SemiBold"/></TextBlock>
                     <TextBlock xml:space="preserve">3.  Enter this PIN</TextBlock>
                     <TextBlock x:Name="Digits" FontSize="72" FontWeight="SemiBold" Margin="0,2,0,22"/>
-                    <TextBlock Style="{StaticResource Dim}" Text="Your iPhone and this computer need to be on the same Wi-Fi."/>
+                    <TextBlock Style="{StaticResource Dim}" Text="Your phone and this computer need to be on the same Wi-Fi."/>
+                    <TextBlock Style="{StaticResource Dim}" Margin="0,4,0,0" xml:space="preserve">On Android, open Mirror Wall Cast and pick <Run x:Name="AndroidReceiverName" FontWeight="SemiBold"/>.</TextBlock>
                     <Viewbox x:Name="Hint" StretchDirection="DownOnly" Margin="0,12,0,0" Visibility="Collapsed">
                         <TextBlock Foreground="#ACADB5" FontSize="12"
                                    Text="Not in the list on your iPhone? Click Allow on the Windows prompt, or ask IT."/>
@@ -101,10 +102,21 @@
             </Viewbox>
             <TextBlock x:Name="VersionLabel" Style="{StaticResource Dim}" FontSize="10" VerticalAlignment="Bottom" Margin="0,0,0,10"/>
         </Grid>
+        <Grid x:Name="Pairing" Background="#121316" Visibility="Collapsed">
+            <Viewbox StretchDirection="DownOnly" Margin="12,16">
+                <StackPanel Width="370" TextBlock.TextAlignment="Center" TextBlock.FontSize="14">
+                    <TextBlock x:Name="PairHeading" Style="{StaticResource Heading}" Margin="0,0,0,30"/>
+                    <TextBlock Text="Enter this code on your Android phone"/>
+                    <TextBlock x:Name="PairDigits" FontFamily="Cascadia Mono, Consolas" FontSize="72"
+                               FontWeight="SemiBold" Margin="0,2,0,22"/>
+                    <TextBlock Style="{StaticResource Dim}" Text="Only pair a phone you have in your hand."/>
+                </StackPanel>
+            </Viewbox>
+        </Grid>
         <TextBlock x:Name="Connecting" Style="{StaticResource Heading}" VerticalAlignment="Center"
                    Visibility="Collapsed" Text="Connecting…"/>
         <TextBlock x:Name="Paused" Style="{StaticResource Heading}" VerticalAlignment="Center"
-                   Visibility="Collapsed" Text="iPhone screen is off"/>
+                   Visibility="Collapsed" Text="Phone screen is off"/>
         <StackPanel x:Name="Failure" VerticalAlignment="Center" Visibility="Collapsed" Margin="12">
             <TextBlock Style="{StaticResource Heading}" Text="Mirror Wall Lite couldn’t start"/>
             <TextBlock x:Name="Reason" Style="{StaticResource Dim}" Margin="0,10,0,20"

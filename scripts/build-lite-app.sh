@@ -39,6 +39,10 @@ esac
 VERSION="0.$BUILD${BETA:+ beta $BETA}"
 
 SWIFT_BUILD=(swift build -c release --product MirrorWallLite --manifest-cache local)
+# Use only when the enclosing build environment already sandboxes this checkout.
+if [ "${MIRRORWALL_SWIFT_DISABLE_SANDBOX:-0}" = 1 ]; then
+    SWIFT_BUILD+=(--disable-sandbox)
+fi
 "${SWIFT_BUILD[@]}"
 BIN="$("${SWIFT_BUILD[@]}" --show-bin-path)/MirrorWallLite"
 
@@ -99,11 +103,12 @@ cat > "$CONTENTS/Info.plist" <<PLIST
     <key>NSPrincipalClass</key><string>NSApplication</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>NSLocalNetworkUsageDescription</key>
-    <string>Mirror Wall Lite listens for iPhones on your network so they can mirror their screens to this Mac.</string>
+    <string>Mirror Wall Lite listens for iPhones and Android phones on your network so they can mirror their screens to this Mac.</string>
     <key>NSBonjourServices</key>
     <array>
         <string>_airplay._tcp</string>
         <string>_raop._tcp</string>
+        <string>_mirrorwall._tcp</string>
     </array>
 </dict>
 </plist>

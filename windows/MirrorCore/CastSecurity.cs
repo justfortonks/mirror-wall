@@ -2,6 +2,12 @@ using System.Buffers.Binary;
 using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
+#if NETFRAMEWORK
+using AesGcm = MirrorWall.Core.CngGcm;
+using KeySet = System.Collections.Generic.ISet<string>;
+#else
+using KeySet = System.Collections.Generic.IReadOnlySet<string>;
+#endif
 
 namespace MirrorWall.Core;
 
@@ -33,8 +39,8 @@ public static class CastSecurity
 
     /// <summary>A saved key or device ID keeps the connection encrypted. Only recognition on both
     /// sides lets the phone skip the code; it still has to prove it holds the saved key.</summary>
-    public static ConnectionDecision DecideConnection(CastHello hello, bool requirePairing, IReadOnlySet<string> pairedKeys,
-        IReadOnlySet<string> pairedDeviceIds, string computerFingerprint)
+    public static ConnectionDecision DecideConnection(CastHello hello, bool requirePairing, KeySet pairedKeys,
+        KeySet pairedDeviceIds, string computerFingerprint)
     {
         bool knownDevice = pairedDeviceIds.Contains(hello.DeviceId);
         if (hello.Protocol < 2 || hello.Secure is not { } offer)
@@ -77,8 +83,13 @@ public static class CastSecurity
     public static ECParameters PublicKey(byte[] bytes)
     {
         if (bytes.Length != 65 || bytes[0] != 4) throw new CryptographicException("not a P-256 key");
+#if NETFRAMEWORK
+        var x = new BigInteger(bytes.Skip(1).Take(32).Reverse().Append((byte)0).ToArray());
+        var y = new BigInteger(bytes.Skip(33).Reverse().Append((byte)0).ToArray());
+#else
         var x = new BigInteger(bytes.AsSpan(1, 32), isUnsigned: true, isBigEndian: true);
         var y = new BigInteger(bytes.AsSpan(33, 32), isUnsigned: true, isBigEndian: true);
+#endif
         if (x >= P || y >= P) throw new CryptographicException("not a P-256 key");
         var right = BigInteger.ModPow(x, 3, P) - 3 * x + B;
         right = ((right % P) + P) % P;
@@ -86,7 +97,7 @@ public static class CastSecurity
         return new ECParameters
         {
             Curve = ECCurve.NamedCurves.nistP256,
-            Q = new ECPoint { X = bytes[1..33], Y = bytes[33..65] },
+            Q = new ECPoint { X = bytes.AsSpan(1, 32).ToArray(), Y = bytes.AsSpan(33, 32).ToArray() },
         };
     }
 
@@ -100,7 +111,11 @@ public static class CastSecurity
 
     /// <summary>An ECDSA signature (DER) over <paramref name="data"/>.</summary>
     public static byte[] Sign(ECDsa key, byte[] data) =>
+#if NETFRAMEWORK
+        FrameworkCrypto.ToDer(key.SignData(data, HashAlgorithmName.SHA256));
+#else
         key.SignData(data, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+#endif
 
     /// <summary>Whether <paramref name="signature"/> (DER) is <paramref name="key"/>'s over
     /// <paramref name="data"/>. False for anything malformed.</summary>
@@ -109,7 +124,11 @@ public static class CastSecurity
         try
         {
             using var ecdsa = ECDsa.Create(PublicKey(key));
+#if NETFRAMEWORK
+            return ecdsa.VerifyData(data, FrameworkCrypto.FromDer(signature), HashAlgorithmName.SHA256);
+#else
             return ecdsa.VerifyData(data, signature, HashAlgorithmName.SHA256, DSASignatureFormat.Rfc3279DerSequence);
+#endif
         }
         catch (CryptographicException)
         {
@@ -121,15 +140,23 @@ public static class CastSecurity
     public static byte[] SharedSecret(ECDiffieHellman own, byte[] other)
     {
         using var peer = ECDiffieHellman.Create(PublicKey(other));
+#if NETFRAMEWORK
+        return FrameworkCrypto.RawSecret((ECDiffieHellmanCng)own, (ECDiffieHellmanCng)peer);
+#else
         return own.DeriveRawSecretAgreement(peer.PublicKey);
+#endif
     }
 
     public sealed record SessionKeys(byte[] PhoneToComputer, byte[] ComputerToPhone);
 
     public static SessionKeys DeriveSessionKeys(byte[] sharedSecret, byte[] transcript2)
     {
+#if NETFRAMEWORK
+        return FrameworkCrypto.Hkdf(sharedSecret, transcript2, KeysLabel);
+#else
         var keys = HKDF.DeriveKey(HashAlgorithmName.SHA256, sharedSecret, 64, transcript2, KeysLabel);
         return new SessionKeys(keys[..32], keys[32..]);
+#endif
     }
 
     /// <summary>The bit of the pairing code checked in <paramref name="round"/> (0 to 19, lowest bit first).</summary>
@@ -143,21 +170,50 @@ public static class CastSecurity
         label.CopyTo(message, 0);
         phoneKey.CopyTo(message, label.Length);
         computerKey.CopyTo(message, label.Length + phoneKey.Length);
-        message[^2] = (byte)round;
-        message[^1] = bit;
+        message[message.Length - 2] = (byte)round;
+        message[message.Length - 1] = bit;
+#if NETFRAMEWORK
+        using var hmac = new HMACSHA256(nonce);
+        return hmac.ComputeHash(message);
+#else
         return HMACSHA256.HashData(nonce, message);
+#endif
     }
 
+#if NETFRAMEWORK
+    public static byte[] NewNonce()
+    {
+        using var random = RandomNumberGenerator.Create();
+        var nonce = new byte[NonceSize];
+        random.GetBytes(nonce);
+        return nonce;
+    }
+
+    public static int NewCode()
+    {
+        using var random = RandomNumberGenerator.Create();
+        var bytes = new byte[4];
+        int code;
+        // Rejection sampling from 20 bits, including leading zeroes.
+        do
+        {
+            random.GetBytes(bytes);
+            code = BitConverter.ToInt32(bytes, 0) & 0xfffff;
+        } while (code >= CodeLimit);
+        return code;
+    }
+#else
     public static byte[] NewNonce() => RandomNumberGenerator.GetBytes(NonceSize);
 
     /// <summary>A new pairing code, 0 to 999999.</summary>
     public static int NewCode() => RandomNumberGenerator.GetInt32(CodeLimit);
+#endif
 
     /// <summary>The code as shown: six digits in two groups, "012 345".</summary>
     public static string FormatCode(int code)
     {
         string digits = code.ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
-        return digits[..3] + " " + digits[3..];
+        return digits.Insert(3, " ");
     }
 
     /// <summary>What the pairing window's QR code says; Mirror Wall Cast scans it instead of the code being typed.</summary>
@@ -165,7 +221,7 @@ public static class CastSecurity
         "mirrorwall://pair?code=" + code.ToString("D6", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>A short ID for a computer's key, so the phone can say which computers it knows.</summary>
-    public static byte[] Fingerprint(byte[] key) => SHA256.HashData(key)[..8];
+    public static byte[] Fingerprint(byte[] key) => Sha256(key).AsSpan(0, 8).ToArray();
 
     private static byte[] Sha256(params byte[][] parts)
     {
@@ -211,7 +267,7 @@ public sealed class CastChannel : IDisposable
     {
         if (sealedBytes.Length < 16) throw new CryptographicException("too short");
         var plain = new byte[sealedBytes.Length - 16];
-        aes.Decrypt(NextNonce(), sealedBytes[..^16], sealedBytes[^16..], plain);
+        aes.Decrypt(NextNonce(), sealedBytes.Slice(0, plain.Length), sealedBytes.Slice(plain.Length), plain);
         return plain;
     }
 

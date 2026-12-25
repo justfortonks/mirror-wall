@@ -133,6 +133,9 @@ The single executable includes a NativeAOT launcher that extracts the viewer und
   with [System.Memory](https://www.nuget.org/packages/System.Memory/4.6.3) 4.6.3,
   System.Buffers 4.6.1, System.Numerics.Vectors 4.6.1 and System.Runtime.CompilerServices.Unsafe
   6.1.2 from [Microsoft](https://github.com/dotnet/maintenance-packages).
+  The Cast protocol uses [System.Text.Json](https://www.nuget.org/packages/System.Text.Json/10.0.16),
+  System.Text.Encodings.Web, System.IO.Pipelines and Microsoft.Bcl.AsyncInterfaces 10.0.16,
+  plus System.Threading.Tasks.Extensions 4.6.3.
   See `dotnet-LICENSE.txt` (MIT) for these libraries and the
   [NativeAOT runtime](https://github.com/dotnet/runtime) in the launcher.
 

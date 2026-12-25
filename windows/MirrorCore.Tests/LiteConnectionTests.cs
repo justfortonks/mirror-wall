@@ -92,4 +92,38 @@ public class LiteConnectionTests
         connection.Picture(45);
         Assert.False(connection.ShowHint(100, null));
     }
+
+    [Fact]
+    public void CastWaitsForPongAndStaysPausedUntilExplicitResume()
+    {
+        var connection = new LiteConnection();
+        connection.CastConnected("Pixel", 0);
+        Assert.Equal("Pixel", connection.Phone);
+        Assert.Equal(LiteState.Connecting, connection.State);
+        Assert.False(connection.ShowHint(40, false));
+        connection.CastPaused(true, 1);
+        Assert.Equal(LiteState.Paused, connection.State);
+        connection.CastPaused(false, 2);
+        Assert.Equal(LiteState.Connecting, connection.State);
+        connection.Picture(3);
+        connection.CastHeartbeat(4);
+        Assert.False(connection.Silent(20));
+        connection.CastHeartbeat(21, pong: true);
+        connection.CastPaused(true, 22);
+        connection.Picture(26);
+        for (int now = 28; now <= 108; now += 2)
+        {
+            connection.CastHeartbeat(now);
+            Assert.False(connection.Silent(now));
+            Assert.Equal(LiteState.Paused, connection.State);
+        }
+        connection.CastPaused(false, 109);
+        Assert.Equal(LiteState.Live, connection.State);
+        Assert.False(connection.Silent(118.99));
+        Assert.True(connection.Silent(119));
+        connection.Start(120, true);
+        Assert.True(connection.Waiting);
+        Assert.True(connection.ShowHint(128, false));
+        Assert.Null(connection.Phone);
+    }
 }

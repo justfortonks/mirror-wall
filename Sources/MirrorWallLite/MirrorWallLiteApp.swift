@@ -23,8 +23,21 @@ struct MirrorWallLiteApp {
             // The window can show the startup error and let the user try again.
             run = nil
         }
+        let castTest = LiteCastTest.atLaunch(arguments: arguments, environment: ProcessInfo.processInfo.environment)
+        // Run the same session and decoder in a test environment without WindowServer access.
+        if let castTest, arguments.contains("--headless") {
+            let session = LiteSession(run: run, castTest: castTest)
+            castTest.quit = { [weak session] in
+                session?.quit()
+                exit(0)
+            }
+            session.tryAgain()
+            withExtendedLifetime(session) { RunLoop.main.run() }
+            return
+        }
         let app = NSApplication.shared
-        let delegate = LiteAppDelegate(run: run)
+        castTest?.quit = { app.terminate(nil) }
+        let delegate = LiteAppDelegate(run: run, castTest: castTest)
         app.setActivationPolicy(.regular)
         app.appearance = NSAppearance(named: .darkAqua)
         app.delegate = delegate
@@ -40,8 +53,8 @@ private final class LiteAppDelegate: NSObject, NSApplicationDelegate, NSMenuDele
     private let screenshot = NSMenuItem(title: "Take Screenshot", action: #selector(takeScreenshot), keyEquivalent: "")
     private let record = NSMenuItem(title: "Record When a Phone Connects", action: #selector(toggleRecording), keyEquivalent: "")
 
-    init(run: LiteRun?) {
-        session = LiteSession(run: run)
+    init(run: LiteRun?, castTest: LiteCastTest?) {
+        session = LiteSession(run: run, castTest: castTest)
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {

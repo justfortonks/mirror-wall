@@ -8,31 +8,10 @@ struct LiteView: View {
         VStack(spacing: 0) {
             ZStack {
                 Color.black
-                switch session.phase {
-                case .waiting, .disconnected:
-                    waiting
-                case .connecting:
-                    Text("Connecting…")
-                case .live, .paused:
-                    if session.hasPicture {
-                        let paused = session.phase == .paused
-                        LitePictureView(renderer: session.renderer).opacity(paused ? 0.45 : 1)
-                        if paused {
-                            Text("iPhone screen is off")
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 8)
-                                .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
-                        }
-                    } else {
-                        Text("Connecting…")
-                    }
-                case .failed(let reason):
-                    VStack(spacing: 12) {
-                        Text("Mirror Wall Lite couldn’t start").font(.title2.bold())
-                        Text(reason).foregroundStyle(.secondary).lineLimit(1)
-                        Button("Try Again", action: session.tryAgain)
-                    }
-                    .padding(20)
+                if let pairing = session.pairing {
+                    pairingScreen(pairing)
+                } else {
+                    phoneContent
                 }
             }
             Divider()
@@ -42,11 +21,64 @@ struct LiteView: View {
         .preferredColorScheme(.dark)
     }
 
+    @ViewBuilder private var phoneContent: some View {
+        switch session.phase {
+        case .waiting, .disconnected:
+            waiting
+        case .connecting:
+            Text("Connecting…")
+        case .live, .paused:
+            let paused = session.phase == .paused
+            ZStack {
+                if session.hasPicture {
+                    LitePictureView(renderer: session.renderer).opacity(paused ? 0.45 : 1)
+                }
+                if paused {
+                    Text("Phone screen is off")
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(.black.opacity(0.75), in: RoundedRectangle(cornerRadius: 8))
+                } else if !session.hasPicture {
+                    Text("Connecting…")
+                }
+            }
+        case .failed(let reason):
+            VStack(spacing: 12) {
+                Text("Mirror Wall Lite couldn’t start").font(.title2.bold())
+                Text(reason).foregroundStyle(.secondary).lineLimit(1)
+                Button("Try Again", action: session.tryAgain)
+            }
+            .padding(20)
+        }
+    }
+
+    private func pairingScreen(_ pairing: LiteSession.Pairing) -> some View {
+        VStack(spacing: 14) {
+            Text("Pair \(pairing.phoneName)").font(.title2.bold())
+            Text("Enter this code on your Android phone")
+            digits(pairing.code)
+            Text("Only pair a phone you have in your hand.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding(20)
+        .multilineTextAlignment(.center)
+    }
+
+    private func digits(_ value: String) -> some View {
+        Text(verbatim: value)
+            .font(.system(size: 62, weight: .semibold, design: .monospaced))
+            .tracking(10)
+            .padding(.leading, 10)
+            .minimumScaleFactor(0.65)
+            .lineLimit(1)
+    }
+
     private var waiting: some View {
         VStack(spacing: 0) {
             Spacer(minLength: 10)
             VStack(spacing: 14) {
-                Text(session.phase == .disconnected ? "iPhone disconnected" : "Show your iPhone here")
+                Text(session.phase == .disconnected ? "Phone disconnected" : "Show your phone here")
                     .font(.title2.bold())
                 VStack(alignment: .leading, spacing: 12) {
                     Text("1.  On your iPhone, open Control Center › Screen Mirroring")
@@ -55,13 +87,13 @@ struct LiteView: View {
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: 350, alignment: .leading)
-                Text(verbatim: session.pin)
-                    .font(.system(size: 62, weight: .semibold, design: .monospaced))
-                    .tracking(10)
-                    .padding(.leading, 10)
-                Text("Your iPhone and this computer need to be on the same Wi-Fi.")
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
+                digits(session.pin)
+                VStack(spacing: 5) {
+                    Text("Your phone and this computer need to be on the same Wi-Fi.")
+                    Text("On Android, open Mirror Wall Cast and pick \(Text(verbatim: session.receiverName).fontWeight(.semibold)).")
+                }
+                .font(.footnote)
+                .foregroundStyle(.secondary)
                 if session.showsNetworkHint {
                     Text("Not in the list on your iPhone? Allow Mirror Wall Lite in System Settings › Privacy & Security › Local Network.")
                         .font(.footnote)

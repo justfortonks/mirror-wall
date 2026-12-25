@@ -10,7 +10,7 @@ public sealed class LiteConnection
     public bool HasPicture { get; private set; }
     public bool Mirroring => streamStarted || HasPicture;
     public bool Waiting => State is LiteState.Waiting or LiteState.Disconnected;
-    private bool streamStarted;
+    private bool streamStarted, casting, answeredPing;
     private double? lastHeard;
     private double? paused;
     private double started;
@@ -20,14 +20,14 @@ public sealed class LiteConnection
     {
         State = disconnected ? LiteState.Disconnected : LiteState.Waiting;
         Phone = null;
-        HasPicture = streamStarted = false;
+        HasPicture = streamStarted = casting = answeredPing = false;
         lastHeard = paused = null;
         waitingSince = started = now;
     }
 
     public void Fail()
     {
-        HasPicture = streamStarted = false;
+        HasPicture = streamStarted = casting = answeredPing = false;
         State = LiteState.Failed;
     }
 
@@ -68,18 +68,41 @@ public sealed class LiteConnection
         return false;
     }
 
+    public void CastConnected(string name, double now)
+    {
+        Start(now, false);
+        Phone = name;
+        casting = streamStarted = true;
+        State = LiteState.Connecting;
+    }
+
+    // Android sends explicit resume messages, even after a long screen lock.
+    public void CastPaused(bool off, double now)
+    {
+        paused = off ? now : null;
+        State = off ? LiteState.Paused : HasPicture ? LiteState.Live : LiteState.Connecting;
+        lastHeard = now;
+    }
+
+    public void CastHeartbeat(double now, bool pong = false)
+    {
+        answeredPing |= pong;
+        lastHeard = now;
+    }
+
     public void Picture(double now)
     {
         HasPicture = true;
         lastHeard = now;
         // A locked phone may send one or two last frames, as in Slot.
-        if (paused is double at && now - at > 3) paused = null;
+        if (!casting && paused is double at && now - at > 3) paused = null;
         State = paused == null ? LiteState.Live : LiteState.Paused;
     }
 
     public bool Silent(double now)
     {
         if (lastHeard == null || Waiting) return false;
+        if (casting) return answeredPing && now - lastHeard.Value >= 10;
         if (now - lastHeard.Value > 10) return true;
         if (HasPicture && paused is double at && now - at > 75)
         {

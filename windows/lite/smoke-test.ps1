@@ -35,6 +35,9 @@ function Test-LiteDistribution([string]$Executable, [string]$AppFolder, [bool]$L
         if (-not (Select-String -LiteralPath $log -SimpleMatch 'finalized MP4.' -Quiet)) {
             throw "The media self-test did not finish for $Executable"
         }
+        if (-not (Select-String -LiteralPath $log -SimpleMatch 'Cast self-test passed. Phone, listener and listing closed.' -Quiet)) {
+            throw "The Cast self-test did not finish for $Executable"
+        }
         Write-Host "Self-test and cleanup passed for $Executable"
     }
     finally {

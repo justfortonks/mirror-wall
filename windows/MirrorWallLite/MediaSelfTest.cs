@@ -16,22 +16,18 @@ internal static class MediaSelfTest
         Convert.FromBase64String("ZYiECvEYoAAkAxwABDrjgACXxJ114A=="),
     }, 0);
 
-    public static void Decode(SlotRenderer renderer)
-    {
-        if (!renderer.Render(Red, Clock.Now))
-            throw new InvalidDataException("No picture from H.264 decoder.");
-    }
+    public static byte[] RedSample() => Red.ToAnnexB();
 
     // Run after SlotRenderer's dispatcher update. This checks the actual WPF bitmap.
     public static void CheckPicture(SlotRenderer renderer)
     {
         var bitmap = renderer.Bitmap;
         if (bitmap == null || bitmap.PixelWidth != 32 || bitmap.PixelHeight != 32)
-            throw new InvalidDataException("Expected a 32×32 bitmap.");
+            throw new InvalidDataException($"Expected a 32×32 bitmap. Got {bitmap?.PixelWidth}×{bitmap?.PixelHeight}.");
         byte[] pixels = new byte[32 * 32 * 4];
         bitmap.CopyPixels(pixels, 32 * 4, 0);
         if (pixels[2] < 200 || pixels[1] > 60 || pixels[0] > 60)
-            throw new InvalidDataException("Expected a red H.264 picture.");
+            throw new InvalidDataException($"Expected a red H.264 picture. Got RGB {pixels[2]}, {pixels[1]}, {pixels[0]}.");
     }
 
     public static unsafe void Record(string folder, Action<string> log)

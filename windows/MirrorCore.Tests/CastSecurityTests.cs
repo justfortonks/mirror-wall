@@ -8,7 +8,8 @@ namespace MirrorWall.Core.Tests;
 /// Android (CastSecurityTest.kt) tests use the same values, so the three apps agree byte for byte.</summary>
 public class CastSecurityTests
 {
-    private static byte[] Hex(string text) => Convert.FromHexString(text);
+    private static byte[] Hex(string text) => Enumerable.Range(0, text.Length / 2)
+        .Select(i => Convert.ToByte(text.Substring(2 * i, 2), 16)).ToArray();
 
     private static readonly byte[] PhoneStatic = Hex("04bd7c73b88b2e9b4ceda62022b2da8be13193a5b56edc26e7df7842e24cd0b5eb0605ada7bda83ac6a2b80d7e314040fa47ff16b83bac85cedb014451bb7ce71a");
     private static readonly byte[] ComputerStaticPrivate = Hex("0a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4e5f60718293a4b5c6d7e8f9");
@@ -41,7 +42,7 @@ public class CastSecurityTests
         var bad = (byte[])PhoneStatic.Clone();
         bad[64] ^= 1;
         Assert.ThrowsAny<CryptographicException>(() => CastSecurity.PublicKey(bad));
-        Assert.ThrowsAny<CryptographicException>(() => CastSecurity.PublicKey(PhoneStatic[..33]));
+        Assert.ThrowsAny<CryptographicException>(() => CastSecurity.PublicKey(PhoneStatic.Take(33).ToArray()));
         using var fresh = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         var bytes = CastSecurity.PublicKeyBytes(fresh);
         Assert.Equal(bytes, CastSecurity.PublicKeyBytes(CastSecurity.PublicKey(bytes)));
@@ -149,7 +150,7 @@ public class CastSecurityTests
     [Fact]
     public void AnOlderHelloHasNoKeys()
     {
-        var json = Encoding.UTF8.GetString(new CastMessage.Hello(new CastHello("a", "b", "c")).Encoded().AsSpan(5));
+        var json = Encoding.UTF8.GetString(new CastMessage.Hello(new CastHello("a", "b", "c")).Encoded().Skip(5).ToArray());
         Assert.DoesNotContain("secure", json);
     }
 }

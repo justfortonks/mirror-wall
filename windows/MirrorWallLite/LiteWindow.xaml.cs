@@ -32,7 +32,7 @@ public partial class LiteWindow : Window
         if (selfTest) TestLog.Pin = identity.Pin;
         InitializeComponent();
         this.selfTest = selfTest;
-        ReceiverName.Text = identity.Name;
+        ReceiverName.Text = AndroidReceiverName.Text = identity.Name;
         var version = Assembly.GetExecutingAssembly().GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
         string tag = version.Split('+')[0];
         VersionLabel.Text = tag.Replace("-beta.", " beta ");
@@ -59,7 +59,7 @@ public partial class LiteWindow : Window
 
     public void Start()
     {
-        deadline = Clock.Now + 40;
+        deadline = Clock.Now + 75;
         timer.Start();
         StartReceiver(false);
     }
@@ -93,6 +93,7 @@ public partial class LiteWindow : Window
                         StartReceiver(connection.State != LiteState.Waiting);
                     else Fail($"The receiver stopped (exit code {code}).");
                 });
+            StartCast();
             Refresh();
         }
         catch (Exception error)
@@ -105,7 +106,6 @@ public partial class LiteWindow : Window
     {
         if (selfTest)
         {
-            if (testingMedia) return;
             if (line.Contains("Missing GStreamer element") || line.Contains("gst_parse_launch failed"))
             {
                 Fail("GStreamer could not build the H.264 RTP pipeline.");
@@ -113,16 +113,10 @@ public partial class LiteWindow : Window
             }
             socketReady |= line.Contains("Initialized server socket");
             advertised |= line.Contains("register_dnssd");
-            if (socketReady && advertised && receiver?.Running == true && Clock.Now < deadline)
+            if (!testingMedia && socketReady && advertised && receiver?.Running == true && Clock.Now < deadline)
             {
                 testingMedia = true;
-                TestLog.Write("Receiver ready. Decoding H.264.");
-                try
-                {
-                    MediaSelfTest.Decode(renderer);
-                    Dispatcher.InvokeAsync(CheckMedia, DispatcherPriority.Background);
-                }
-                catch (Exception error) { Fail(error.Message); }
+                Dispatcher.InvokeAsync(RunSelfTest, DispatcherPriority.Background);
             }
             return;
         }
@@ -133,25 +127,14 @@ public partial class LiteWindow : Window
                 StartReceiver(connection.State == LiteState.Disconnected);
             return;
         }
-        if (message == null) return;
+        if (message != null) ApplyReceiverEvent(message);
+    }
+
+    private void ApplyReceiverEvent(UxPlayEvent message)
+    {
         var before = connection.State;
         if (connection.Apply(message, Clock.Now)) StartReceiver(true);
         else if (before != connection.State) Refresh();
-    }
-
-    private void CheckMedia()
-    {
-        if (stopped) return;
-        try
-        {
-            MediaSelfTest.CheckPicture(renderer);
-            TestLog.Write("Decoded red bitmap. Recording synthetic frames.");
-            MediaSelfTest.Record(temp!, TestLog.Write);
-            if (receiver?.Running != true) throw new InvalidOperationException("Receiver exited during media test.");
-            Passed = true;
-        }
-        catch (Exception error) { Fail(error.Message); return; }
-        Close();
     }
 
     // The linked renderer owns the decoded pixels. Only post state changes to the UI
@@ -165,20 +148,7 @@ public partial class LiteWindow : Window
             if (run != generation) return;
             try
             {
-                foreach (var frame in packets.Push(packet))
-                {
-                    double arrival = Clock.Now;
-                    if (frame.Codec != VideoCodec.H264 || !renderer.Render(frame, arrival)) continue;
-                    Dispatcher.InvokeAsync(() =>
-                    {
-                        if (run != generation) return;
-                        bool first = !connection.HasPicture;
-                        var before = connection.State;
-                        connection.Picture(arrival);
-                        if (before != connection.State) Refresh();
-                        if (first && armed) BeginFile();
-                    }, DispatcherPriority.Background);
-                }
+                foreach (var frame in packets.Push(packet)) Render(frame, run);
             }
             catch (Exception error)
             {
@@ -187,20 +157,37 @@ public partial class LiteWindow : Window
         }
     }
 
+    // Both transports call this under streamGate, on their own reading thread.
+    private void Render(VideoFrame frame, int run)
+    {
+        double arrival = Clock.Now;
+        if (frame.Codec != VideoCodec.H264 || !renderer.Render(frame, arrival)) return;
+        Dispatcher.InvokeAsync(() =>
+        {
+            if (run != generation) return;
+            bool first = !connection.HasPicture;
+            var before = connection.State;
+            connection.Picture(arrival);
+            if (before != connection.State) Refresh();
+            if (first && armed) BeginFile();
+        }, DispatcherPriority.Background);
+    }
+
     private void Tick()
     {
         double now = Clock.Now;
-        if (selfTest)
+        if (selfTest && now >= deadline)
         {
-            if (now >= deadline) Fail($"Timed out (socket ready={socketReady}, DNS-SD={advertised}, media started={testingMedia}).");
+            Fail($"Timed out (socket ready={socketReady}, DNS-SD={advertised}, media started={testingMedia}, Cast={listing?.Diagnostic}).");
             return;
         }
         if (connection.State != LiteState.Failed && connection.Silent(now))
         {
-            StartReceiver(true);
+            if (casting is { } phone) phone.Close();
+            else StartReceiver(true);
             return;
         }
-        if (connection.Waiting && !checking && now >= nextCheck)
+        if (!selfTest && connection.Waiting && !checking && now >= nextCheck)
         {
             nextCheck = now + 4;
             CheckFirewall(generation);
@@ -219,10 +206,20 @@ public partial class LiteWindow : Window
     private void Refresh()
     {
         LiteState state = connection.State;
-        Standby.Visibility = VisibleWhen(connection.Waiting);
-        Heading.Text = state == LiteState.Disconnected ? "iPhone disconnected" : "Show your iPhone here";
+        // An iPhone can claim the slot before an Android phone finishes pairing.
+        if (!connection.Waiting && pairing is { } pending)
+        {
+            pairing = null;
+            ClearPrompt();
+            pending.Refuse(BusyReason());
+        }
+        UpdateListing();
+        bool showingCode = PairDigits.Text.Length != 0;
+        Pairing.Visibility = VisibleWhen(showingCode);
+        Standby.Visibility = VisibleWhen(connection.Waiting && !showingCode);
+        Heading.Text = state == LiteState.Disconnected ? "Phone disconnected" : "Show your phone here";
         Digits.Text = string.Join(" ", identity.Pin.ToCharArray());
-        Hint.Visibility = VisibleWhen(connection.ShowHint(Clock.Now, allowed));
+        Hint.Visibility = VisibleWhen(!showingCode && connection.ShowHint(Clock.Now, allowed));
         Connecting.Visibility = VisibleWhen(state == LiteState.Connecting);
         Failure.Visibility = VisibleWhen(state == LiteState.Failed);
         Paused.Visibility = VisibleWhen(state == LiteState.Paused);
@@ -237,6 +234,7 @@ public partial class LiteWindow : Window
     private void Fail(string reason)
     {
         if (selfTest) TestLog.Write("Failed: " + reason);
+        StopCast();
         StopReceiver();
         connection.Fail();
         Reason.Text = reason.Replace("\r\n", " ").Replace('\r', ' ').Replace('\n', ' ');
@@ -260,6 +258,7 @@ public partial class LiteWindow : Window
         if (stopped) return;
         stopped = true;
         timer.Stop();
+        StopCast();
         StopReceiver();
         renderer.Dispose();
         if (temp != null) DeleteTemp(temp);
