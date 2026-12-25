@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
@@ -81,12 +82,22 @@ internal sealed class StageController : IStageHost
 
     private void WatchSlots()
     {
+        foreach (var slot in watchedSlots.Where(slot => !store.Slots.Contains(slot)).ToList())
+        {
+            slot.PropertyChanged -= SlotChanged;
+            slot.Renderer.PropertyChanged -= SlotPictureChanged;
+            watchedSlots.Remove(slot);
+        }
         foreach (var slot in store.Slots.Where(slot => watchedSlots.Add(slot)).ToList())
         {
-            slot.PropertyChanged += (_, _) => ScheduleSync();
-            slot.Renderer.PropertyChanged += (_, _) => Changed?.Invoke();
+            slot.PropertyChanged += SlotChanged;
+            slot.Renderer.PropertyChanged += SlotPictureChanged;
         }
     }
+
+    private void SlotChanged(object? sender, PropertyChangedEventArgs e) => ScheduleSync();
+
+    private void SlotPictureChanged(object? sender, PropertyChangedEventArgs e) => Changed?.Invoke();
 
     /// <summary>After the change has settled, as the Mac app does: a slot's change often comes in a run.</summary>
     private void ScheduleSync()

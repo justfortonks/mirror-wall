@@ -210,7 +210,8 @@ internal sealed class MainWindow : Window
     {
         foreach (var slot in store.Slots)
         {
-            yield return Menus.Item($"{slot.Name} in Own Window", () => store.OpenOwnWindow(slot), isChecked: store.IsPoppedOut(slot));
+            int id = slot.Id;
+            yield return Menus.Item($"{slot.Name} in Own Window", () => store.OpenOwnWindow(id), isChecked: store.IsPoppedOut(slot));
         }
         if (focusedSlotId != null)
         {

@@ -58,7 +58,8 @@ internal sealed class TrayIcon : IDisposable
         menu.Items.Clear();
         foreach (var slot in store.Slots.ToList())
         {
-            menu.Items.Add($"{Dot(slot)} {slot.Name}: {Status(slot)}", null, (_, _) => Later(() => store.OpenOwnWindow(slot)));
+            int id = slot.Id;
+            menu.Items.Add($"{Dot(slot)} {slot.Name}: {Status(slot)}", null, (_, _) => Later(() => store.OpenOwnWindow(id)));
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Show Stage", null, (_, _) => Later(store.ShowStage));

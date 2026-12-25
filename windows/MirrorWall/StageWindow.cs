@@ -502,7 +502,8 @@ internal sealed class StageWindow : Window
         string.Join(";", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.IsPictureStuck},{slot.ShowsPicture},{slot.RecordingSince != null},{Model.PhoneIsShown(slot.Id.ToString())}")),
         string.Join(";", Model.Scenes.Select(scene => $"{scene.Id},{scene.Name},{scene.IsLocked}")),
         $"{Model.CurrentSceneId},{Model.DiffersFromLockedScene}",
-        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden}")),
+        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item =>
+            $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden},{item.Kind == StageSourceKind.Window && Controller.WindowSource(item)?.IsMinimized == true}")),
         $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut}");
 
     private void RebuildControls()

@@ -49,7 +49,8 @@ internal sealed class SlotStore : Observable
         // After the slots, which decide which phones are on the Stage.
         Stage.Attach();
         Save();
-        UpdateWindowTitles(); // also starts the OBS feeds that were on
+        var titles = WindowTitles;
+        foreach (var slot in Slots.Where(WantsObsFeed)) SetSlotObsFeed(slot, true, titles[slot.Id]);
     }
 
     /// <summary>What's on the Stage: phones, windows and cameras, their arrangement and the scenes.</summary>
@@ -390,12 +391,14 @@ internal sealed class SlotStore : Observable
         if (UxPlayPath != null) slot.Start(UxPlayPath);
         Save();
         UpdateWindowTitles();
+        if (WantsObsFeed(slot)) SetSlotObsFeed(slot, true, WindowTitles[slot.Id]);
         Changed(nameof(CanAddSlot));
         UpdateKeepAwake();
     }
 
     public void Remove(Slot slot)
     {
+        LogWindow.CloseFor(slot);
         CloseOwnWindow(slot);
         slot.SetObsFeed(false, "");
         slot.Shutdown();
@@ -587,6 +590,11 @@ internal sealed class SlotStore : Observable
         Changed(nameof(IsPoppedOut));
     }
 
+    public void OpenOwnWindow(int id)
+    {
+        if (Slots.FirstOrDefault(slot => slot.Id == id) is { } slot) OpenOwnWindow(slot);
+    }
+
     // MARK: Stage
 
     public void ShowStage()
@@ -676,12 +684,11 @@ internal sealed class SlotStore : Observable
         {
             if (titles.TryGetValue(id, out var title) && window.Title != title) window.Title = title;
         }
-        foreach (var slot in Slots.Where(WantsObsFeed))
+        foreach (var slot in Slots.Where(slot => slot.SendsToObs))
         {
             if (titles.TryGetValue(slot.Id, out var title) && slot.ObsFeedName != title)
             {
-                slot.SetObsFeed(true, title);
-                SendStandbyToObs(slot);
+                SetSlotObsFeed(slot, true, title);
             }
         }
     }
@@ -691,29 +698,57 @@ internal sealed class SlotStore : Observable
 
     /// <summary>Turns a slot's OBS feed (Spout) on or off. Remembered per slot, as a choice of its
     /// own only when it differs from the setting for all slots.</summary>
-    public void SetObsFeed(Slot slot, bool on)
+    public void SetObsFeed(Slot slot, bool on, Window owner)
     {
-        bool started = slot.SetObsFeed(on, WindowTitles.GetValueOrDefault(slot.Id, $"MacMirror-{slot.Name}"));
-        slot.RememberObsFeed(started && on != settings.ObsFeedForAllSlots ? (bool?)on : null);
+        if (!Slots.Contains(slot)) return;
+        slot.RememberObsFeed(on != settings.ObsFeedForAllSlots ? (bool?)on : null);
         Save();
-        SendStandbyToObs(slot);
+        SetSlotObsFeed(slot, on, WindowTitles[slot.Id], on ? ObsFeedNotice(owner) : null);
     }
 
     /// <summary>Turns every slot's OBS feed on or off, including slots added later. A slot's own
     /// menu can still change it afterwards.</summary>
-    public void SetObsFeedForAllSlots(bool on)
+    public void SetObsFeedForAllSlots(bool on, Window owner)
     {
         if (on == settings.ObsFeedForAllSlots) return;
         settings.ObsFeedForAllSlots = on;
         var titles = WindowTitles;
+        var started = on ? ObsFeedNotice(owner) : null;
         foreach (var slot in Slots)
         {
             slot.RememberObsFeed(null);
-            slot.SetObsFeed(on, titles.GetValueOrDefault(slot.Id, $"MacMirror-{slot.Name}"));
-            SendStandbyToObs(slot);
+            SetSlotObsFeed(slot, on, titles[slot.Id], started);
         }
         Save();
         Changed(nameof(ObsFeedForAllSlots));
+    }
+
+    private void SetSlotObsFeed(Slot slot, bool on, string title, Action<string?>? started = null)
+    {
+        slot.SetObsFeed(on, title, started);
+        SendStandbyToObs(slot);
+    }
+
+    /// <summary>One warning and one plugin check per request, even when starting several slots.</summary>
+    private static Action<string?> ObsFeedNotice(Window owner)
+    {
+        bool warned = false, checkedPlugin = false;
+        return error =>
+        {
+            if (error == null)
+            {
+                if (checkedPlugin) return;
+                checkedPlugin = true;
+                ObsSpoutPlugin.CheckWhenFeedTurnedOn(owner);
+                return;
+            }
+            if (warned) return;
+            warned = true;
+            const string title = "Send to OBS (Spout)";
+            string text = $"Mirror Wall couldn't start a Spout feed.\n\n{error}";
+            if (owner.IsVisible) MessageBox.Show(owner, text, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            else MessageBox.Show(text, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+        };
     }
 
     public void SetReopensOwnWindows(bool on)

@@ -408,8 +408,8 @@ internal sealed class Slot : Observable
     // MARK: OBS feed
 
     /// <summary>Sends the slot's picture to OBS through Spout, under <paramref name="name"/>, or
-    /// stops. Returns false if the feed couldn't start (no Spout in this build).</summary>
-    public bool SetObsFeed(bool on, string name)
+    /// stops. Reports the result of a new sender to <paramref name="started"/>, if supplied.</summary>
+    public void SetObsFeed(bool on, string name, Action<string?>? started = null)
     {
         if (on)
         {
@@ -417,7 +417,18 @@ internal sealed class Slot : Observable
             {
                 spoutFeed.Name = name;
             }
-            else if (SpoutFeed.Create(name) is { } feed)
+            else if (SpoutFeed.Create(name, (sender, error) =>
+            {
+                if (spoutFeed != sender) return;
+                if (error != null)
+                {
+                    spoutFeed = null;
+                    Renderer.OnShow = null;
+                    ObsFeedChanged();
+                    Append($"Couldn't start a Spout feed: {error.ReplaceLineEndings(" ")}");
+                }
+                started?.Invoke(error);
+            }) is { } feed)
             {
                 spoutFeed = feed;
                 feed.PassesFrames = CarriesPhoneFrames;
@@ -431,7 +442,7 @@ internal sealed class Slot : Observable
             }
             else
             {
-                return false;
+                return;
             }
         }
         else
@@ -440,9 +451,13 @@ internal sealed class Slot : Observable
             spoutFeed?.Stop();
             spoutFeed = null;
         }
+        ObsFeedChanged();
+    }
+
+    private void ObsFeedChanged()
+    {
         Changed(nameof(SendsToObs));
         Changed(nameof(ObsFeedName));
-        return true;
     }
 
     /// <summary>Remembers this slot's own OBS feed choice; null follows the setting for all slots.</summary>
@@ -959,7 +974,8 @@ internal sealed class Slot : Observable
             var now = DateTime.Now;
             // A new day: start a new file, so History holds one file per slot per day.
             if (logFile != null && now.Date != logFileDay) OpenLogFile();
-            logFile?.WriteLine(now.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " " + line);
+            try { logFile?.WriteLine(now.ToString("yyyy-MM-dd HH:mm:ss.fff", System.Globalization.CultureInfo.InvariantCulture) + " " + line); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
             // The receiver's once-a-second counts go to the file only, so they don't crowd the log window.
             if (!line.Contains("Mirror Wall receiver counts:"))
             {
@@ -1139,8 +1155,7 @@ internal sealed class Slot : Observable
     /// 30 days.</summary>
     private void OpenLogFile()
     {
-        logFile?.Dispose();
-        logFile = null;
+        CloseLogFile();
         try
         {
             Directory.CreateDirectory(AppPaths.Logs);
@@ -1149,12 +1164,21 @@ internal sealed class Slot : Observable
             // Earlier versions kept only the log before last, under this name.
             LogHistory.Archive(Path.Combine(AppPaths.Logs, $"slot-{Config.Id}.previous.log"), Config.Id, history);
             LogHistory.Archive(path, Config.Id, history);
-            logFile = new StreamWriter(path, append: false) { AutoFlush = true };
+            logFile = new StreamWriter(path, append: false);
+            logFile.AutoFlush = true;
             logFileDay = DateTime.Today;
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
         {
+            CloseLogFile();
         }
+    }
+
+    private void CloseLogFile()
+    {
+        try { logFile?.Dispose(); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
+        logFile = null;
     }
 
     private void ProcessExited(int status)
@@ -1195,7 +1219,6 @@ internal sealed class Slot : Observable
         listing?.Dispose();
         listing = null;
         Renderer.Dispose();
-        logFile?.Dispose();
-        logFile = null;
+        CloseLogFile();
     }
 }

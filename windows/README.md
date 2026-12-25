@@ -125,8 +125,9 @@ the PC's graphics card through FFmpeg's Direct3D 11 video decoding (`VideoDecode
 the picture is copied back to memory and turned into BGRA as before, since the tile, the OBS feed and the
 recording all take BGRA pixels. Where the card has no decoder for a stream, FFmpeg decodes it on the
 processor, and a card that stops mid-stream is replaced by a processor decoder caught up on the frames
-since the last keyframe (`HardwareDecodeWatch` and `FrameReplay` in `MirrorCore` decide when). The slot's
-log says which is in use; Stats for Nerds has a **Decoder** row. Turn off **Decode video on the GPU** in
+since the last keyframe (`HardwareDecodeWatch` and `FrameReplay` in `MirrorCore` decide when). If those
+frames weren't all kept, the slot shows **Picture stuck** until the next keyframe. The slot's log says
+which decoder is in use. Stats for Nerds has a **Decoder** row. Turn off **Decode video on the GPU** in
 Settings › General › Video to decode on the processor alone. Builds are numbered 0.&lt;commit count&gt;,
 like the Mac's; Help › About shows the commit and date.
 
