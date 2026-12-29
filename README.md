@@ -74,6 +74,16 @@ Recordings contain video only. A reconnection starts a new recording file; rotat
 
 For how each feature behaves in detail, see [Mirror Wall in detail](docs/details.md).
 
+## Switch scenes from a Stream Deck
+
+On a Mac or Windows PC with Stream Deck 7.1 or later, open `MirrorWall.streamDeckPlugin` to install
+the plugin. In Mirror Wall, turn on **Settings › Wall & Stage › Stream Deck**. Add **Mirror Wall ›
+Scene** to a key and pick one of your Stage scenes. The key opens the Stage if needed and lights up
+while that scene is showing.
+
+To build the plugin from source, use Node.js 24 and run `npm ci && npm run pack` in
+`stream-deck/`. The installer is at `stream-deck/dist/MirrorWall.streamDeckPlugin`.
+
 ## Optional OBS output
 
 Each slot can publish video directly through **Syphon on macOS** or **Spout on Windows**, without opening a separate window.

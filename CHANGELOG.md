@@ -5,6 +5,11 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: switch scenes from a Stream Deck (Mac and Windows)
+
+- Add a **Scene** key to open or switch to a Mirror Wall Stage scene. The key lights up while the
+  scene is showing, and its title follows the scene's name.
+
 ## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
 
 - If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says

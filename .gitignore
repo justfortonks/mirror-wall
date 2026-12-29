@@ -13,3 +13,8 @@ windows/**/obj/
 windows/dist/
 android/.gradle/
 android/local.properties
+stream-deck/node_modules/
+stream-deck/dist/
+stream-deck/*.sdPlugin/bin/
+stream-deck/*.sdPlugin/logs/
+stream-deck/**/*.log

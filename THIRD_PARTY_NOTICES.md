@@ -110,3 +110,15 @@ Mirror Wall Cast (`android/`) is covered by the same licence. To scan a slot's o
 uses Google's code scanner, `com.google.android.gms:play-services-code-scanner` 16.1.0, which runs
 inside Google Play services on the phone and is covered by Google's own terms. It is the only
 library the app adds to the Android and Kotlin ones it is built with.
+
+## The Stream Deck plugin
+
+The [Mirror Wall Stream Deck plugin](stream-deck/) is covered by the same licence. It bundles the
+[Elgato Stream Deck SDK](https://github.com/elgatosf/streamdeck) (`@elgato/streamdeck`),
+`@elgato/utils`, `@elgato/schemas` and `@streamdeck/core` (MIT), as well as
+[ws](https://github.com/websockets/ws) (MIT), [Zod](https://github.com/colinhacks/zod) (MIT) and
+[tslib](https://github.com/microsoft/tslib) (0BSD).
+
+The property inspector includes [SDPI Components 4.0.1](https://github.com/geekyeggo/sdpi-components/tree/v4.0.1)
+(MIT), which bundles [Lit](https://github.com/lit/lit), including `@lit-labs/task` (BSD 3-clause).
+The plugin carries the full [third-party licence texts](stream-deck/com.justfortonks.mirrorwall.sdPlugin/THIRD_PARTY_NOTICES.txt).
