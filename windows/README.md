@@ -116,9 +116,9 @@ app, nothing here depends on a signature), so SmartScreen may warn on a first do
    `windows/receiver/uxplay-windows.patch`, then packages it with the GStreamer plugins and the
    libraries it needs (`windows/receiver/build-uxplay.sh`), and starts two receivers to check they
    come up (`smoke-test.ps1`).
-2. **app**: runs the stream logic's tests, builds `MirrorSpout.dll` (Spout2's SpoutDX, wrapped in
-   `windows/MirrorSpout`), publishes the app with .NET's runtime included, puts the receiver in
-   its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup.
+2. **app**: runs the stream logic and WPF settings change tests, builds `MirrorSpout.dll`
+   (Spout2's SpoutDX, wrapped in `windows/MirrorSpout`), publishes the app with .NET's runtime
+   included, puts the receiver in its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup.
 
 The app decodes and records with the FFmpeg libraries that come with the receiver. Decoding goes to
 the PC's graphics card through FFmpeg's Direct3D 11 video decoding (`VideoDecoder.cs`): the card decodes,

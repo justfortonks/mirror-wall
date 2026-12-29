@@ -80,6 +80,9 @@ jobs:
       - name: Test the stream logic
         run: dotnet test windows/MirrorCore.Tests
 
+      - name: Test WPF settings changes
+        run: dotnet test windows/MirrorWall.WpfTests --logger "console;verbosity=detailed"
+
       # The OBS feed's sender: Spout2's SpoutDX, wrapped in a small DLL the app calls.
       - name: Build MirrorSpout.dll
         shell: pwsh
