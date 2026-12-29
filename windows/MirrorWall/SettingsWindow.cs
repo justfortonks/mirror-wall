@@ -144,7 +144,9 @@ internal sealed class SettingsWindow : Window
         var streamDeck = new CheckBox { Content = "Enable Stream Deck Support", IsChecked = store.StreamDeckEnabled || setup.Waiting };
         streamDeck.Click += (_, _) =>
         {
-            setup.SetEnabled(this, streamDeck.IsChecked == true);
+            bool on = streamDeck.IsChecked == true;
+            streamDeck.IsChecked = store.StreamDeckEnabled || setup.Waiting; // Not on until the pop-up is answered.
+            setup.SetEnabled(this, on);
             streamDeck.IsChecked = store.StreamDeckEnabled || setup.Waiting;
         };
         content.Children.Add(streamDeck);

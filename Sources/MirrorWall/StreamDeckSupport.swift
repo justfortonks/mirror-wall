@@ -9,7 +9,6 @@ final class StreamDeckSupport: ObservableObject {
 
     private let control: StreamDeckControl
     private var attempt: UUID?
-    private var opening = false
     private var pollTask: Task<Void, Never>?
 
     init(control: StreamDeckControl) {
@@ -22,7 +21,7 @@ final class StreamDeckSupport: ObservableObject {
             control.setEnabled(false)
             return
         }
-        guard !control.enabled, !prompting, !opening, !install.isWaiting else { return }
+        guard !control.enabled, !prompting, !install.isWaiting else { return }
         install.cancel()
         prompting = true
         defer { prompting = false }
@@ -85,14 +84,11 @@ final class StreamDeckSupport: ObservableObject {
     private func open(_ plugin: URL, with app: URL, version: StreamDeckSetup.Version) {
         let id = UUID()
         attempt = id
-        opening = true
         install.begin(version: version, now: ProcessInfo.processInfo.systemUptime)
         NSWorkspace.shared.open([plugin], withApplicationAt: app, configuration: .init()) { [weak self] app, error in
             let opened = app != nil && error == nil
             DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                self.opening = false
-                guard self.attempt == id, !opened else { return }
+                guard let self, self.attempt == id, !opened else { return }
                 self.cancel()
                 let alert = NSAlert()
                 alert.messageText = "Mirror Wall couldn't open the Stream Deck plugin."
@@ -108,8 +104,7 @@ final class StreamDeckSupport: ObservableObject {
                 catch { return }
                 guard let self, self.attempt == id else { return }
                 var next = self.install
-                let installed = self.opening ? nil : Self.installedPlugin()
-                let ready = next.poll(installed: installed, now: ProcessInfo.processInfo.systemUptime)
+                let ready = next.poll(installed: Self.installedPlugin(), now: ProcessInfo.processInfo.systemUptime)
                 if ready { self.control.setEnabled(true) }
                 if next != self.install { self.install = next }
                 if !next.isWaiting {
