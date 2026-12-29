@@ -352,7 +352,7 @@ private struct StreamDeckSettings: View {
 
     var body: some View {
         Section {
-            Toggle("Let a Stream Deck switch scenes", isOn: Binding(
+            Toggle("Enable Stream Deck Support", isOn: Binding(
                 get: { control.enabled },
                 set: { control.setEnabled($0) }
             ))

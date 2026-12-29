@@ -140,7 +140,7 @@ internal sealed class SettingsWindow : Window
         Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
         Header("Stream Deck");
-        var streamDeck = new CheckBox { Content = "Let a Stream Deck switch scenes", IsChecked = store.StreamDeckEnabled };
+        var streamDeck = new CheckBox { Content = "Enable Stream Deck Support", IsChecked = store.StreamDeckEnabled };
         streamDeck.Click += (_, _) => store.SetStreamDeckEnabled(streamDeck.IsChecked == true);
         content.Children.Add(streamDeck);
         if (store.StreamDeckFailed)
