@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import os
 import XCTest
 @testable import MirrorCore
 
@@ -12,7 +13,10 @@ final class StreamDeckServerTests: XCTestCase {
         server.update(.init(scenes: [
             .init(id: secondID, name: "Zoom"),
             .init(id: firstID, name: "Écran\n2")
-        ], current: firstID, stageOpen: true))
+        ], current: firstID, stageOpen: true, slots: [
+            .init(id: 4, name: "Back", showing: true, recording: false, problem: false),
+            .init(id: 1, name: "Front", showing: false, recording: true, problem: true)
+        ]))
         let discovery = try start(server, file)
         let client = try connect(discovery)
         let state = try client.message()
@@ -24,6 +28,12 @@ final class StreamDeckServerTests: XCTestCase {
             ["id": secondID.uuidString.lowercased(), "name": "Zoom"],
             ["id": firstID.uuidString.lowercased(), "name": "Écran\n2"]
         ])
+        let slots = try XCTUnwrap(state["slots"] as? [[String: Any]])
+        XCTAssertEqual(slots.map { $0["id"] as? Int }, [4, 1])
+        XCTAssertEqual(slots.map { $0["name"] as? String }, ["Back", "Front"])
+        XCTAssertEqual(slots.map { $0["showing"] as? Bool }, [true, false])
+        XCTAssertEqual(slots.map { $0["recording"] as? Bool }, [false, true])
+        XCTAssertEqual(slots.map { $0["problem"] as? Bool }, [false, true])
     }
 
     func testHelloRefusalsDeliverErrorBeforeClosing() throws {
@@ -66,7 +76,9 @@ final class StreamDeckServerTests: XCTestCase {
 
     func testSplitAndJoinedLinesAndSwitchResultsStayInOrder() throws {
         let knownID = firstID
-        let (server, file) = try makeServer { id, reply in reply(id == knownID) }
+        let (server, file) = try makeServer { command, reply in
+            reply(command == .switchScene(knownID) ? .ok : .error(.unknownScene))
+        }
         let discovery = try start(server, file)
         let client = try StreamDeckSocket(port: discovery.port)
         let greeting = hello(discovery.token)
@@ -94,6 +106,7 @@ final class StreamDeckServerTests: XCTestCase {
         XCTAssertTrue(initial["current"] is NSNull)
         XCTAssertEqual(initial["stageOpen"] as? Bool, false)
         XCTAssertEqual(initial["scenes"] as? [[String: String]], [])
+        XCTAssertEqual((initial["slots"] as? [[String: Any]])?.count, 0)
 
         let one = StreamDeckProtocol.Scene(id: firstID, name: "A")
         let two = StreamDeckProtocol.Scene(id: secondID, name: "B")
@@ -112,7 +125,9 @@ final class StreamDeckServerTests: XCTestCase {
 
     func testMaximumRequestIntegerRoundTrips() throws {
         let knownID = firstID
-        let (server, file) = try makeServer { id, reply in reply(id == knownID) }
+        let (server, file) = try makeServer { command, reply in
+            reply(command == .switchScene(knownID) ? .ok : .error(.unknownScene))
+        }
         let client = try connect(start(server, file))
         XCTAssertEqual(try client.message()["type"] as? String, "state")
         let request = Int32.max
@@ -135,13 +150,154 @@ final class StreamDeckServerTests: XCTestCase {
         }
     }
 
+    func testSlotChangesArePushedAndDeduplicated() throws {
+        let (server, file) = try makeServer()
+        let client = try connect(start(server, file))
+        XCTAssertEqual(try client.message()["type"] as? String, "state")
+
+        let one = StreamDeckProtocol.Slot(id: 1, name: "One", showing: false, recording: false, problem: false)
+        let two = StreamDeckProtocol.Slot(id: 2, name: "Two", showing: true, recording: true, problem: false)
+        let changes = [
+            [one], [one, two], [two, one], [two],
+            [.init(id: 2, name: "Renamed", showing: true, recording: true, problem: false)],
+            [.init(id: 2, name: "Renamed", showing: false, recording: true, problem: false)],
+            [.init(id: 2, name: "Renamed", showing: false, recording: true, problem: true)],
+            [.init(id: 2, name: "Renamed", showing: false, recording: false, problem: true)],
+            []
+        ]
+        for slots in changes {
+            let state = StreamDeckProtocol.State(scenes: [], current: nil, stageOpen: false, slots: slots)
+            server.update(state)
+            let message = try client.message()
+            XCTAssertEqual(message["type"] as? String, "state")
+            let encoded = try XCTUnwrap(message["slots"] as? [[String: Any]])
+            XCTAssertEqual(encoded.map { $0["id"] as? Int }, slots.map(\.id))
+            XCTAssertEqual(encoded.map { $0["name"] as? String }, slots.map(\.name))
+            XCTAssertEqual(encoded.map { $0["showing"] as? Bool }, slots.map(\.showing))
+            XCTAssertEqual(encoded.map { $0["recording"] as? Bool }, slots.map(\.recording))
+            XCTAssertEqual(encoded.map { $0["problem"] as? Bool }, slots.map(\.problem))
+        }
+        server.update(.init(scenes: [], current: nil, stageOpen: false, slots: []))
+        XCTAssertFalse(try client.isReadable(within: 150))
+    }
+
+    func testRecordAndScreenshotCommandsAndResults() throws {
+        let commands: [(String, StreamDeckProtocol.Command, StreamDeckProtocol.Outcome, String?)] = [
+            (#""type":"record","slot":null,"on":true"#, .record(.all, on: true), .ok, nil),
+            (#""type":"record","slot":null,"on":false"#, .record(.all, on: false), .ok, nil),
+            (#""type":"record","sl\u006ft":1,"on":true"#, .record(.one(1), on: true), .ok, nil),
+            (#""type":"record","slot":1,"on":false"#, .record(.one(1), on: false), .ok, nil),
+            (#""type":"record","slot":-1,"on":true"#, .record(.one(-1), on: true), .error(.unknownSlot), "unknown-slot"),
+            (#""type":"screenshot","slot":null"#, .screenshot(.all), .ok, nil),
+            (#""type":"screenshot","slot":1"#, .screenshot(.one(1)), .ok, nil),
+            (#""type":"screenshot","slot":3"#, .screenshot(.one(3)), .error(.unknownSlot), "unknown-slot"),
+            (#""type":"screenshot","slot":4"#, .screenshot(.one(4)), .error(.noPicture), "no-picture"),
+            (#""type":"screenshot","slot":5"#, .screenshot(.one(5)), .error(.failed), "failed")
+        ]
+        let next = OSAllocatedUnfairLock(initialState: 0)
+        let (server, file) = try makeServer { command, reply in
+            let index = next.withLock { index in
+                defer { index += 1 }
+                return index
+            }
+            guard commands.indices.contains(index) else { XCTFail("Unexpected command"); return }
+            XCTAssertEqual(command, commands[index].1)
+            reply(commands[index].2)
+        }
+        let client = try connect(start(server, file))
+        XCTAssertEqual(try client.message()["type"] as? String, "state")
+        for (request, test) in commands.enumerated() {
+            try client.write("{\"request\":\(request),\(test.0)}\n")
+            try assertResult(client, request: request, error: test.3)
+        }
+        for slot in ["9223372036854775808", "-9223372036854775809", String(repeating: "9", count: 350)] {
+            try client.write("{\"type\":\"screenshot\",\"request\":20,\"slot\":\(slot)}\n")
+            try assertResult(client, request: 20, error: "unknown-slot")
+        }
+        XCTAssertEqual(next.withLock { $0 }, commands.count)
+    }
+
+    func testInvalidRecordAndScreenshotFieldsAreRefusedBeforeDispatch() throws {
+        let (server, file) = try makeServer { _, _ in XCTFail("Invalid command was dispatched") }
+        let discovery = try start(server, file)
+        for type in ["record", "screenshot"] {
+            for slot in [nil, "1.5", "1.0", "1e0", "1E+0", #""1""#, #""null""#, "true", "false", "{}", "[]"] {
+                let field = slot.map { ",\"slot\":\($0)" } ?? ""
+                try assertBadCommand(discovery, "{\"type\":\"\(type)\",\"request\":1,\"on\":true\(field)}\n")
+            }
+            for request in [nil, "-1", "2147483648", "1.0", "1e0", #""1""#, "true", "null"] {
+                let field = request.map { ",\"request\":\($0)" } ?? ""
+                try assertBadCommand(discovery, "{\"type\":\"\(type)\",\"slot\":null,\"on\":true\(field)}\n")
+            }
+        }
+        for on in [nil, "0", "1", #""true""#, "null", "[]", "{}"] {
+            let field = on.map { ",\"on\":\($0)" } ?? ""
+            try assertBadCommand(discovery, "{\"type\":\"record\",\"request\":1,\"slot\":9223372036854775808\(field)}\n")
+        }
+    }
+
+    func testScreenshotRepliesCanArriveOutOfOrderAndOnlyOnce() throws {
+        let replies = OSAllocatedUnfairLock(initialState: [StreamDeckProtocol.SlotTarget: StreamDeckServer.Reply]())
+        let started = expectation(description: "Both screenshots started")
+        started.expectedFulfillmentCount = 2
+        let (server, file) = try makeServer { command, reply in
+            guard case .screenshot(let target) = command else { XCTFail("Unexpected command"); return }
+            replies.withLock { $0[target] = reply }
+            started.fulfill()
+        }
+        let client = try connect(start(server, file))
+        XCTAssertEqual(try client.message()["type"] as? String, "state")
+        try client.write(#"{"type":"screenshot","request":1,"slot":null}"# + "\n"
+            + #"{"type":"screenshot","request":2,"slot":3}"# + "\n")
+        try client.finishWriting()
+        wait(for: [started], timeout: 2)
+        XCTAssertFalse(try client.isReadable(within: 100))
+        let second = try XCTUnwrap(replies.withLock { $0[.one(3)] })
+        second(.ok)
+        second(.error(.failed))
+        try assertResult(client, request: 2)
+        let first = try XCTUnwrap(replies.withLock { $0[.all] })
+        first(.error(.noPicture))
+        try assertResult(client, request: 1, error: "no-picture")
+        try client.expectClose()
+    }
+
+    func testScreenshotReplyAfterConnectionClosesIsDropped() throws {
+        let pending = OSAllocatedUnfairLock(initialState: Optional<StreamDeckServer.Reply>.none)
+        let started = expectation(description: "Screenshot started")
+        let (server, file) = try makeServer { command, reply in
+            if case .screenshot = command {
+                pending.withLock { $0 = reply }
+                started.fulfill()
+            } else {
+                reply(.ok)
+            }
+        }
+        let discovery = try start(server, file)
+        let client = try connect(discovery)
+        XCTAssertEqual(try client.message()["type"] as? String, "state")
+        try client.write(#"{"type":"screenshot","request":1,"slot":null}"# + "\n")
+        wait(for: [started], timeout: 2)
+        try client.write(#"{"type":"screenshot","request":2}"# + "\n")
+        XCTAssertEqual(try client.message()["error"] as? String, "bad-message")
+        try client.expectClose()
+
+        let replacement = try connect(discovery)
+        XCTAssertEqual(try replacement.message()["type"] as? String, "state")
+        let reply = try XCTUnwrap(pending.withLock { $0 })
+        reply(.ok)
+        try replacement.write(switchLine(request: 1, scene: firstID.uuidString))
+        try assertResult(replacement, request: 1)
+        XCTAssertFalse(try replacement.isReadable(within: 150))
+    }
+
     func testDiscoveryFailureIsReportedAndRetried() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         let file = folder.appendingPathComponent("stream-deck.json", isDirectory: true)
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
         let failed = expectation(description: "Discovery failed")
         let listening = expectation(description: "Retry opened the listener")
-        let server = StreamDeckServer(discoveryURL: file, switchScene: { _, reply in reply(false) }) { status in
+        let server = StreamDeckServer(discoveryURL: file, onCommand: { _, reply in reply(.error(.unknownScene)) }) { status in
             switch status {
             case .failed: failed.fulfill()
             case .listening: listening.fulfill()
@@ -165,7 +321,7 @@ final class StreamDeckServerTests: XCTestCase {
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
         let failed = expectation(description: "Initial attempt and three retries failed")
         failed.expectedFulfillmentCount = 4
-        let server = StreamDeckServer(discoveryURL: file, switchScene: { _, reply in reply(false) }) { status in
+        let server = StreamDeckServer(discoveryURL: file, onCommand: { _, reply in reply(.error(.unknownScene)) }) { status in
             if case .failed = status { failed.fulfill() }
         }
         defer {
@@ -253,7 +409,7 @@ final class StreamDeckServerTests: XCTestCase {
     func testStopKeepsAnotherServersDiscovery() throws {
         let (server, file) = try makeServer()
         let first = try start(server, file)
-        let other = StreamDeckServer(discoveryURL: file, switchScene: { _, reply in reply(false) }, onStatus: { _ in })
+        let other = StreamDeckServer(discoveryURL: file, onCommand: { _, reply in reply(.error(.unknownScene)) }, onStatus: { _ in })
         defer { other.stop() }
         let second = try start(other, file, replacing: first.token)
         server.stop()
@@ -312,12 +468,13 @@ final class StreamDeckServerTests: XCTestCase {
     }
 
     private func makeServer(
-        helloTimeout: TimeInterval = 5, switchScene: @escaping StreamDeckServer.SwitchHandler = { _, reply in reply(false) }
+        helloTimeout: TimeInterval = 5,
+        onCommand: @escaping StreamDeckServer.CommandHandler = { _, reply in reply(.error(.unknownScene)) }
     ) throws -> (StreamDeckServer, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let file = folder.appendingPathComponent("stream-deck.json")
-        let server = StreamDeckServer(discoveryURL: file, helloTimeout: helloTimeout, switchScene: switchScene, onStatus: { _ in })
+        let server = StreamDeckServer(discoveryURL: file, helloTimeout: helloTimeout, onCommand: onCommand, onStatus: { _ in })
         addTeardownBlock {
             server.stop()
             try FileManager.default.removeItem(at: folder)
@@ -353,6 +510,30 @@ final class StreamDeckServerTests: XCTestCase {
 
     private func switchLine(request: Int, scene: String) -> String {
         #"{"type":"switch","request":\#(request),"scene":"\#(scene)"}"# + "\n"
+    }
+
+    private func assertResult(
+        _ client: StreamDeckSocket, request: Int, error: String? = nil,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let result = try client.message()
+        XCTAssertEqual(result["type"] as? String, "result", file: file, line: line)
+        XCTAssertEqual(result["request"] as? Int, request, file: file, line: line)
+        XCTAssertEqual(result["ok"] as? Bool, error == nil, file: file, line: line)
+        XCTAssertEqual(result["error"] as? String, error, file: file, line: line)
+    }
+
+    private func assertBadCommand(
+        _ discovery: StreamDeckProtocol.Discovery, _ input: String,
+        file: StaticString = #filePath, line: UInt = #line
+    ) throws {
+        let client = try connect(discovery)
+        XCTAssertEqual(try client.message()["type"] as? String, "state", file: file, line: line)
+        try client.write(input)
+        let result = try client.message()
+        XCTAssertEqual(result["type"] as? String, "error", input, file: file, line: line)
+        XCTAssertEqual(result["error"] as? String, "bad-message", input, file: file, line: line)
+        try client.expectClose()
     }
 
     private func assertRefusal(
@@ -434,6 +615,10 @@ private final class StreamDeckSocket {
                 sent += count
             }
         }
+    }
+
+    func finishWriting() throws {
+        guard shutdown(fd, SHUT_WR) == 0 else { throw Self.posixError }
     }
 
     func isReadable(within milliseconds: Int32) throws -> Bool {

@@ -9,13 +9,15 @@ using System.Threading.Channels;
 namespace MirrorWall.Core;
 
 /// <summary>The local Stream Deck listener. Its callbacks run off the UI thread.</summary>
+/// <remarks>The command callback returns null on success, or a protocol error code.</remarks>
 public sealed class StreamDeckServer(
-    string discoveryPath, Func<Guid, Task<bool>> switchScene, Action<Exception?> status, TimeSpan? helloDeadline = null)
+    string discoveryPath, Func<StreamDeckCommand, Task<string?>> runCommand, Action<Exception?> status,
+    TimeSpan? helloDeadline = null)
 {
     private const int MaxClients = 8;
     private const int Retries = 3;
     private readonly object gate = new();
-    private byte[] state = StreamDeckProtocol.State(new([], null, false));
+    private byte[] state = StreamDeckProtocol.State(new([], null, false, []));
     private Session? active;
 
     private sealed class Session
@@ -38,7 +40,7 @@ public sealed class StreamDeckServer(
 
     public void Stop()
     {
-        // A switch may still be waiting for the UI thread.
+        // A command may still be waiting for the UI thread.
         Exception? error;
         lock (gate)
         {
@@ -208,14 +210,15 @@ public sealed class StreamDeckServer(
                 {
                     var body = message.RootElement;
                     string type = StreamDeckProtocol.String(body, "type") ?? throw new InvalidDataException();
-                    if (type != "switch") continue;
-                    if (!StreamDeckProtocol.TrySwitch(body, out var request, out var scene)) throw new InvalidDataException();
+                    if (type is not ("switch" or "record" or "screenshot")) continue;
+                    if (!StreamDeckProtocol.TryCommand(body, type, out var request, out var command))
+                        throw new InvalidDataException();
                     lock (gate)
                     {
-                        if (!session.Clients.Contains(client)) return;
+                        if (!session.Clients.Contains(client) || client.Closed) return;
                     }
-                    bool ok = await switchScene(scene).ConfigureAwait(false);
-                    await client.Send(StreamDeckProtocol.Result(request, ok)).ConfigureAwait(false);
+                    // A screenshot can finish after later requests.
+                    _ = Reply(client, request, command);
                 }
             }
         }
@@ -233,6 +236,23 @@ public sealed class StreamDeckServer(
         }
     }
 
+    private async Task Reply(Connection client, int request, StreamDeckCommand? command)
+    {
+        string? error;
+        try
+        {
+            error = command == null ? "unknown-slot" : await runCommand(command).ConfigureAwait(false);
+        }
+        catch (Exception callbackError)
+        {
+            Debug.WriteLine(callbackError);
+            error = "failed";
+        }
+        if (client.Closed) return;
+        try { await client.Send(StreamDeckProtocol.Result(request, error)).ConfigureAwait(false); }
+        catch (Exception) { client.Close(); }
+    }
+
     private sealed class Connection(TcpClient socket)
     {
         private static readonly TimeSpan WriteDeadline = TimeSpan.FromSeconds(2);
@@ -243,14 +263,17 @@ public sealed class StreamDeckServer(
         });
         private byte[]? lastState;
         private bool refused;
+        private int closed;
 
         public bool Authenticated { get; set; }
+        public bool Closed => Volatile.Read(ref closed) != 0;
         public NetworkStream Stream => socket.GetStream();
 
         public void Offer(byte[] state) => updates.Writer.TryWrite(state);
 
         public void Close()
         {
+            if (Interlocked.Exchange(ref closed, 1) != 0) return;
             updates.Writer.TryComplete();
             socket.Dispose();
         }
@@ -272,7 +295,7 @@ public sealed class StreamDeckServer(
             await writing.WaitAsync().ConfigureAwait(false);
             try
             {
-                if (refused) return false;
+                if (refused || Closed) return false;
                 using var deadline = new CancellationTokenSource(WriteDeadline);
                 if (!refusal && updates.Reader.TryRead(out var next) &&
                     (lastState == null || !lastState.AsSpan().SequenceEqual(next)))

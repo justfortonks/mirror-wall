@@ -5,7 +5,16 @@ using System.Text.Json;
 namespace MirrorWall.Core;
 
 public sealed record StreamDeckScene(Guid Id, string Name);
-public sealed record StreamDeckState(IReadOnlyList<StreamDeckScene> Scenes, Guid? Current, bool StageOpen);
+public sealed record StreamDeckSlot(int Id, string Name, bool Showing, bool Recording, bool Problem);
+public sealed record StreamDeckState(IReadOnlyList<StreamDeckScene> Scenes, Guid? Current, bool StageOpen,
+    IReadOnlyList<StreamDeckSlot> Slots);
+
+public abstract record StreamDeckCommand
+{
+    public sealed record Switch(Guid Scene) : StreamDeckCommand;
+    public sealed record Record(int? Slot, bool On) : StreamDeckCommand;
+    public sealed record Screenshot(int? Slot) : StreamDeckCommand;
+}
 
 internal static class StreamDeckProtocol
 {
@@ -38,23 +47,50 @@ internal static class StreamDeckProtocol
             ? null : "unauthorized";
     }
 
-    public static bool TrySwitch(JsonElement message, out int request, out Guid scene)
+    public static bool TryCommand(JsonElement message, string type, out int request, out StreamDeckCommand? command)
     {
         request = default;
-        scene = default;
-        return message.TryGetProperty("request", out var value) && value.ValueKind == JsonValueKind.Number &&
-            value.TryGetInt32(out request) && request >= 0 &&
-            String(message, "scene") is { Length: 36 } id && Guid.TryParseExact(id, "D", out scene);
+        command = null;
+        if (!message.TryGetProperty("request", out var value) || value.ValueKind != JsonValueKind.Number ||
+            !value.TryGetInt32(out request) || request < 0) return false;
+
+        if (type == "switch")
+        {
+            if (String(message, "scene") is not { Length: 36 } id || !Guid.TryParseExact(id, "D", out var scene))
+                return false;
+            command = new StreamDeckCommand.Switch(scene);
+            return true;
+        }
+
+        bool on = false;
+        if (type == "record")
+        {
+            if (!message.TryGetProperty("on", out value) || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
+                return false;
+            on = value.GetBoolean();
+        }
+        if (!message.TryGetProperty("slot", out value)) return false;
+        int? slot = null;
+        if (value.ValueKind != JsonValueKind.Null)
+        {
+            if (value.ValueKind != JsonValueKind.Number) return false;
+            // A whole number outside Int32 is valid but cannot name a slot.
+            if (!value.TryGetInt32(out int id))
+                return value.GetRawText().AsSpan().IndexOfAny('.', 'e', 'E') < 0;
+            slot = id;
+        }
+        command = type == "record" ? new StreamDeckCommand.Record(slot, on) : new StreamDeckCommand.Screenshot(slot);
+        return true;
     }
 
     public static byte[] Discovery(int port, string token) => Line(new { protocol = Version, port, token });
 
     public static byte[] State(StreamDeckState state) =>
-        Line(new { type = "state", protocol = Version, state.Scenes, state.Current, state.StageOpen });
+        Line(new { type = "state", protocol = Version, state.Scenes, state.Current, state.StageOpen, state.Slots });
 
-    public static byte[] Result(int request, bool ok) => ok
-        ? Line(new { type = "result", request, ok })
-        : Line(new { type = "result", request, ok, error = "unknown-scene" });
+    public static byte[] Result(int request, string? error) => error == null
+        ? Line(new { type = "result", request, ok = true })
+        : Line(new { type = "result", request, ok = false, error });
 
     public static byte[] Error(string error) => error == "unsupported-protocol"
         ? Line(new { type = "error", error, protocol = Version })

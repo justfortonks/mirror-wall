@@ -11,7 +11,8 @@ final class StreamDeckControl: ObservableObject {
     private weak var store: SlotStore?
     private var server: StreamDeckServer?
     private var runID: UUID?
-    private var stageWatcher: AnyCancellable?
+    private var stateWatcher: AnyCancellable?
+    private var statePushPending = false
 
     func attach(_ store: SlotStore) {
         self.store = store
@@ -26,7 +27,8 @@ final class StreamDeckControl: ObservableObject {
 
     func stop() {
         runID = nil
-        stageWatcher = nil
+        stateWatcher = nil
+        statePushPending = false
         server?.stop()
         server = nil
         enabled = false
@@ -40,17 +42,11 @@ final class StreamDeckControl: ObservableObject {
         self.runID = runID
         let server = StreamDeckServer(
             discoveryURL: MirrorWallStorage.applicationSupportFolder.appendingPathComponent("stream-deck.json"),
-            switchScene: { [weak self] id, reply in
-                // DispatchQueue.main doesn't drain during a dialog run from a main-queue block.
-                let mainLoop = CFRunLoopGetMain()
-                let modes = [RunLoop.Mode.common.rawValue, RunLoop.Mode.modalPanel.rawValue]
-                CFRunLoopPerformBlock(mainLoop, modes as CFArray) { [weak self] in
-                    MainActor.assumeIsolated {
-                        guard let self, self.runID == runID else { reply(false); return }
-                        reply(self.switchScene(id))
-                    }
+            onCommand: { [weak self] command, reply in
+                performInMainRunLoop { [weak self] in
+                    guard let self, self.runID == runID else { return }
+                    self.handle(command, reply: reply)
                 }
-                CFRunLoopWakeUp(mainLoop)
             },
             onStatus: { [weak self] status in
                 DispatchQueue.main.async {
@@ -63,12 +59,33 @@ final class StreamDeckControl: ObservableObject {
             }
         )
         self.server = server
-        stageWatcher = store.stage.$savedLayouts.map { _ in () }
+        let slotChanges = store.$slots.map { slots in
+            Publishers.MergeMany(slots.map { slot in
+                slot.$state.map { $0 == .live || $0 == .paused }
+                    .combineLatest(slot.$hasPicture)
+                    .map { $0 && $1 }
+                    .removeDuplicates()
+                    .map { _ in () }
+                    .merge(with: slot.$recordingSince.map { $0 != nil }.removeDuplicates().map { _ in () },
+                           slot.$recordingError.map { $0 != nil }.removeDuplicates().map { _ in () })
+            }).prepend(())
+        }.switchToLatest()
+        stateWatcher = store.stage.$savedLayouts.map { _ in () }
             .merge(with: store.stage.$currentLayoutID.map { _ in () })
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] _ in self?.pushState() }
+            .merge(with: slotChanges)
+            .sink { [weak self] _ in self?.scheduleStatePush() }
         pushState()
         server.start()
+    }
+
+    func scheduleStatePush() {
+        guard let runID, !statePushPending else { return }
+        statePushPending = true
+        performInMainRunLoop { [weak self] in
+            guard let self, self.runID == runID else { return }
+            self.statePushPending = false
+            self.pushState()
+        }
     }
 
     func pushState() {
@@ -76,15 +93,64 @@ final class StreamDeckControl: ObservableObject {
         server.update(StreamDeckProtocol.State(
             scenes: store.stage.savedLayouts.map { StreamDeckProtocol.Scene(id: $0.id, name: $0.name) },
             current: store.stage.currentLayoutID,
-            stageOpen: store.isStageOpen
+            stageOpen: store.isStageOpen,
+            slots: store.slots.map {
+                .init(id: $0.id, name: $0.name, showing: $0.showsPicture,
+                      recording: $0.recordingSince != nil, problem: $0.recordingError != nil)
+            }
         ))
     }
 
-    private func switchScene(_ id: UUID) -> Bool {
-        guard let store, let scene = store.stage.savedLayouts.first(where: { $0.id == id }) else { return false }
-        store.stage.apply(scene)
-        if !store.isStageOpen { store.showStage() }
-        pushState()
-        return true
+    private func handle(_ command: StreamDeckProtocol.Command, reply: @escaping StreamDeckServer.Reply) {
+        guard let store else { reply(.error(.failed)); return }
+        switch command {
+        case .switchScene(let id):
+            guard let scene = store.stage.savedLayouts.first(where: { $0.id == id }) else {
+                reply(.error(.unknownScene))
+                return
+            }
+            store.stage.apply(scene)
+            if !store.isStageOpen { store.showStage() }
+            pushState()
+            reply(.ok)
+        case .record(.all, let on):
+            if on { store.startAllRecordings() } else { store.stopAllRecordings() }
+            reply(.ok)
+        case .record(.one(let id), let on):
+            guard let slot = store.slots.first(where: { $0.id == id }) else { reply(.error(.unknownSlot)); return }
+            if on { slot.startRecording() } else { slot.stopRecording() }
+            reply(.ok)
+        case .screenshot(.one(let id)):
+            guard let slot = store.slots.first(where: { $0.id == id }) else { reply(.error(.unknownSlot)); return }
+            slot.takeScreenshot { outcome in
+                switch outcome {
+                case .saved: reply(.ok)
+                case .noPicture: reply(.error(.noPicture))
+                case .failed: reply(.error(.failed))
+                }
+            }
+        case .screenshot(.all):
+            let showing = store.slots.filter(\.showsPicture)
+            guard !showing.isEmpty else { reply(.error(.noPicture)); return }
+            var remaining = showing.count
+            var savedAll = true
+            for slot in showing {
+                slot.takeScreenshot { outcome in
+                    if outcome != .saved { savedAll = false }
+                    remaining -= 1
+                    if remaining == 0 { reply(savedAll ? .ok : .error(.failed)) }
+                }
+            }
+        }
     }
+}
+
+func performInMainRunLoop(_ work: @escaping @MainActor @Sendable () -> Void) {
+    // DispatchQueue.main doesn't drain during a dialog run from a main-queue block.
+    let mainLoop = CFRunLoopGetMain()
+    let modes = [RunLoop.Mode.common.rawValue, RunLoop.Mode.modalPanel.rawValue]
+    CFRunLoopPerformBlock(mainLoop, modes as CFArray) {
+        MainActor.assumeIsolated { work() }
+    }
+    CFRunLoopWakeUp(mainLoop)
 }

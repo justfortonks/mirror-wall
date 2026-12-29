@@ -9,10 +9,12 @@ public final class StreamDeckServer: @unchecked Sendable {
         case failed(Error)
     }
 
-    public typealias SwitchHandler = @Sendable (UUID, @escaping @Sendable (Bool) -> Void) -> Void
+    public typealias Reply = @Sendable (StreamDeckProtocol.Outcome) -> Void
+    public typealias CommandHandler = @Sendable (StreamDeckProtocol.Command, @escaping Reply) -> Void
 
     private static let loopback = IPv4Address("127.0.0.1")!
     private static let clientLimit = 8
+    private static let pendingCommandLimit = 16
     private static let retryLimit = 3
     private static let writeTimeout: TimeInterval = 5
 
@@ -20,7 +22,7 @@ public final class StreamDeckServer: @unchecked Sendable {
     private let queueKey = DispatchSpecificKey<Bool>()
     private let discoveryURL: URL
     private let helloTimeout: TimeInterval
-    private let switchScene: SwitchHandler
+    private let onCommand: CommandHandler
     private let onStatus: @Sendable (Status) -> Void
 
     private var runID: UUID?
@@ -33,11 +35,11 @@ public final class StreamDeckServer: @unchecked Sendable {
 
     public init(
         discoveryURL: URL, helloTimeout: TimeInterval = 5,
-        switchScene: @escaping SwitchHandler, onStatus: @escaping @Sendable (Status) -> Void
+        onCommand: @escaping CommandHandler, onStatus: @escaping @Sendable (Status) -> Void
     ) {
         self.discoveryURL = discoveryURL
         self.helloTimeout = helloTimeout
-        self.switchScene = switchScene
+        self.onCommand = onCommand
         self.onStatus = onStatus
         queue.setSpecific(key: queueKey, value: true)
     }
@@ -191,7 +193,9 @@ public final class StreamDeckServer: @unchecked Sendable {
         var receiving = false
         var endOfInput = false
         var sending = false
-        var switching = false
+        var waitingForCommand = false
+        var pendingCommands: Set<UUID> = []
+        var results: [Data] = []
         var lastState: StreamDeckProtocol.State?
 
         init(connection: NWConnection, queue: DispatchQueue) {
@@ -237,21 +241,35 @@ public final class StreamDeckServer: @unchecked Sendable {
     }
 
     private func advance(_ client: Client) {
-        guard clients[client.id] != nil, !client.sending, !client.switching, let token else { return }
+        guard clients[client.id] != nil, !client.sending, let token else { return }
+        if !client.results.isEmpty {
+            send(client.results.removeFirst(), to: client)
+            return
+        }
+        guard !client.waitingForCommand else { return }
         if client.authenticated, client.lastState != state {
             sendState(to: client)
             return
         }
 
         while let newline = client.input.firstIndex(of: 0x0A) {
+            guard client.pendingCommands.count < Self.pendingCommandLimit else { return }
             let line = Data(client.input[..<newline])
             client.input.removeSubrange(...newline)
             switch StreamDeckProtocol.parse(line, token: token, authenticated: client.authenticated) {
             case .hello:
                 client.authenticated = true
                 sendState(to: client)
-            case .switchScene(let request, let scene):
-                handleSwitch(client, request: request, scene: scene)
+            case .command(let request, let command):
+                // Only screenshots wait for files. Keep the other commands in order.
+                if case .screenshot = command {
+                    handleCommand(client, request: request, command: command)
+                    continue
+                }
+                client.waitingForCommand = true
+                handleCommand(client, request: request, command: command)
+            case .result(let request, let outcome):
+                send(StreamDeckProtocol.resultLine(request: request, outcome: outcome), to: client)
             case .ignored:
                 continue
             case .refused(let refusal):
@@ -263,7 +281,7 @@ public final class StreamDeckServer: @unchecked Sendable {
         if client.input.count > StreamDeckProtocol.lineLimit || (client.endOfInput && !client.input.isEmpty) {
             refuse(client, .badMessage)
         } else if client.endOfInput {
-            close(client)
+            if client.pendingCommands.isEmpty { close(client) }
         } else if !client.receiving {
             receive(client)
         }
@@ -283,14 +301,20 @@ public final class StreamDeckServer: @unchecked Sendable {
         }
     }
 
-    private func handleSwitch(_ client: Client, request: Int32, scene: UUID) {
-        client.switching = true
-        switchScene(scene) { [weak self, weak client] ok in
+    private func handleCommand(_ client: Client, request: Int32, command: StreamDeckProtocol.Command) {
+        let commandID = UUID()
+        client.pendingCommands.insert(commandID)
+        onCommand(command) { [weak self, weak client] outcome in
             guard let self else { return }
             self.queue.async {
-                guard let client, self.clients[client.id] != nil, client.switching else { return }
-                client.switching = false
-                self.send(StreamDeckProtocol.resultLine(request: request, ok: ok), to: client)
+                guard let client, self.clients[client.id] != nil,
+                      client.pendingCommands.remove(commandID) != nil else { return }
+                switch command {
+                case .switchScene, .record: client.waitingForCommand = false
+                case .screenshot: break
+                }
+                client.results.append(StreamDeckProtocol.resultLine(request: request, outcome: outcome))
+                self.advance(client)
             }
         }
     }

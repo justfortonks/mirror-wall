@@ -475,19 +475,35 @@ final class Slot: ObservableObject, Identifiable {
 
     // MARK: - Screenshots
 
+    enum ScreenshotOutcome {
+        case saved
+        case noPicture
+        case failed
+    }
+
     /// Saves the picture on screen now, at the stream's full size, to the screenshots folder.
-    func takeScreenshot() {
-        guard showsPicture, let image = renderer.currentImage else { return }
+    @MainActor
+    func takeScreenshot(completion: (@MainActor @Sendable (ScreenshotOutcome) -> Void)? = nil) {
+        guard showsPicture, let image = renderer.currentImage else {
+            completion?(.noPicture)
+            return
+        }
         let base = phoneName ?? config.lastPhoneName ?? name
         DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let outcome: ScreenshotOutcome
             do {
                 let url = try Screenshots.save(image, baseName: base)
                 DispatchQueue.main.async {
                     self?.screenshotSavedAt = Date()
                     self?.append("Saved screenshot \(url.lastPathComponent)")
                 }
+                outcome = .saved
             } catch {
                 DispatchQueue.main.async { self?.append("Screenshot failed: \(error.localizedDescription)") }
+                outcome = .failed
+            }
+            if let completion {
+                performInMainRunLoop { completion(outcome) }
             }
         }
     }

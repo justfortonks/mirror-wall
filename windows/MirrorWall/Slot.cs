@@ -548,31 +548,65 @@ internal sealed class Slot : Observable
 
     // MARK: Screenshots
 
+    public enum ScreenshotOutcome { Saved, NoPicture, Failed }
+
     /// <summary>Saves the picture on screen now, at the stream's full size, to the screenshots folder.</summary>
-    public void TakeScreenshot()
+    public void TakeScreenshot() => TakeScreenshot(null);
+
+    public void TakeScreenshot(Action<ScreenshotOutcome>? completion)
     {
-        if (!ShowsPicture || Renderer.CurrentPicture() is not { } picture) return;
-        string baseName = PhoneName ?? Config.LastPhoneName ?? Name;
-        Task.Run(() =>
+        if (dispatcher.HasShutdownStarted)
         {
+            completion?.Invoke(ScreenshotOutcome.Failed);
+            return;
+        }
+        if (!ShowsPicture || Renderer.CurrentPicture() is not { } picture)
+        {
+            completion?.Invoke(ScreenshotOutcome.NoPicture);
+            return;
+        }
+
+        void ShuttingDown(object? sender, EventArgs e) => Complete(ScreenshotOutcome.Failed);
+        void Complete(ScreenshotOutcome outcome)
+        {
+            if (completion == null) return;
+            dispatcher.ShutdownStarted -= ShuttingDown;
+            var callback = completion;
+            completion = null;
+            callback(outcome);
+        }
+        // The dispatcher can stop before the save posts its result.
+        if (completion != null) dispatcher.ShutdownStarted += ShuttingDown;
+
+        string baseName = PhoneName ?? Config.LastPhoneName ?? Name;
+        _ = Task.Run(() =>
+        {
+            string? path = null;
+            Exception? failure = null;
             try
             {
-                string path = Screenshots.Save(picture, baseName);
-                dispatcher.BeginInvoke(() =>
+                path = Screenshots.Save(picture, baseName);
+            }
+            catch (Exception error)
+            {
+                failure = error;
+            }
+            finally { picture.Release(); }
+
+            dispatcher.BeginInvoke(() =>
+            {
+                try
                 {
-                    ScreenshotSavedAt = DateTime.Now;
-                    Changed(nameof(ScreenshotSavedAt));
-                    Append($"Saved screenshot {Path.GetFileName(path)}");
-                });
-            }
-            catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                dispatcher.BeginInvoke(() => Append($"Screenshot failed: {error.Message}"));
-            }
-            finally
-            {
-                picture.Release();
-            }
+                    if (failure != null) Append($"Screenshot failed: {failure.Message}");
+                    else
+                    {
+                        ScreenshotSavedAt = DateTime.Now;
+                        Changed(nameof(ScreenshotSavedAt));
+                        Append($"Saved screenshot {Path.GetFileName(path)}");
+                    }
+                }
+                finally { Complete(failure == null ? ScreenshotOutcome.Saved : ScreenshotOutcome.Failed); }
+            });
         });
     }
 

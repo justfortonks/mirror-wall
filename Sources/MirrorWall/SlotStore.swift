@@ -719,6 +719,7 @@ final class SlotStore: ObservableObject {
         let tidy = SlotConfig.tidyName(name)
         guard !tidy.isEmpty, tidy != slot.name else { return }
         slot.rename(to: tidy, uxplay: uxplayURL)
+        streamDeck.scheduleStatePush()
         save()
         updateWindowTitles()
         objectWillChange.send()

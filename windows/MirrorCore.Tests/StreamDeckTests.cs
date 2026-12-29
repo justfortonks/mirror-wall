@@ -16,7 +16,7 @@ public class StreamDeckTests
     {
         using var service = new Service();
         var scene = new StreamDeckScene(Guid.NewGuid(), "Démonstration");
-        service.Server.Update(new([scene], null, false));
+        service.Server.Update(new([scene], null, false, []));
         var discovery = await service.Start();
         Assert.Equal(1, discovery.GetProperty("protocol").GetInt32());
         Assert.InRange(Port(discovery), 1, 65535);
@@ -35,6 +35,7 @@ public class StreamDeckTests
         var entry = Assert.Single(state.GetProperty("scenes").EnumerateArray());
         Assert.Equal(scene.Id.ToString("D"), entry.GetProperty("id").GetString());
         Assert.Equal(scene.Name, entry.GetProperty("name").GetString());
+        Assert.Empty(state.GetProperty("slots").EnumerateArray());
     }
 
     [Theory]
@@ -84,10 +85,11 @@ public class StreamDeckTests
     {
         var id = Guid.NewGuid();
         var called = new List<Guid>();
-        using var service = new Service(scene =>
+        using var service = new Service(command =>
         {
+            var scene = Assert.IsType<StreamDeckCommand.Switch>(command).Scene;
             called.Add(scene);
-            return Task.FromResult(scene == id);
+            return Task.FromResult(scene == id ? null : "unknown-scene");
         });
         var discovery = await service.Start();
         using var client = await Peer.Connect(discovery);
@@ -136,16 +138,18 @@ public class StreamDeckTests
         bool open = false;
         Action? openChanged = null;
 
-        using var service = new Service(id =>
+        using var service = new Service(command =>
         {
-            if (model.Scenes.FirstOrDefault(scene => scene.Id == id) is not { } scene) return Task.FromResult(false);
+            var id = Assert.IsType<StreamDeckCommand.Switch>(command).Scene;
+            if (model.Scenes.FirstOrDefault(scene => scene.Id == id) is not { } scene)
+                return Task.FromResult<string?>("unknown-scene");
             model.Apply(scene);
             open = true;
             openChanged?.Invoke();
-            return Task.FromResult(true);
+            return Task.FromResult<string?>(null);
         });
         void Publish() => service.Server.Update(new(model.Scenes.Select(scene => new StreamDeckScene(scene.Id, scene.Name)).ToArray(),
-            model.CurrentSceneId, open));
+            model.CurrentSceneId, open, []));
 
         model.StateChanged += Publish;
         openChanged = Publish;
@@ -180,7 +184,7 @@ public class StreamDeckTests
         using var service = new Service();
         var a = new StreamDeckScene(Guid.NewGuid(), "A");
         var b = new StreamDeckScene(Guid.NewGuid(), "B");
-        service.Server.Update(new([b, a], a.Id, true));
+        service.Server.Update(new([b, a], a.Id, true, []));
         var discovery = await service.Start();
         using var client = await Peer.Connect(discovery);
         await client.Send(Hello(discovery));
@@ -188,16 +192,193 @@ public class StreamDeckTests
         Assert.Equal(new[] { b.Id, a.Id }, SceneIds(initial));
 
         b = b with { Name = "Renamed" };
-        service.Server.Update(new([a, b], a.Id, false));
+        service.Server.Update(new([a, b], a.Id, false, []));
         var changed = await client.Read();
         Assert.Equal(new[] { a.Id, b.Id }, SceneIds(changed));
         Assert.Equal("Renamed", changed.GetProperty("scenes")[1].GetProperty("name").GetString());
         Assert.False(changed.GetProperty("stageOpen").GetBoolean());
 
-        service.Server.Update(new([a, b], a.Id, false));
+        service.Server.Update(new([a, b], a.Id, false, []));
         // A later reply is a barrier for any state that was queued.
         await client.Send(Switch("1", a.Id.ToString("D")));
         AssertResult(await client.Read(), "1", false);
+    }
+
+    [Fact]
+    public async Task SlotStateIsCompleteAndPushedInWallOrder()
+    {
+        using var service = new Service();
+        var a = new StreamDeckSlot(1, "First", false, false, true);
+        var b = new StreamDeckSlot(2, "Second", true, true, false);
+        service.Server.Update(new([], null, false, [b, a]));
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        Assert.Equal(new[] { b, a }, Slots(await client.Read()));
+
+        a = a with { Name = "Renamed", Showing = true, Recording = true, Problem = false };
+        service.Server.Update(new([], null, false, [a, b]));
+        Assert.Equal(new[] { a, b }, Slots(await client.Read()));
+        service.Server.Update(new([], null, false, [a]));
+        Assert.Equal(a, Assert.Single(Slots(await client.Read())));
+    }
+
+    [Theory]
+    [InlineData("""{"type":"record","request":8,"slot":null,"on":true}""", "record", null, true, null)]
+    [InlineData("""{"type":"record","request":8,"slot":null,"on":false}""", "record", null, false, null)]
+    [InlineData("""{"type":"record","request":8,"slot":1,"on":true,"extra":42}""", "record", 1, true, null)]
+    [InlineData("""{"type":"record","request":8,"slot":1,"on":false}""", "record", 1, false, null)]
+    [InlineData("""{"type":"record","request":8,"slot":2,"on":true}""", "record", 2, true, "unknown-slot")]
+    [InlineData("""{"type":"screenshot","request":8,"slot":null}""", "screenshot", null, false, null)]
+    [InlineData("""{"type":"screenshot","request":8,"slot":1}""", "screenshot", 1, false, null)]
+    [InlineData("""{"type":"screenshot","request":8,"slot":-1}""", "screenshot", -1, false, "unknown-slot")]
+    [InlineData("""{"type":"screenshot","request":8,"slot":2}""", "screenshot", 2, false, "no-picture")]
+    [InlineData("""{"type":"screenshot","request":8,"slot":3}""", "screenshot", 3, false, "failed")]
+    public async Task CaptureCommandsReturnTheirOutcome(string message, string type, int? slot, bool on, string? error)
+    {
+        var calls = new List<StreamDeckCommand>();
+        using var service = new Service(command =>
+        {
+            calls.Add(command);
+            return Task.FromResult(error);
+        });
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send(message + "\n");
+        AssertResult(await client.Read(), "8", error == null, error);
+        StreamDeckCommand expected = type == "record" ? new StreamDeckCommand.Record(slot, on) : new StreamDeckCommand.Screenshot(slot);
+        Assert.Equal(expected, Assert.Single(calls));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("1.5")]
+    [InlineData("1.0")]
+    [InlineData("1e0")]
+    [InlineData("1E+20")]
+    [InlineData("\"1\"")]
+    [InlineData("true")]
+    [InlineData("false")]
+    [InlineData("{}")]
+    [InlineData("[]")]
+    public async Task BothCaptureCommandsRequireAWholeNumberOrNullForSlot(string? slot)
+    {
+        string field = slot == null ? "" : ",\"slot\":" + slot;
+        await AssertInvalidCommand($$"""{"type":"record","request":8,"on":true{{field}}}""");
+        await AssertInvalidCommand($$"""{"type":"screenshot","request":8{{field}}}""");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("0")]
+    [InlineData("\"true\"")]
+    [InlineData("[]")]
+    public async Task RecordRequiresABooleanEvenForAnOutOfRangeSlot(string? on)
+    {
+        string field = on == null ? "" : ",\"on\":" + on;
+        await AssertInvalidCommand($$"""{"type":"record","request":8,"slot":2147483648{{field}}}""");
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("null")]
+    [InlineData("-1")]
+    [InlineData("2147483648")]
+    [InlineData("1.5")]
+    [InlineData("1.0")]
+    [InlineData("1e0")]
+    [InlineData("\"1\"")]
+    [InlineData("true")]
+    public async Task CaptureRequestsUseTheSameIntegerRulesAsSwitch(string? request)
+    {
+        string field = request == null ? "" : ",\"request\":" + request;
+        await AssertInvalidCommand($$"""{"type":"record","slot":null,"on":false{{field}}}""");
+        await AssertInvalidCommand($$"""{"type":"screenshot","slot":1{{field}}}""");
+    }
+
+    [Theory]
+    [InlineData("2147483648")]
+    [InlineData("-2147483649")]
+    [InlineData("99999999999999999999999999999999999999")]
+    public async Task WholeSlotNumbersOutsideInt32AreUnknownSlots(string slot)
+    {
+        int calls = 0;
+        using var service = new Service(_ =>
+        {
+            calls++;
+            return Task.FromResult<string?>(null);
+        });
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send($$"""{"type":"screenshot","request":8,"slot":{{slot}}}""" + "\n");
+        AssertResult(await client.Read(), "8", false, "unknown-slot");
+        await client.Send($$"""{"type":"record","request":9,"slot":{{slot}},"on":true}""" + "\n");
+        AssertResult(await client.Read(), "9", false, "unknown-slot");
+        Assert.Equal(0, calls);
+    }
+
+    [Fact]
+    public async Task CommandResultsCanArriveOutOfOrder()
+    {
+        var first = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new Service(command => command == new StreamDeckCommand.Screenshot(1) ? first.Task : second.Task);
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send("""
+            {"type":"screenshot","request":8,"slot":1}
+            {"type":"screenshot","request":9,"slot":2}
+            """ + "\n");
+        try
+        {
+            second.SetResult("no-picture");
+            AssertResult(await client.Read(), "9", false, "no-picture");
+            first.SetResult(null);
+            AssertResult(await client.Read(), "8", true);
+        }
+        finally
+        {
+            first.TrySetCanceled();
+            second.TrySetCanceled();
+        }
+    }
+
+    [Fact]
+    public async Task ACommandCanFinishAfterItsConnectionClosed()
+    {
+        var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new Service(command =>
+        {
+            if (command is not StreamDeckCommand.Screenshot) return Task.FromResult<string?>(null);
+            entered.SetResult();
+            return result.Task;
+        });
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send("""{"type":"screenshot","request":8,"slot":1}""" + "\n");
+        await entered.Task.WaitAsync(Timeout);
+        try
+        {
+            client.FinishSending();
+            Assert.Null(await client.ReadLine());
+        }
+        finally { result.TrySetResult("failed"); }
+
+        using var next = await Peer.Connect(discovery);
+        await next.Send(Hello(discovery));
+        Assert.Equal("state", (await next.Read()).GetProperty("type").GetString());
+        await next.Send("""{"type":"record","request":8,"slot":1,"on":true}""" + "\n");
+        AssertResult(await next.Read(), "8", true);
     }
 
     [Fact]
@@ -254,7 +435,7 @@ public class StreamDeckTests
         {
             var scene = new StreamDeckScene(Guid.NewGuid(), name);
             using var fastDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
-            service.Server.Update(new([scene], scene.Id, false));
+            service.Server.Update(new([scene], scene.Id, false, []));
             var spacing = Task.Delay(TimeSpan.FromMilliseconds(300));
             string? line = await fast.ReadLine(fastDeadline.Token);
             Assert.NotNull(line);
@@ -311,7 +492,7 @@ public class StreamDeckTests
     public async Task StopDoesNotWaitForASwitchHandler()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var result = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var service = new Service(_ =>
         {
             entered.SetResult();
@@ -329,7 +510,7 @@ public class StreamDeckTests
             Assert.False(File.Exists(service.Path));
             Assert.Null(await client.ReadLine());
         }
-        finally { result.TrySetResult(true); }
+        finally { result.TrySetResult(null); }
     }
 
     [Fact]
@@ -400,6 +581,29 @@ public class StreamDeckTests
     private static Guid[] SceneIds(JsonElement state) =>
         state.GetProperty("scenes").EnumerateArray().Select(scene => scene.GetProperty("id").GetGuid()).ToArray();
 
+    private static StreamDeckSlot[] Slots(JsonElement state) =>
+        state.GetProperty("slots").EnumerateArray().Select(slot => new StreamDeckSlot(
+            slot.GetProperty("id").GetInt32(), slot.GetProperty("name").GetString()!,
+            slot.GetProperty("showing").GetBoolean(), slot.GetProperty("recording").GetBoolean(),
+            slot.GetProperty("problem").GetBoolean())).ToArray();
+
+    private static async Task AssertInvalidCommand(string message)
+    {
+        int calls = 0;
+        using var service = new Service(_ =>
+        {
+            calls++;
+            return Task.FromResult<string?>(null);
+        });
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send(message + "\n");
+        await AssertRefusal(client, "bad-message");
+        Assert.Equal(0, calls);
+    }
+
     private static async Task<JsonElement> AssertRefusal(Peer peer, string error)
     {
         var refusal = await peer.Read();
@@ -409,13 +613,13 @@ public class StreamDeckTests
         return refusal;
     }
 
-    private static void AssertResult(JsonElement result, string request, bool ok)
+    private static void AssertResult(JsonElement result, string request, bool ok, string? error = "unknown-scene")
     {
         Assert.Equal("result", result.GetProperty("type").GetString());
         Assert.Equal(request, result.GetProperty("request").GetRawText());
         Assert.Equal(ok, result.GetProperty("ok").GetBoolean());
         if (ok) Assert.False(result.TryGetProperty("error", out _));
-        else Assert.Equal("unknown-scene", result.GetProperty("error").GetString());
+        else Assert.Equal(error, result.GetProperty("error").GetString());
     }
 
     private sealed class Service : IDisposable
@@ -424,9 +628,11 @@ public class StreamDeckTests
         public string Path => System.IO.Path.Combine(Folder, "stream-deck.json");
         public StreamDeckServer Server { get; }
 
-        public Service(Func<Guid, Task<bool>>? switchScene = null, TimeSpan? helloDeadline = null, Action<Exception?>? status = null)
+        public Service(Func<StreamDeckCommand, Task<string?>>? runCommand = null, TimeSpan? helloDeadline = null,
+            Action<Exception?>? status = null)
         {
-            Server = new StreamDeckServer(Path, switchScene ?? (_ => Task.FromResult(false)), status ?? (_ => { }), helloDeadline);
+            Server = new StreamDeckServer(Path, runCommand ?? (_ => Task.FromResult<string?>("unknown-scene")),
+                status ?? (_ => { }), helloDeadline);
         }
 
         public async Task<JsonElement> Start()
@@ -477,6 +683,8 @@ public class StreamDeckTests
             using var deadline = new CancellationTokenSource(Timeout);
             await socket.GetStream().WriteAsync(Encoding.UTF8.GetBytes(line), deadline.Token);
         }
+
+        public void FinishSending() => socket.Client.Shutdown(SocketShutdown.Send);
 
         public async Task<string?> ReadLine(CancellationToken cancellation = default)
         {
