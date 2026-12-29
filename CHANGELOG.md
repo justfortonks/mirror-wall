@@ -22,6 +22,15 @@ if it hasn't been released yet.
 - Mirror Wall now recognizes Spout2 plugin versions 1.14 and later. The included plugin needs OBS
   33 or later.
 
+## December 29, 2026: slots follow a change of network (Mac and Windows)
+
+- On Windows, free slots notice a new IP address and refresh together, so iPhones and Android
+  phones can connect without resetting the slots. A phone that's still connected can carry on,
+  and its slot refreshes once it disconnects.
+- On Windows, a slot whose receiver failed to start because there was no network starts again
+  when the network comes back.
+- QR codes and addresses shown on screen update within a couple of seconds on Mac and Windows.
+
 ## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
 
 - If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says

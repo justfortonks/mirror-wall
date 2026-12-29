@@ -561,6 +561,8 @@ internal sealed class DnsServiceAdvertiser : IDisposable
     private bool wanted;
     /// <summary>Whether it is listed (or may be), as far as finished calls go.</summary>
     private bool listed;
+    /// <summary>Withdraw the old listing before listing on the new network.</summary>
+    private bool refresh;
     /// <summary>What the call in progress will make <see cref="listed"/>, if one is.</summary>
     private bool? inProgress;
     private long inProgressSince;
@@ -608,12 +610,14 @@ internal sealed class DnsServiceAdvertiser : IDisposable
 
     /// <summary>Lists the service, or withdraws it. A listing withdrawn while a phone is connected
     /// doesn't affect that phone, which already has the address. Safe from any thread.</summary>
-    public void SetRegistered(bool on)
+    public void SetRegistered(bool on, bool refresh = false)
     {
         lock (gate)
         {
             if (disposed) return;
             wanted = on;
+            if (!on) this.refresh = false;
+            else if (refresh && (listed || inProgress == true)) this.refresh = true;
             Advance();
         }
     }
@@ -626,6 +630,7 @@ internal sealed class DnsServiceAdvertiser : IDisposable
             if (disposed) return;
             disposed = true;
             wanted = false;
+            refresh = false;
             Advance();
         }
     }
@@ -658,20 +663,30 @@ internal sealed class DnsServiceAdvertiser : IDisposable
             listed = stuck;
         }
         if (inProgress != null) return;
+        if (refresh)
+        {
+            if (listed && BeginCall(on: false)) return;
+            // A refused withdrawal means Windows has nothing left to withdraw. Try listing again.
+            listed = false;
+            refresh = false;
+        }
         if (wanted != listed && instance != IntPtr.Zero)
         {
-            uint status = wanted ? DnsServiceRegister(request, IntPtr.Zero) : DnsServiceDeRegister(request, IntPtr.Zero);
-            if (status == DNS_REQUEST_PENDING)
-            {
-                inProgress = wanted;
-                inProgressSince = Stopwatch.GetTimestamp();
-                return;
-            }
+            if (BeginCall(wanted)) return;
             // Refused outright: a registration that didn't happen, or nothing left to withdraw.
             listed = false;
-            if (wanted) wanted = false;
+            wanted = false;
         }
         if (disposed && !listed) Free();
+    }
+
+    private bool BeginCall(bool on)
+    {
+        uint status = on ? DnsServiceRegister(request, IntPtr.Zero) : DnsServiceDeRegister(request, IntPtr.Zero);
+        if (status != DNS_REQUEST_PENDING) return false;
+        inProgress = on;
+        inProgressSince = Stopwatch.GetTimestamp();
+        return true;
     }
 
     /// <summary>Call with `gate` held.</summary>
@@ -714,8 +729,9 @@ internal sealed class DnsServiceAdvertiser : IDisposable
                 // A failed registration isn't listed; a failed withdrawal is treated as done,
                 // since there's nothing better to try.
                 advertiser.listed = done && status == 0;
+                if (!done) advertiser.refresh = false;
                 // Not retried over and over; the next change of the slot's state tries again.
-                if (done && status != 0) advertiser.wanted = false;
+                if (done && status != 0 && !advertiser.refresh) advertiser.wanted = false;
                 advertiser.Advance();
             }
         });

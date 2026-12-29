@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using QRCoder;
 using MirrorWall.Core;
 
@@ -140,42 +141,30 @@ internal static class AndroidAddressDialog
             return;
         }
         int port = slot.Config.CastPort;
-        var hosts = ComputerAddress.IPv4();
-        if (hosts.Count == 0)
-        {
-            MessageBox.Show(owner, "This PC has no network address right now. Connect it to Wi-Fi or Ethernet first.",
-                "Android address", MessageBoxButton.OK, MessageBoxImage.Information);
-            return;
-        }
-        var addresses = hosts.Select(h => $"{h}:{port}").ToList();
-
         var panel = new StackPanel { Margin = new Thickness(20), Width = 320 };
-        panel.Children.Add(new TextBlock
+        var scan = new TextBlock
         {
             Text = $"Scan with Mirror Wall Cast to share to {slot.Name}",
             FontWeight = FontWeights.SemiBold,
             TextWrapping = TextWrapping.Wrap,
             TextAlignment = TextAlignment.Center,
-        });
-        if (QrCodeImage.Make(ConnectLink.Url(hosts, port, slot.Name)) is { } image)
+        };
+        var picture = new Image { Width = 240, Height = 240, Margin = new Thickness(0, 12, 0, 12) };
+        RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center };
+        var addressList = new TextBox
         {
-            var picture = new Image { Source = image, Width = 240, Height = 240, Margin = new Thickness(0, 12, 0, 12) };
-            RenderOptions.SetBitmapScalingMode(picture, BitmapScalingMode.NearestNeighbor);
-            panel.Children.Add(picture);
-        }
-        string hint = "Or, if you can't scan it, type this under \u201cOr connect by address\u201d:";
-        if (addresses.Count > 1) hint += " (this PC has more than one address; use the one on the phone's network)";
-        panel.Children.Add(new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center });
-        panel.Children.Add(new TextBox
-        {
-            Text = string.Join(Environment.NewLine, addresses),
             IsReadOnly = true,
             BorderThickness = new Thickness(0),
             Background = Brushes.Transparent,
             FontFamily = new FontFamily("Cascadia Mono, Consolas"),
             TextAlignment = TextAlignment.Center,
             Margin = new Thickness(0, 6, 0, 0),
-        });
+        };
+        panel.Children.Add(scan);
+        panel.Children.Add(picture);
+        panel.Children.Add(hint);
+        panel.Children.Add(addressList);
 
         var window = new Window
         {
@@ -187,9 +176,11 @@ internal static class AndroidAddressDialog
             ShowInTaskbar = false,
         };
         var copy = new Button { Content = "Copy Address", Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(0, 0, 8, 0) };
+        string? firstAddress = null;
         copy.Click += (_, _) =>
         {
-            try { Clipboard.SetText(addresses[0]); }
+            if (firstAddress == null) return;
+            try { Clipboard.SetText(firstAddress); }
             catch (System.Runtime.InteropServices.ExternalException) { } // another program has the clipboard
         };
         var done = new Button { Content = "Done", IsDefault = true, IsCancel = true, Padding = new Thickness(14, 4, 14, 4) };
@@ -199,7 +190,37 @@ internal static class AndroidAddressDialog
         buttons.Children.Add(done);
         panel.Children.Add(buttons);
         window.Content = panel;
-        window.ShowDialog();
+
+        string? lastLink = null;
+        void UpdateAddresses()
+        {
+            var hosts = slot.Network.DisplayAddresses;
+            bool online = hosts.Count > 0;
+            string link = online ? ConnectLink.Url(hosts, port, slot.Name) : "";
+            if (link == lastLink) return;
+            lastLink = link;
+            picture.Source = online ? QrCodeImage.Make(link) : null;
+            picture.Visibility = scan.Visibility = picture.Source == null ? Visibility.Collapsed : Visibility.Visible;
+            hint.Text = online ? "Or, if you can't scan it, type this under \u201cOr connect by address\u201d:"
+                : "This PC has no network address right now. Connect it to Wi-Fi or Ethernet first.";
+            if (hosts.Count > 1) hint.Text += " (this PC has more than one address; use the one on the phone's network)";
+            addressList.Text = string.Join(Environment.NewLine, hosts.Select(host => $"{host}:{port}"));
+            addressList.Visibility = online ? Visibility.Visible : Visibility.Collapsed;
+            firstAddress = online ? $"{hosts[0]}:{port}" : null;
+            copy.IsEnabled = online;
+        }
+
+        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(15) };
+        timer.Tick += (_, _) => UpdateAddresses();
+        UpdateAddresses();
+        slot.Network.AddressesChanged += UpdateAddresses;
+        timer.Start();
+        try { window.ShowDialog(); }
+        finally
+        {
+            timer.Stop();
+            slot.Network.AddressesChanged -= UpdateAddresses;
+        }
     }
 }
 

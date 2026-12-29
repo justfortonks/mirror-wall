@@ -632,24 +632,16 @@ final class SlotStore: ObservableObject {
             alert.runModal()
             return
         }
-        let addresses = hosts.map { "\($0):\(port)" }
-        alert.messageText = "Scan with Mirror Wall Cast to share to \(slot.name)"
-
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .centerX
         stack.spacing = 10
-        if let image = QRCodeImage.make(for: ConnectLink.url(hosts: hosts, port: port, name: slot.name)) {
-            let view = NSImageView(image: image)
-            view.imageScaling = .scaleNone
-            view.frame.size = image.size
-            stack.addArrangedSubview(view)
-        }
-        var text = "Or, if you can't scan it, type this under “Or connect by address”:"
-        if addresses.count > 1 { text += " (this Mac has more than one address; use the one on the phone's network)" }
-        let hint = NSTextField(wrappingLabelWithString: text)
+        let qr = NSImageView()
+        qr.imageScaling = .scaleNone
+        stack.addArrangedSubview(qr)
+        let hint = NSTextField(wrappingLabelWithString: "")
         hint.alignment = .center
-        let list = NSTextField(wrappingLabelWithString: addresses.joined(separator: "\n"))
+        let list = NSTextField(wrappingLabelWithString: "")
         list.alignment = .center
         list.isSelectable = true
         list.font = .monospacedSystemFont(ofSize: 13, weight: .medium)
@@ -657,13 +649,40 @@ final class SlotStore: ObservableObject {
             label.widthAnchor.constraint(equalToConstant: 320).isActive = true
             stack.addArrangedSubview(label)
         }
-        stack.setFrameSize(stack.fittingSize)
         alert.accessoryView = stack
-        alert.addButton(withTitle: "Copy Address")
+        let copy = alert.addButton(withTitle: "Copy Address")
         alert.addButton(withTitle: "Done")
-        if alert.runModal() == .alertFirstButtonReturn, let first = addresses.first {
+
+        var shownHosts: [String] = []
+        @MainActor func updateAddresses(_ hosts: [String]) {
+            guard shownHosts != hosts else { return }
+            shownHosts = hosts
+            let online = !hosts.isEmpty
+            alert.messageText = online ? "Scan with Mirror Wall Cast to share to \(slot.name)" : "Android address for \(slot.name)"
+            let image = online ? QRCodeImage.make(for: ConnectLink.url(hosts: hosts, port: port, name: slot.name)) : nil
+            qr.image = image
+            if let image { qr.frame.size = image.size }
+            qr.isHidden = image == nil
+            var text = online ? "Or, if you can't scan it, type this under “Or connect by address”:"
+                : "This Mac has no network address right now. Connect it to Wi-Fi or Ethernet first."
+            if hosts.count > 1 { text += " (this Mac has more than one address; use the one on the phone's network)" }
+            hint.stringValue = text
+            list.stringValue = hosts.map { "\($0):\(port)" }.joined(separator: "\n")
+            list.isHidden = !online
+            copy.isEnabled = online
+            stack.setFrameSize(stack.fittingSize)
+            alert.layout()
+        }
+        updateAddresses(hosts)
+        // A default-mode timer would wait until the alert closes.
+        let timer = Timer(timeInterval: 2, repeats: true) { _ in
+            MainActor.assumeIsolated { updateAddresses(ComputerAddress.ipv4()) }
+        }
+        RunLoop.main.add(timer, forMode: .modalPanel)
+        defer { timer.invalidate() }
+        if alert.runModal() == .alertFirstButtonReturn, let first = shownHosts.first {
             NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(first, forType: .string)
+            NSPasteboard.general.setString("\(first):\(port)", forType: .string)
         }
     }
 
