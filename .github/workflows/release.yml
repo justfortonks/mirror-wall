@@ -1,11 +1,13 @@
 # Builds MirrorWall.dmg on a GitHub Mac (UxPlay with this repository's patches, Syphon, the app)
-# and, when publishing, the Windows installer (windows.yml) and the Android app (android.yml).
+# and, when publishing, the Windows installer (windows.yml), Stream Deck plugin (stream-deck.yml)
+# and Android app (android.yml).
 # Run it from the Actions tab (Release › Run workflow) with "Publish" ticked to make a release
-# with the DMG, the installer, the APK and the UxPlay source attached; the newest release's
+# with the DMG, installer, Stream Deck plugin, APK and UxPlay source attached; the newest release's
 # downloads are always at
 # https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWall.dmg,
-# https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWall-Setup.exe and
-# https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallCast.apk
+# https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWall-Setup.exe,
+# https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWallCast.apk, and
+# https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWall.streamDeckPlugin
 # Pull requests that change the Mac app or its packaging build the DMG too (kept as a workflow
 # artifact only). Release notes start with the CHANGELOG.md entries new since the last release.
 name: Release
@@ -131,6 +133,12 @@ jobs:
     with:
       beta: ${{ inputs.beta && format('{0}', github.run_number) || '' }}
 
+  stream-deck:
+    if: startsWith(github.ref, 'refs/tags/') || inputs.publish
+    uses: ./.github/workflows/stream-deck.yml
+    with:
+      beta: ${{ inputs.beta && format('{0}', github.run_number) || '' }}
+
   # Betas are for the Mac and Windows apps; Mirror Wall Cast keeps to regular releases.
   android:
     if: startsWith(github.ref, 'refs/tags/') || (inputs.publish && !inputs.beta)
@@ -138,10 +146,11 @@ jobs:
     secrets: inherit
 
   publish:
-    needs: [dmg, windows, android]
+    needs: [dmg, windows, stream-deck, android]
     # Android is skipped for a beta, which would otherwise skip this too.
     if: >-
       !cancelled() && needs.dmg.result == 'success' && needs.windows.result == 'success'
+      && needs.stream-deck.result == 'success'
       && (needs.android.result == 'success' || inputs.beta)
     runs-on: ubuntu-latest
     steps:
@@ -156,6 +165,10 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: MirrorWall-Setup
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: MirrorWall-StreamDeck
 
       - if: ${{ !inputs.beta }}
         uses: actions/download-artifact@v4
@@ -180,6 +193,7 @@ jobs:
               echo "A test build of Mirror Wall from the \`$GITHUB_REF_NAME\` branch, not a release."
               echo "Install it from Mirror Wall with Settings › General › Updates set to Beta, then Check for Update, and pick it from the list."
               echo "To go back, pick the release from that list, or set Updates to Stable, then Check for Update › Go Back."
+              echo "**Stream Deck:** [Download MirrorWall.streamDeckPlugin](https://github.com/${{ github.repository }}/releases/download/$TAG/MirrorWall.streamDeckPlugin) and open it to install; needs Stream Deck 7.1 or later; turn on Settings › Wall & Stage › Stream Deck in Mirror Wall."
               echo "To stop offering it, run Actions › Beta builds › Withdraw."
             } > notes.md
             # Check for Update lists each test build by what follows "Mirror Wall 0.N beta K: ".
@@ -223,6 +237,10 @@ jobs:
 
           Mirror Wall Cast shares an Android phone's screen to a Mirror Wall slot. Needs Android 10 or later, on the same network as the Mac or PC. Open it, pick a slot and approve Android's screen-sharing prompt. Each new version installs over the last one. A version signed with a different key (such as the early public test key) has to be uninstalled once first.
 
+          ### Stream Deck
+
+          **Download [MirrorWall.streamDeckPlugin](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWall.streamDeckPlugin)** and open the file to install. Needs Stream Deck 7.1 or later. In Mirror Wall, turn on **Settings › Wall & Stage › Stream Deck**.
+
           ### Licence
 
           Mirror Wall is free software under the GNU GPL v3. Its receiver is UxPlay; the exact UxPlay source it was built from, with Mirror Wall's patches, is attached below. See "Licenses and Source Code.txt" in the DMG or the Windows install folder.
@@ -235,8 +253,8 @@ jobs:
           fi
           MAC_NOTE="$MAC_NOTE" python3 -c 'import os; t = open("notes.md").read().replace("@@MACNOTE@@", os.environ["MAC_NOTE"]); open("notes.md", "w").write(t)'
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz --clobber
+            gh release upload "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk MirrorWall.streamDeckPlugin build/UxPlay-source-*.tar.gz --clobber
           else
-            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk build/UxPlay-source-*.tar.gz \
+            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWallCast.apk MirrorWall.streamDeckPlugin build/UxPlay-source-*.tar.gz \
               --target "$GITHUB_SHA" --title "Mirror Wall ${TAG#v}" --notes-file notes.md
           fi

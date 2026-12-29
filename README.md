@@ -76,8 +76,8 @@ For how each feature behaves in detail, see [Mirror Wall in detail](docs/details
 
 ## Switch scenes from a Stream Deck
 
-On a Mac or Windows PC with Stream Deck 7.1 or later, open `MirrorWall.streamDeckPlugin` to install
-the plugin. In Mirror Wall, turn on **Settings › Wall & Stage › Stream Deck**. Add **Mirror Wall ›
+On a Mac or Windows PC with Stream Deck 7.1 or later, [download MirrorWall.streamDeckPlugin](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWall.streamDeckPlugin)
+and open it to install the plugin. In Mirror Wall, turn on **Settings › Wall & Stage › Stream Deck**. Add **Mirror Wall ›
 Scene** to a key and pick one of your Stage scenes. The key opens the Stage if needed and lights up
 while that scene is showing.
 
