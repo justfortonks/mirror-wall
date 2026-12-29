@@ -44,7 +44,12 @@ public partial class App : Application
         else window.Activate();
         Store.StartStreamDeck();
         // After the windows are up, so the question has something behind it.
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => AskAboutPhoneNames());
+        bool streamDeckEnabled = Store.StreamDeckEnabled;
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            AskAboutPhoneNames();
+            if (streamDeckEnabled) Store.StreamDeckSetup.OfferLaunchUpdate();
+        });
     }
 
     /// <summary>The one-time question, the first time a copy with phone-name lookups opens (a fresh

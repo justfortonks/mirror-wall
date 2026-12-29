@@ -44,6 +44,76 @@ final class StreamDeckSetupTests: XCTestCase {
         XCTAssertEqual(Setup.decide(app: app, installedPlugin: version("1.9"), bundledPlugin: nil), .ready)
     }
 
+    func testOnlyAnOlderPluginWithDifferentOrMissingContentNeedsAnUpdate() {
+        let app = Setup.App.installed(version("7.1"))
+        let bundled = version("2")
+        XCTAssertEqual(Setup.decide(app: app, installedPlugin: version("1"), bundledPlugin: bundled,
+                                    installedContent: "same", bundledContent: "same"), .ready)
+        XCTAssertEqual(Setup.decide(app: app, installedPlugin: version("1"), bundledPlugin: bundled,
+                                    installedContent: "old", bundledContent: "new"), .updatePlugin)
+        XCTAssertEqual(Setup.decide(app: app, installedPlugin: version("1"), bundledPlugin: bundled,
+                                    bundledContent: "new"), .updatePlugin)
+        XCTAssertEqual(Setup.decide(app: app, installedPlugin: version("1"), bundledPlugin: bundled,
+                                    installedContent: "old"), .updatePlugin)
+        for installed in [version("2"), version("3")] {
+            XCTAssertEqual(Setup.decide(app: app, installedPlugin: installed, bundledPlugin: bundled,
+                                        installedContent: "other", bundledContent: "new"), .ready)
+        }
+    }
+
+    func testLaunchUpdateOnlyOffersAnEligiblePluginThatWasNotDeclined() {
+        let app = Setup.App.installed(version("7.1"))
+        let older = version("1")
+        let bundled = version("2")
+        func offer(enabled: Bool = true, app: Setup.App = app, installed: Setup.Version? = older,
+                   bundled: Setup.Version? = bundled, installedContent: String? = nil,
+                   content: String? = "new", declined: String? = nil) -> String? {
+            let decision = Setup.decide(app: app, installedPlugin: installed, bundledPlugin: bundled,
+                                       installedContent: installedContent, bundledContent: content)
+            return Setup.launchUpdateID(enabled: enabled, decision: decision, bundledPlugin: bundled,
+                                        bundledContent: content, declined: declined)
+        }
+        XCTAssertEqual(offer(), "new")
+        XCTAssertNil(offer(enabled: false))
+        XCTAssertNil(offer(app: .notInstalled))
+        XCTAssertNil(offer(app: .installed(version("7.0"))))
+        XCTAssertNil(offer(installed: nil))
+        XCTAssertNil(offer(bundled: nil))
+        XCTAssertNil(offer(installed: bundled))
+        XCTAssertNil(offer(installed: version("3")))
+        XCTAssertNil(offer(installedContent: "new"))
+        XCTAssertNil(offer(declined: "new"))
+        XCTAssertNil(offer(bundled: version("3"), declined: "new"))
+        XCTAssertEqual(offer(content: "later", declined: "new"), "later")
+        let fallback = offer(content: nil)
+        XCTAssertNotNil(fallback)
+        XCTAssertNil(offer(content: nil, declined: fallback))
+        XCTAssertNotNil(offer(bundled: version("3"), content: nil, declined: fallback))
+    }
+
+    func testLaunchUpdateWaitKeepsSupportOnAndReportsItsOwnTimeout() {
+        var wait = Setup.InstallWait.idle
+        wait.begin(version: version("2"), now: 10, updating: true)
+        XCTAssertTrue(wait.isWaiting)
+        XCTAssertFalse(wait.enablesSupportOnSuccess)
+        XCTAssertEqual(wait.statusText, "Waiting for the Stream Deck app to update the plugin…")
+        XCTAssertFalse(wait.poll(installed: version("1"), now: 129))
+        XCTAssertFalse(wait.poll(installed: version("1"), now: 130))
+        XCTAssertFalse(wait.isWaiting)
+        XCTAssertFalse(wait.enablesSupportOnSuccess)
+        XCTAssertEqual(wait.statusText, "The plugin wasn't updated. Turn this off and on to try again.")
+        wait.begin(version: version("2"), now: 140, updating: true)
+        XCTAssertFalse(wait.enablesSupportOnSuccess)
+        XCTAssertTrue(wait.poll(installed: version("2"), now: 141))
+        XCTAssertNil(wait.statusText)
+        wait.begin(version: version("2"), now: 150, updating: true)
+        wait.cancel()
+        XCTAssertFalse(wait.poll(installed: version("2"), now: 151))
+        XCTAssertNil(wait.statusText)
+        wait.begin(version: version("2"), now: 152)
+        XCTAssertTrue(wait.enablesSupportOnSuccess)
+    }
+
     func testWaitCompletesOnceForTheRequiredVersionOrNewer() {
         var wait = Setup.InstallWait.idle
         wait.begin(version: version("1.10"), now: 10)

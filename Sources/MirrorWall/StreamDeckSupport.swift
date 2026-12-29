@@ -4,15 +4,68 @@ import MirrorCore
 
 @MainActor
 final class StreamDeckSupport: ObservableObject {
+    private static let declinedUpdateKey = "streamDeckDeclinedUpdate"
     @Published private(set) var install = StreamDeckSetup.InstallWait.idle
     @Published private(set) var prompting = false
 
     private let control: StreamDeckControl
     private var attempt: UUID?
+    private var launchTask: Task<Void, Never>?
     private var pollTask: Task<Void, Never>?
 
     init(control: StreamDeckControl) {
         self.control = control
+    }
+
+    func offerLaunchUpdate(when canPrompt: @escaping @MainActor () -> Bool) {
+        guard control.enabled, launchTask == nil else { return }
+        launchTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self, self.control.enabled else { return }
+                if canPrompt(), self.canShowDialog, !self.install.isWaiting, self.tryLaunchUpdate() {
+                    self.launchTask = nil
+                    return
+                }
+                do { try await Task.sleep(for: .seconds(1)) }
+                catch { return }
+            }
+        }
+    }
+
+    private var canShowDialog: Bool {
+        NSApp.isActive && !prompting && NSApp.modalWindow == nil
+            && NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+            && !NSApp.windows.contains { window in
+                window.attachedSheet != nil || (window.isVisible &&
+                    (window.delegate is MacWindowPickerController ||
+                     (window is NSPanel && !window.styleMask.contains(.nonactivatingPanel))))
+            }
+    }
+
+    // False if the app lost focus while checking the plugin.
+    private func tryLaunchUpdate() -> Bool {
+        let (decision, appURL, _, plugin, bundled, content) = Self.findSetup()
+        let defaults = UserDefaults.standard
+        guard let id = StreamDeckSetup.launchUpdateID(enabled: control.enabled, decision: decision,
+                  bundledPlugin: bundled, bundledContent: content, declined: defaults.string(forKey: Self.declinedUpdateKey)),
+              let appURL, let plugin, let bundled else { return true }
+        guard canShowDialog else { return false }
+
+        prompting = true
+        defer { prompting = false }
+        let alert = NSAlert()
+        alert.alertStyle = .warning
+        alert.messageText = "Update the Stream Deck plugin?"
+        alert.informativeText = "This version of Mirror Wall comes with a newer Stream Deck plugin. Do you want to update it now?\n\nThe Stream Deck app may ask you to confirm."
+        alert.addButton(withTitle: "Update")
+        let later = alert.addButton(withTitle: "Not Now")
+        later.keyEquivalent = "\u{1b}"
+        if alert.runModal() == .alertFirstButtonReturn {
+            open(plugin, with: appURL, version: bundled, updating: true)
+        } else {
+            defaults.set(id, forKey: Self.declinedUpdateKey)
+        }
+        return true
     }
 
     func setEnabled(_ on: Bool) {
@@ -27,21 +80,7 @@ final class StreamDeckSupport: ObservableObject {
         defer { prompting = false }
 
         let workspace = NSWorkspace.shared
-        let appURL = workspace.urlForApplication(withBundleIdentifier: "com.elgato.StreamDeck")
-        let appVersion = appURL.flatMap { url -> String? in
-            guard let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
-                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
-                  let info = plist as? [String: Any] else { return nil }
-            return info["CFBundleShortVersionString"] as? String
-        }
-        let app: StreamDeckSetup.App = appURL == nil ? .notInstalled : .installed(appVersion.flatMap(StreamDeckSetup.Version.init))
-        let folder = Bundle.main.resourceURL?.appendingPathComponent("stream-deck")
-        let plugin = folder?.appendingPathComponent(StreamDeckSetup.pluginFile)
-        let bundled = plugin.flatMap { url -> StreamDeckSetup.Version? in
-            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
-            return Self.pluginVersion(in: url.deletingLastPathComponent())
-        }
-        let decision = StreamDeckSetup.decide(app: app, installedPlugin: Self.installedPlugin(), bundledPlugin: bundled)
+        let (decision, appURL, appVersion, plugin, bundled, _) = Self.findSetup()
         switch decision {
         case .appMissing, .appTooOld:
             let missing = decision == .appMissing
@@ -75,27 +114,37 @@ final class StreamDeckSupport: ObservableObject {
     }
 
     func cancel() {
+        launchTask?.cancel()
+        launchTask = nil
         pollTask?.cancel()
         pollTask = nil
         attempt = nil
         install.cancel()
     }
 
-    private func open(_ plugin: URL, with app: URL, version: StreamDeckSetup.Version) {
+    private func open(_ plugin: URL, with app: URL, version: StreamDeckSetup.Version, updating: Bool = false) {
         let id = UUID()
         attempt = id
-        install.begin(version: version, now: ProcessInfo.processInfo.systemUptime)
+        install.begin(version: version, now: ProcessInfo.processInfo.systemUptime, updating: updating)
         NSWorkspace.shared.open([plugin], withApplicationAt: app, configuration: .init()) { [weak self] app, error in
             let opened = app != nil && error == nil
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.attempt == id, !opened else { return }
-                self.cancel()
-                let alert = NSAlert()
-                alert.messageText = "Mirror Wall couldn't open the Stream Deck plugin."
-                alert.alertStyle = .warning
-                alert.addButton(withTitle: "OK")
-                NSApp.activate(ignoringOtherApps: true)
-                alert.runModal()
+                self.pollTask?.cancel()
+                self.install.cancel()
+                self.pollTask = Task { [weak self] in
+                    while !Task.isCancelled {
+                        guard let self, self.attempt == id else { return }
+                        if !updating || self.canShowDialog {
+                            self.attempt = nil
+                            self.pollTask = nil
+                            self.showOpenFailure(activate: !updating)
+                            return
+                        }
+                        do { try await Task.sleep(for: .seconds(1)) }
+                        catch { return }
+                    }
+                }
             }
         }
         pollTask = Task { [weak self] in
@@ -104,8 +153,10 @@ final class StreamDeckSupport: ObservableObject {
                 catch { return }
                 guard let self, self.attempt == id else { return }
                 var next = self.install
-                let ready = next.poll(installed: Self.installedPlugin(), now: ProcessInfo.processInfo.systemUptime)
-                if ready { self.control.setEnabled(true) }
+                let enable = next.enablesSupportOnSuccess
+                let ready = next.poll(installed: Self.pluginVersion(in: Self.installedFolder),
+                                      now: ProcessInfo.processInfo.systemUptime)
+                if ready && enable { self.control.setEnabled(true) }
                 if next != self.install { self.install = next }
                 if !next.isWaiting {
                     self.attempt = nil
@@ -116,11 +167,47 @@ final class StreamDeckSupport: ObservableObject {
         }
     }
 
-    private static func installedPlugin() -> StreamDeckSetup.Version? {
-        let folder = FileManager.default.homeDirectoryForCurrentUser
+    private func showOpenFailure(activate: Bool) {
+        let alert = NSAlert()
+        alert.messageText = "Mirror Wall couldn't open the Stream Deck plugin."
+        alert.alertStyle = .warning
+        alert.addButton(withTitle: "OK")
+        if activate { NSApp.activate(ignoringOtherApps: true) }
+        alert.runModal()
+    }
+
+    private static var installedFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/com.elgato.StreamDeck/Plugins")
             .appendingPathComponent(StreamDeckSetup.pluginFolder)
-        return pluginVersion(in: folder)
+    }
+
+    private static func findSetup() -> (StreamDeckSetup.Decision, URL?, String?, URL?, StreamDeckSetup.Version?, String?) {
+        let appURL = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.elgato.StreamDeck")
+        let appVersion = appURL.flatMap { url -> String? in
+            guard let data = try? Data(contentsOf: url.appendingPathComponent("Contents/Info.plist")),
+                  let plist = try? PropertyListSerialization.propertyList(from: data, format: nil),
+                  let info = plist as? [String: Any] else { return nil }
+            return info["CFBundleShortVersionString"] as? String
+        }
+        let app: StreamDeckSetup.App = appURL == nil ? .notInstalled : .installed(appVersion.flatMap(StreamDeckSetup.Version.init))
+        let folder = Bundle.main.resourceURL?.appendingPathComponent("stream-deck")
+        let plugin = folder?.appendingPathComponent(StreamDeckSetup.pluginFile)
+        let bundled = plugin.flatMap { url -> StreamDeckSetup.Version? in
+            guard (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+            return pluginVersion(in: url.deletingLastPathComponent())
+        }
+        let content = folder.flatMap { contentID(in: $0) }
+        let decision = StreamDeckSetup.decide(app: app, installedPlugin: pluginVersion(in: installedFolder),
+                                              bundledPlugin: bundled, installedContent: contentID(in: installedFolder),
+                                              bundledContent: content)
+        return (decision, appURL, appVersion, plugin, bundled, content)
+    }
+
+    private static func contentID(in folder: URL) -> String? {
+        let id = try? String(contentsOf: folder.appendingPathComponent("content.txt"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        return id?.isEmpty == false ? id : nil
     }
 
     private static func pluginVersion(in folder: URL) -> StreamDeckSetup.Version? {

@@ -151,9 +151,11 @@ jobs:
           Copy-Item "$env:RUNNER_TEMP\stream-deck\MirrorWall.streamDeckPlugin" $plugin
           $zip = [IO.Compression.ZipFile]::OpenRead($plugin)
           try {
-            $manifest = $zip.GetEntry('com.justfortonks.mirrorwall.sdPlugin/manifest.json')
-            if (-not $manifest -or $manifest.Length -eq 0) { throw "The Stream Deck plugin is missing its manifest" }
-            [IO.Compression.ZipFileExtensions]::ExtractToFile($manifest, (Join-Path $bundle.FullName 'manifest.json'), $true)
+            foreach ($file in 'manifest.json', 'content.txt') {
+              $entry = $zip.GetEntry("com.justfortonks.mirrorwall.sdPlugin/$file")
+              if (-not $entry -or $entry.Length -eq 0) { throw "The Stream Deck plugin is missing $file" }
+              [IO.Compression.ZipFileExtensions]::ExtractToFile($entry, (Join-Path $bundle.FullName $file), $true)
+            }
           } finally {
             $zip.Dispose()
           }
@@ -243,7 +245,7 @@ jobs:
         run: |
           $setup = Start-Process windows/dist/MirrorWall-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "The installer failed ($($setup.ExitCode))" }
-          foreach ($file in 'MirrorWall.streamDeckPlugin', 'manifest.json') {
+          foreach ($file in 'MirrorWall.streamDeckPlugin', 'manifest.json', 'content.txt') {
             if (-not (Test-Path "${env:ProgramFiles}\Mirror Wall\stream-deck\$file" -PathType Leaf)) {
               throw "The installer did not include stream-deck\$file"
             }

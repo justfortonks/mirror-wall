@@ -351,6 +351,51 @@ public class StreamDeckTests
     }
 
     [Fact]
+    public async Task AConnectionWaitsForAReplyBeforeReadingItsSeventeenthPendingCommand()
+    {
+        var first = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var rest = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var atLimit = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var next = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int calls = 0;
+        using var service = new Service(command =>
+        {
+            if (command is not StreamDeckCommand.Screenshot) return Task.FromResult<string?>(null);
+            int count = Interlocked.Increment(ref calls);
+            if (count == 16) atLimit.SetResult();
+            if (count == 17) next.SetResult();
+            return count == 1 ? first.Task : rest.Task;
+        });
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        try
+        {
+            await client.Send(string.Concat(Enumerable.Range(1, 17).Select(request =>
+                $$"""{"type":"screenshot","request":{{request}},"slot":null}""" + "\n")));
+            await atLimit.Task.WaitAsync(Timeout);
+
+            using var other = await Peer.Connect(discovery);
+            await other.Send(Hello(discovery));
+            await other.Read();
+            await other.Send("""{"type":"record","request":1,"slot":null,"on":true}""" + "\n");
+            AssertResult(await other.Read(), "1", true);
+            Assert.NotSame(next.Task, await Task.WhenAny(next.Task, Task.Delay(150)));
+
+            first.SetResult(null);
+            AssertResult(await client.Read(), "1", true);
+            await next.Task.WaitAsync(Timeout);
+            Assert.Equal(17, calls);
+        }
+        finally
+        {
+            first.TrySetResult(null);
+            rest.TrySetResult(null);
+        }
+    }
+
+    [Fact]
     public async Task ACommandCanFinishAfterItsConnectionClosed()
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

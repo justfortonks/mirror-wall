@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 using System.Security;
 using System.Text;
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Threading;
 using MirrorWall.Core;
 
@@ -15,6 +16,7 @@ internal sealed class StreamDeckSupport
     private readonly SlotStore store;
     private readonly Action statusChanged;
     private readonly DispatcherTimer timer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer launchTimer = new(DispatcherPriority.ApplicationIdle) { Interval = TimeSpan.FromSeconds(1) };
     private readonly StreamDeckSetup.InstallWait install = new();
     private bool prompting;
     private bool stopping;
@@ -24,18 +26,62 @@ internal sealed class StreamDeckSupport
         this.store = store;
         this.statusChanged = statusChanged;
         timer.Tick += (_, _) => Poll();
+        launchTimer.Tick += (_, _) => TryLaunchUpdate();
     }
 
     public bool Waiting => install.Status == StreamDeckSetup.WaitStatus.Waiting;
-    public bool TimedOut => install.Status == StreamDeckSetup.WaitStatus.TimedOut;
+    public string? StatusText => install.StatusText;
 
     private static TimeSpan Now => TimeSpan.FromMilliseconds(Environment.TickCount64);
+
+    public void OfferLaunchUpdate()
+    {
+        if (store.StreamDeckEnabled && !stopping) launchTimer.Start();
+    }
+
+    private void TryLaunchUpdate()
+    {
+        if (store.StageIsOpen || Waiting || prompting || ComponentDispatcher.IsThreadModal) return;
+        var windows = Application.Current.Windows.OfType<Window>().Where(window => window.IsVisible).ToArray();
+        // Some dialogs, such as the app updater's progress window, aren't modal.
+        if (windows.Any(window => window is not (MainWindow or SettingsWindow or PopOutWindow or LogWindow or WindowFeedsWindow)))
+            return;
+        var foreground = Native.GetForegroundWindow();
+        var owner = windows.FirstOrDefault(window =>
+            window.IsActive && window.WindowState != WindowState.Minimized && new WindowInteropHelper(window).Handle == foreground);
+        if (owner == null) return;
+
+        var (decision, _, plugin, bundled, content) = FindSetup();
+        var settings = Settings.Current;
+        string? id = StreamDeckSetup.LaunchUpdateId(store.StreamDeckEnabled, decision, bundled, content,
+            settings.StreamDeckDeclinedUpdate);
+        if (id != null && Native.GetForegroundWindow() != foreground) return;
+        launchTimer.Stop();
+        if (id == null || bundled is not { } version) return;
+
+        prompting = true;
+        try
+        {
+            bool update = PluginNotice.Show(owner, "Update the Stream Deck plugin?",
+                "This version of Mirror Wall comes with a newer Stream Deck plugin. Do you want to update it now?",
+                "The Stream Deck app may ask you to confirm.", "Update", "Not Now", window => window.DialogResult = true);
+            if (stopping) return;
+            if (update) OpenPlugin(owner, plugin, version, updating: true);
+            else
+            {
+                settings.StreamDeckDeclinedUpdate = id;
+                settings.Save();
+            }
+        }
+        finally { prompting = false; }
+    }
 
     public void SetEnabled(Window owner, bool on)
     {
         if (stopping) return;
         if (!on)
         {
+            launchTimer.Stop();
             CancelWait();
             store.SetStreamDeckEnabled(false);
             return;
@@ -50,6 +96,7 @@ internal sealed class StreamDeckSupport
     public void Stop()
     {
         stopping = true;
+        launchTimer.Stop();
         CancelWait();
     }
 
@@ -63,11 +110,7 @@ internal sealed class StreamDeckSupport
 
     private void OfferSetup(Window owner)
     {
-        var (app, appVersion) = FindApp();
-        string folder = Path.Combine(AppPaths.App, "stream-deck");
-        string plugin = Path.Combine(folder, StreamDeckSetup.PluginFile);
-        var bundled = File.Exists(plugin) ? PluginVersion(folder) : null;
-        var decision = StreamDeckSetup.Decide(app, InstalledPlugin(), bundled);
+        var (decision, appVersion, plugin, bundled, _) = FindSetup();
         switch (decision.Result)
         {
             case StreamDeckSetup.Result.AppMissing:
@@ -97,16 +140,9 @@ internal sealed class StreamDeckSupport
                 {
                     Open(LatestRelease.PageUrl.AbsoluteUri);
                 }
-                else if (!Open(plugin))
-                {
-                    MessageBox.Show(owner, "Mirror Wall couldn't open the Stream Deck plugin.", "Mirror Wall",
-                        MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
                 else
                 {
-                    install.Begin(version, Now);
-                    timer.Start();
-                    statusChanged();
+                    OpenPlugin(owner, plugin, version);
                 }
                 break;
             case StreamDeckSetup.Result.Ready:
@@ -115,13 +151,27 @@ internal sealed class StreamDeckSupport
         }
     }
 
+    private void OpenPlugin(Window owner, string plugin, StreamDeckSetup.Version version, bool updating = false)
+    {
+        if (!Open(plugin))
+        {
+            MessageBox.Show(owner, "Mirror Wall couldn't open the Stream Deck plugin.", "Mirror Wall",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        install.Begin(version, Now, updating);
+        timer.Start();
+        statusChanged();
+    }
+
     private void Poll()
     {
         if (!Waiting) return;
-        bool ready = install.Poll(InstalledPlugin(), Now);
+        bool enable = install.EnablesSupportOnSuccess;
+        bool ready = install.Poll(PluginVersion(InstalledFolder()), Now);
         if (Waiting) return;
         timer.Stop();
-        if (ready) store.SetStreamDeckEnabled(true);
+        if (ready && enable) store.SetStreamDeckEnabled(true);
         else statusChanged();
     }
 
@@ -187,16 +237,41 @@ internal sealed class StreamDeckSupport
         return (StreamDeckSetup.App.NotInstalled, null);
     }
 
-    private static StreamDeckSetup.Version? InstalledPlugin()
+    private static (StreamDeckSetup.Decision Decision, string? AppVersion, string Plugin,
+        StreamDeckSetup.Version? Bundled, string? Content) FindSetup()
+    {
+        var (app, appVersion) = FindApp();
+        string folder = Path.Combine(AppPaths.App, "stream-deck");
+        string plugin = Path.Combine(folder, StreamDeckSetup.PluginFile);
+        var bundled = File.Exists(plugin) ? PluginVersion(folder) : null;
+        string? content = ContentId(folder);
+        string? installed = InstalledFolder();
+        var decision = StreamDeckSetup.Decide(app, PluginVersion(installed), bundled, ContentId(installed), content);
+        return (decision, appVersion, plugin, bundled, content);
+    }
+
+    private static string? InstalledFolder()
     {
         string root = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData);
         return string.IsNullOrEmpty(root) ? null
-            : PluginVersion(Path.Combine(root, "Elgato", "StreamDeck", "Plugins", StreamDeckSetup.PluginFolder));
+            : Path.Combine(root, "Elgato", "StreamDeck", "Plugins", StreamDeckSetup.PluginFolder);
     }
 
-    private static StreamDeckSetup.Version? PluginVersion(string folder)
+    private static StreamDeckSetup.Version? PluginVersion(string? folder)
     {
+        if (folder == null) return null;
         try { return StreamDeckSetup.ManifestVersion(File.ReadAllBytes(Path.Combine(folder, "manifest.json"))); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException) { return null; }
+    }
+
+    private static string? ContentId(string? folder)
+    {
+        if (folder == null) return null;
+        try
+        {
+            string id = File.ReadAllText(Path.Combine(folder, "content.txt")).Trim();
+            return id.Length == 0 ? null : id;
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or SecurityException) { return null; }
     }
 

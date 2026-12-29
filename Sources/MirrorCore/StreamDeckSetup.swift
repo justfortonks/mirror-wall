@@ -24,6 +24,10 @@ public enum StreamDeckSetup {
                 ($0.utf8.count, $0) < ($1.utf8.count, $1)
             }
         }
+
+        fileprivate var identifier: String {
+            parts.map { $0.isEmpty ? "0" : $0 }.joined(separator: ".")
+        }
     }
 
     public enum App {
@@ -49,39 +53,64 @@ public enum StreamDeckSetup {
         return (try? JSONDecoder().decode(Manifest.self, from: data)).flatMap { Version($0.version) }
     }
 
-    public static func decide(app: App, installedPlugin: Version?, bundledPlugin: Version?) -> Decision {
+    public static func decide(app: App, installedPlugin: Version?, bundledPlugin: Version?,
+                              installedContent: String? = nil, bundledContent: String? = nil) -> Decision {
         guard case .installed(let version) = app else { return .appMissing }
         if let version, version < minimumAppVersion { return .appTooOld(version) }
         guard let installedPlugin else { return .installPlugin }
-        if let bundledPlugin, installedPlugin < bundledPlugin { return .updatePlugin }
+        if let bundledPlugin, installedPlugin < bundledPlugin,
+           bundledContent == nil || installedContent != bundledContent { return .updatePlugin }
         return .ready
+    }
+
+    public static func launchUpdateID(enabled: Bool, decision: Decision, bundledPlugin: Version?,
+                                      bundledContent: String?, declined: String?) -> String? {
+        guard enabled, decision == .updatePlugin, let bundledPlugin else { return nil }
+        let id = bundledContent ?? bundledPlugin.identifier
+        return id == declined ? nil : id
     }
 
     public enum InstallWait: Equatable {
         case idle
-        case waiting(Version, deadline: TimeInterval)
+        case waiting(Version, deadline: TimeInterval, updating: Bool)
         case timedOut
+        case updateTimedOut
 
         public var isWaiting: Bool {
             if case .waiting = self { return true }
             return false
         }
 
-        public mutating func begin(version: Version, now: TimeInterval) {
+        public var enablesSupportOnSuccess: Bool {
+            if case .waiting(_, _, updating: false) = self { return true }
+            return false
+        }
+
+        public var statusText: String? {
+            switch self {
+            case .idle: return nil
+            case .waiting(_, _, updating: false): return "Waiting for the Stream Deck app to install the plugin…"
+            case .waiting(_, _, updating: true): return "Waiting for the Stream Deck app to update the plugin…"
+            case .timedOut: return "The plugin wasn't installed. Turn this on to try again."
+            case .updateTimedOut: return "The plugin wasn't updated. Turn this off and on to try again."
+            }
+        }
+
+        public mutating func begin(version: Version, now: TimeInterval, updating: Bool = false) {
             guard !isWaiting else { return }
-            self = .waiting(version, deadline: now + 120)
+            self = .waiting(version, deadline: now + 120, updating: updating)
         }
 
         public mutating func cancel() { self = .idle }
 
         // True once the required version has appeared.
         public mutating func poll(installed: Version?, now: TimeInterval) -> Bool {
-            guard case .waiting(let required, let deadline) = self else { return false }
+            guard case .waiting(let required, let deadline, let updating) = self else { return false }
             if let installed, installed >= required {
                 self = .idle
                 return true
             }
-            if now >= deadline { self = .timedOut }
+            if now >= deadline { self = updating ? .updateTimedOut : .timedOut }
             return false
         }
     }

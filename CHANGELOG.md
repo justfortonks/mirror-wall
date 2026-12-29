@@ -9,6 +9,7 @@ if it hasn't been released yet.
 
 - Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck and Mirror Wall
   offers to install its included plugin. The separate plugin download is still available.
+- With Stream Deck support on, Mirror Wall offers plugin updates at launch when the plugin's contents have changed.
 - Add a **Scene** key to open or switch to a Mirror Wall Stage scene. The key lights up while the
   scene is showing, and its title follows the scene's name.
 - Add **Record** and **Screenshot** keys for one phone or all phones. Record lights up while

@@ -113,6 +113,7 @@ internal sealed class Settings
     public StagePhones StagePhones { get; set; } = StagePhones.None;
     /// <summary>Lets a Stream Deck plugin on this PC switch scenes. Off by default.</summary>
     public bool StreamDeckControl { get; set; }
+    public string? StreamDeckDeclinedUpdate { get; set; }
     /// <summary>Whether the Stage shows its "Live demo" caption bar. Off until changed.</summary>
     public bool StageCaptionStandard { get; set; }
     /// <summary>A random number made once per PC that goes into every slot's AirPlay device ID (see

@@ -150,12 +150,12 @@ internal sealed class SettingsWindow : Window
             streamDeck.IsChecked = store.StreamDeckEnabled || setup.Waiting;
         };
         content.Children.Add(streamDeck);
-        if (setup.Waiting) Hint("Waiting for the Stream Deck app to install the plugin…");
-        if (setup.TimedOut)
+        if (setup.StatusText is { } status)
         {
-            content.Children.Add(new TextBlock
+            if (setup.Waiting) Hint(status);
+            else content.Children.Add(new TextBlock
             {
-                Text = "The plugin wasn't installed. Turn this on to try again.", FontSize = 11, Foreground = Brushes.DarkOrange,
+                Text = status, FontSize = 11, Foreground = Brushes.DarkOrange,
                 TextWrapping = TextWrapping.Wrap,
             });
         }

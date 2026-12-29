@@ -223,8 +223,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         store.startAll()
         store.restoreOwnWindows()
         // The one-time question about looking up newer iPhones' names, once the windows are up.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [store, streamDeckEnabled = store.streamDeck.enabled] in
             PhoneNamesPrompt.askIfNeeded()
+            if streamDeckEnabled {
+                store.streamDeckSetup.offerLaunchUpdate { [weak store] in
+                    MainWindow.open != nil && store?.isStageOpen == false
+                }
+            }
         }
         // Settings › General › "Open to the Stage": SwiftUI opens the wall on its own at
         // launch, so tuck it away once it's up; it's still in Window › Show Wall. The Stage opens

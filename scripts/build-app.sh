@@ -118,6 +118,8 @@ if [ -f "$STREAM_DECK" ]; then
     cp "$STREAM_DECK" "$STREAM_DECK_RESOURCES/"
     unzip -p "$STREAM_DECK" com.justfortonks.mirrorwall.sdPlugin/manifest.json > "$STREAM_DECK_RESOURCES/manifest.json"
     test -s "$STREAM_DECK_RESOURCES/manifest.json"
+    unzip -p "$STREAM_DECK" com.justfortonks.mirrorwall.sdPlugin/content.txt > "$STREAM_DECK_RESOURCES/content.txt"
+    test -s "$STREAM_DECK_RESOURCES/content.txt"
 else
     echo "note: no $STREAM_DECK, so this app has no bundled Stream Deck plugin." >&2
 fi

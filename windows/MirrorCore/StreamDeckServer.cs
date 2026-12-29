@@ -15,6 +15,7 @@ public sealed class StreamDeckServer(
     TimeSpan? helloDeadline = null)
 {
     private const int MaxClients = 8;
+    private const int PendingCommandLimit = 16;
     private const int Retries = 3;
     private readonly object gate = new();
     private byte[] state = StreamDeckProtocol.State(new([], null, false, []));
@@ -204,22 +205,26 @@ public sealed class StreamDeckServer(
             await client.Send().ConfigureAwait(false);
             _ = client.SendUpdates();
 
-            while (await reader.Read().ConfigureAwait(false) is { } message)
+            while (true)
             {
-                using (message)
+                await client.CommandSlots.WaitAsync(client.ClosedToken).ConfigureAwait(false);
+                using var message = await reader.Read().ConfigureAwait(false);
+                if (message == null) return;
+                var body = message.RootElement;
+                string type = StreamDeckProtocol.String(body, "type") ?? throw new InvalidDataException();
+                if (type is not ("switch" or "record" or "screenshot"))
                 {
-                    var body = message.RootElement;
-                    string type = StreamDeckProtocol.String(body, "type") ?? throw new InvalidDataException();
-                    if (type is not ("switch" or "record" or "screenshot")) continue;
-                    if (!StreamDeckProtocol.TryCommand(body, type, out var request, out var command))
-                        throw new InvalidDataException();
-                    lock (gate)
-                    {
-                        if (!session.Clients.Contains(client) || client.Closed) return;
-                    }
-                    // A screenshot can finish after later requests.
-                    _ = Reply(client, request, command);
+                    client.CommandSlots.Release();
+                    continue;
                 }
+                if (!StreamDeckProtocol.TryCommand(body, type, out var request, out var command))
+                    throw new InvalidDataException();
+                lock (gate)
+                {
+                    if (!session.Clients.Contains(client) || client.Closed) return;
+                }
+                // A screenshot can finish after later requests.
+                _ = Reply(client, request, command);
             }
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or DecoderFallbackException)
@@ -238,25 +243,30 @@ public sealed class StreamDeckServer(
 
     private async Task Reply(Connection client, int request, StreamDeckCommand? command)
     {
-        string? error;
         try
         {
-            error = command == null ? "unknown-slot" : await runCommand(command).ConfigureAwait(false);
+            string? error;
+            try
+            {
+                error = command == null ? "unknown-slot" : await runCommand(command).ConfigureAwait(false);
+            }
+            catch (Exception callbackError)
+            {
+                Debug.WriteLine(callbackError);
+                error = "failed";
+            }
+            if (client.Closed) return;
+            try { await client.Send(StreamDeckProtocol.Result(request, error)).ConfigureAwait(false); }
+            catch (Exception) { client.Close(); }
         }
-        catch (Exception callbackError)
-        {
-            Debug.WriteLine(callbackError);
-            error = "failed";
-        }
-        if (client.Closed) return;
-        try { await client.Send(StreamDeckProtocol.Result(request, error)).ConfigureAwait(false); }
-        catch (Exception) { client.Close(); }
+        finally { client.CommandSlots.Release(); }
     }
 
     private sealed class Connection(TcpClient socket)
     {
         private static readonly TimeSpan WriteDeadline = TimeSpan.FromSeconds(2);
         private readonly SemaphoreSlim writing = new(1);
+        private readonly CancellationTokenSource closing = new();
         private readonly Channel<byte[]> updates = Channel.CreateBounded<byte[]>(new BoundedChannelOptions(1)
         {
             FullMode = BoundedChannelFullMode.DropOldest,
@@ -267,6 +277,8 @@ public sealed class StreamDeckServer(
 
         public bool Authenticated { get; set; }
         public bool Closed => Volatile.Read(ref closed) != 0;
+        public CancellationToken ClosedToken => closing.Token;
+        public SemaphoreSlim CommandSlots { get; } = new(PendingCommandLimit, PendingCommandLimit);
         public NetworkStream Stream => socket.GetStream();
 
         public void Offer(byte[] state) => updates.Writer.TryWrite(state);
@@ -274,6 +286,7 @@ public sealed class StreamDeckServer(
         public void Close()
         {
             if (Interlocked.Exchange(ref closed, 1) != 0) return;
+            closing.Cancel();
             updates.Writer.TryComplete();
             socket.Dispose();
         }

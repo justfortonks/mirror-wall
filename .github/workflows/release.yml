@@ -100,6 +100,7 @@ jobs:
           test -d MirrorWall.app/Contents/Frameworks/Syphon.framework
           test -f MirrorWall.app/Contents/Resources/stream-deck/MirrorWall.streamDeckPlugin
           test -f MirrorWall.app/Contents/Resources/stream-deck/manifest.json
+          test -f MirrorWall.app/Contents/Resources/stream-deck/content.txt
           cat MirrorWall.app/Contents/Resources/receiver/licenses/README.txt
 
       # A Developer ID build: what Apple and macOS will look at, in the log, and whether the signed app starts.

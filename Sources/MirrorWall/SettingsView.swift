@@ -358,14 +358,10 @@ private struct StreamDeckSettings: View {
                 set: { on in DispatchQueue.main.async { setup.setEnabled(on) } }
             ))
             .disabled(setup.prompting)
-            if setup.install.isWaiting {
-                Text("Waiting for the Stream Deck app to install the plugin…")
+            if let text = setup.install.statusText {
+                Text(text)
                     .font(.caption)
-                    .foregroundStyle(.secondary)
-            } else if setup.install == .timedOut {
-                Text("The plugin wasn't installed. Turn this on to try again.")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(setup.install.isWaiting ? AnyShapeStyle(.secondary) : AnyShapeStyle(.orange))
             }
             if control.failed {
                 Label("Couldn't start. Turn this off and on again.", systemImage: "exclamationmark.triangle")

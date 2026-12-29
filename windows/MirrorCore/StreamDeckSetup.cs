@@ -32,6 +32,8 @@ public static class StreamDeckSetup
         }
 
         public int CompareTo(Version other) => parts.CompareTo(other.parts);
+
+        internal string Identifier => FormattableString.Invariant($"{parts.Major}.{parts.Minor}.{parts.Build}.{parts.Revision}");
     }
 
     public readonly record struct App(bool IsInstalled, Version? Version)
@@ -59,15 +61,25 @@ public static class StreamDeckSetup
         return null;
     }
 
-    public static Decision Decide(App app, Version? installedPlugin, Version? bundledPlugin)
+    public static Decision Decide(App app, Version? installedPlugin, Version? bundledPlugin,
+        string? installedContent = null, string? bundledContent = null)
     {
         if (!app.IsInstalled) return new(Result.AppMissing);
         if (app.Version is { } version && version.CompareTo(MinimumAppVersion) < 0)
             return new(Result.AppTooOld, version);
         if (installedPlugin is not { } installed) return new(Result.InstallPlugin);
-        if (bundledPlugin is { } bundled && installed.CompareTo(bundled) < 0)
+        if (bundledPlugin is { } bundled && installed.CompareTo(bundled) < 0
+            && (bundledContent == null || installedContent != bundledContent))
             return new(Result.UpdatePlugin);
         return new(Result.Ready);
+    }
+
+    public static string? LaunchUpdateId(bool enabled, Decision decision, Version? bundledPlugin,
+        string? bundledContent, string? declined)
+    {
+        if (!enabled || decision.Result != Result.UpdatePlugin || bundledPlugin is not { } version) return null;
+        string id = bundledContent ?? version.Identifier;
+        return id == declined ? null : id;
     }
 
     public enum WaitStatus { Idle, Waiting, TimedOut }
@@ -76,13 +88,24 @@ public static class StreamDeckSetup
     {
         private Version required;
         private TimeSpan deadline;
+        private bool updating;
         public WaitStatus Status { get; private set; }
+        public bool EnablesSupportOnSuccess => Status == WaitStatus.Waiting && !updating;
+        public string? StatusText => Status switch
+        {
+            WaitStatus.Waiting => updating ? "Waiting for the Stream Deck app to update the plugin…"
+                : "Waiting for the Stream Deck app to install the plugin…",
+            WaitStatus.TimedOut => updating ? "The plugin wasn't updated. Turn this off and on to try again."
+                : "The plugin wasn't installed. Turn this on to try again.",
+            _ => null,
+        };
 
-        public void Begin(Version version, TimeSpan now)
+        public void Begin(Version version, TimeSpan now, bool updating = false)
         {
             if (Status == WaitStatus.Waiting) return;
             required = version;
             deadline = now + TimeSpan.FromMinutes(2);
+            this.updating = updating;
             Status = WaitStatus.Waiting;
         }
 
