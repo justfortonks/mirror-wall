@@ -550,11 +550,11 @@ struct SlotQRCode: View {
             }
         }
         .help(slot.androidProblem ?? "Android: scan with Mirror Wall Cast to share to \(slot.name)")
-        // The address can change (Wi-Fi roaming, VPN), so look again now and then.
+        // Check every two seconds when Wi-Fi roams or a VPN changes. Redraw only for a new link.
         .task(id: slot.name) {
             while !Task.isCancelled {
                 refresh()
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(2))
             }
         }
     }

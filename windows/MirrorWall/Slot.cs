@@ -150,6 +150,7 @@ internal sealed class Slot : Observable
     /// doesn't withdraw the name and list it again.</summary>
     private DnsServiceAdvertiser? listing;
     private string? listingName;
+    private bool refreshListing;
     /// <summary>The Android phone that has the slot, if any. While one does, the slot's uxplay is
     /// stopped so iPhones don't list it.</summary>
     private CastConnection? castPhone
@@ -196,6 +197,9 @@ internal sealed class Slot : Observable
     /// fresh one) from one that can't run at all (show the error).</summary>
     private double? processStartedAt;
     private readonly ReceiverRestartBudget restartBudget = new();
+    private readonly ReceiverNetwork receiverNetwork = new();
+    private bool receiverExited;
+    public NetworkMonitor Network { get; }
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
 
     // Touched only on the UDP thread or an Android phone's reading thread, under `streamGate`.
@@ -217,10 +221,11 @@ internal sealed class Slot : Observable
     /// <summary>The Android phone's codec, read from its keyframes.</summary>
     private VideoCodec castStreamCodec = VideoCodec.H264;
     private double lastLatencyReport;
-    public Slot(SlotConfig config, Action<Task> trackRecordingFinish)
+    public Slot(SlotConfig config, Action<Task> trackRecordingFinish, NetworkMonitor network)
     {
         Config = config;
         this.trackRecordingFinish = trackRecordingFinish;
+        Network = network;
         Renderer.OnPicture = picture =>
         {
             lock (recorderGate) recorder?.Append(picture, picture.RtpTimestamp, Clock.Now);
@@ -246,6 +251,7 @@ internal sealed class Slot : Observable
     public void Start(string uxplay, bool freshLog = true)
     {
         if (process != null || watchdog != null) return;
+        receiverExited = false;
         int currentGeneration = ++generation;
         uxplayPath = uxplay;
         if (freshLog)
@@ -268,6 +274,9 @@ internal sealed class Slot : Observable
         try
         {
             await ReceiverProcess.Stops.WhenReady(Id);
+            // A slow first network read shouldn't hold up receiver launches.
+            if (!Network.WhenRead.IsCompleted)
+                await Task.WhenAny(Network.WhenRead, Task.Delay(TimeSpan.FromSeconds(2)));
         }
         catch (Exception error)
         {
@@ -289,11 +298,13 @@ internal sealed class Slot : Observable
         lock (streamGate) rtpGeneration = currentGeneration;
 
         var arguments = Config.UxPlayArguments(MaxFrameRate, AllowedDevices, SharpPicture, Settings.Current.ReceiverTagValue());
+        NetworkSnapshot? launchSnapshot;
         try
         {
             process = new ReceiverProcess(uxplay, arguments,
                 onLine: line => { if (generation == currentGeneration) Append(line, fromReceiver: true); },
                 onExit: status => { if (generation == currentGeneration) ProcessExited(status); });
+            launchSnapshot = Network.Latest;
             process.Start();
         }
         catch (Exception error) when (error is System.ComponentModel.Win32Exception or InvalidOperationException
@@ -303,8 +314,11 @@ internal sealed class Slot : Observable
             return;
         }
         processStartedAt = Clock.Now;
+        receiverNetwork.Launch(launchSnapshot, processStartedAt);
+        Network.RequestRead();
         StartCastServer();
         Append("Started: uxplay " + string.Join(' ', arguments.Select(argument => argument.Contains(' ') ? $"\"{argument}\"" : argument)));
+        Append($"Expected receiver address: {AddressText(receiverNetwork.LaunchAddress)}");
     }
 
     private void LaunchFailed(string message)
@@ -316,6 +330,7 @@ internal sealed class Slot : Observable
     public void Stop()
     {
         generation++;
+        receiverExited = false;
         watchdog?.Stop();
         watchdog = null;
         StopReceiver();
@@ -393,11 +408,12 @@ internal sealed class Slot : Observable
         if (uxplay != null && process != null) Restart(uxplay);
     }
 
-    private void Fail(string message)
+    private void Fail(string message, bool exited = false)
     {
         // Close the stream and any pairing window before leaving the tile Failed.
         string? phone = PhoneName;
         Stop();
+        receiverExited = exited;
         PhoneName = phone;
         listing?.SetRegistered(false);
         FailureMessage = message;
@@ -760,8 +776,9 @@ internal sealed class Slot : Observable
 
     /// <summary>A free slot is on the Android app's list; one in use drops off it until it's free
     /// again. Leaves the listing alone while the slot is between receivers (Stop, then Start).</summary>
-    private void UpdateListing()
+    private void UpdateListing(bool refresh = false)
     {
+        if (refresh && watchdog != null && !CarriesPhoneFrames) refreshListing = true;
         if (castServer == null) return;
         bool listed = !CarriesPhoneFrames;
         if (listed && (listing == null || listingName != Name))
@@ -770,7 +787,8 @@ internal sealed class Slot : Observable
             listing = DnsServiceAdvertiser.Create(Name, CastServer.ServiceType, Config.CastPort);
             listingName = Name;
         }
-        listing?.SetRegistered(listed);
+        listing?.SetRegistered(listed, refreshListing);
+        refreshListing = false;
     }
 
     /// <summary>The server's thread: wires up a new connection. Nothing is decided until the phone
@@ -1079,7 +1097,11 @@ internal sealed class Slot : Observable
     {
         watchdog?.Stop();
         watchdog = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
-        watchdog.Tick += (_, _) => CheckForSilence();
+        watchdog.Tick += (_, _) =>
+        {
+            CheckForSilence();
+            RefreshReceiverAddress();
+        };
         watchdog.Start();
     }
 
@@ -1115,6 +1137,41 @@ internal sealed class Slot : Observable
         if (wasMirroring) OnPhoneDropped?.Invoke();
     }
 
+    public void NetworkObserved(NetworkSnapshot snapshot, double began, bool relist)
+    {
+        if (State == SlotState.Stopped) return;
+        receiverNetwork.Observe(snapshot, began);
+        if (relist) UpdateListing(refresh: true);
+        RefreshReceiverAddress();
+    }
+
+    private void RefreshReceiverAddress()
+    {
+        if (State == SlotState.Stopped || CarriesPhoneFrames || HasPicture || castPhone != null || castPhoneChecking != null) return;
+        // A failed receiver has already exited. A null process in any other slot means its
+        // replacement is still launching, or the Android phone's receiver hasn't been replaced yet.
+        if (process == null && !(State == SlotState.Failed && receiverExited)) return;
+        var snapshot = Network.Latest;
+        if (uxplayPath == null || !receiverNetwork.ShouldRefresh(snapshot, Network.IsSettled)) return;
+        Append($"Receiver address changed from {AddressText(receiverNetwork.LaunchAddress)} to {AddressText(snapshot?.ReceiverAddress)}; restarting uxplay");
+        RestartFreeReceiver(uxplayPath);
+    }
+
+    private static string AddressText(NetworkAddress? address) => address?.Address ?? "no IPv4 address";
+
+    private void RestartFreeReceiver(string uxplay)
+    {
+        bool disconnected = State == SlotState.Disconnected;
+        string? phone = PhoneName;
+        Stop();
+        Start(uxplay, freshLog: false);
+        if (disconnected && State == SlotState.Waiting)
+        {
+            PhoneName = phone;
+            State = SlotState.Disconnected;
+        }
+    }
+
     /// <summary>
     /// After a phone disconnects, uxplay sometimes fails to rebuild its video output. Start a fresh
     /// receiver after a moment if the slot is still disconnected from that same drop.
@@ -1137,15 +1194,8 @@ internal sealed class Slot : Observable
                 return;
             }
             if (uxplayPath == null) return;
-            string? phone = PhoneName;
             Append("Restarting the receiver so the next connection starts fresh");
-            Stop();
-            Start(uxplayPath, freshLog: false);
-            if (State == SlotState.Waiting)
-            {
-                PhoneName = phone;
-                State = SlotState.Disconnected;
-            }
+            RestartFreeReceiver(uxplayPath);
         };
         timer.Start();
     }
@@ -1188,7 +1238,8 @@ internal sealed class Slot : Observable
         double now = Clock.Now;
         if (uxplayPath == null || processStartedAt is not double started || !restartBudget.AllowRestart(now, now - started))
         {
-            Fail($"The receiver stopped (exit status {status}). Use Restart, or check the log.");
+            Fail($"The receiver stopped (exit status {status}). Use Restart, or check the log.", exited: true);
+            RefreshReceiverAddress();
             return;
         }
         bool wasMirroring = CarriesPhoneFrames;

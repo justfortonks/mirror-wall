@@ -5,6 +5,15 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: slots follow a change of network (Mac and Windows)
+
+- On Windows, free slots notice a new IP address and refresh together, so iPhones and Android
+  phones can connect without resetting the slots. A phone that's still connected can carry on,
+  and its slot refreshes once it disconnects.
+- On Windows, a slot whose receiver failed to start because there was no network starts again
+  when the network comes back.
+- QR codes and addresses shown on screen update within a couple of seconds on Mac and Windows.
+
 ## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
 
 - If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says

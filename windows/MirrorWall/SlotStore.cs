@@ -31,6 +31,11 @@ internal sealed class SlotStore : Observable
         // Names looked up for newer iPhones are kept in phone-models.json beside the settings.
         PhoneModelDirectory.Shared.Configure(Path.Combine(AppPaths.Data, "phone-models.json"), () => settings.LookUpPhoneModels);
         var dispatcher = Application.Current.Dispatcher;
+        Network = new NetworkMonitor(dispatcher);
+        Network.Observed += (snapshot, began, relist) =>
+        {
+            foreach (var slot in Slots) slot.NetworkObserved(snapshot, began, relist);
+        };
         PhoneModelDirectory.Shared.Learned += () => dispatcher.BeginInvoke(() => Changed(nameof(KnownPhones)));
         var configs = settings.Slots ?? Enumerable.Range(1, 2).Select(id => new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName))).ToList();
         // The Stage starts empty unless it's set to remember the phones chosen last time.
@@ -41,7 +46,7 @@ internal sealed class SlotStore : Observable
         if (!SlotConfig.FrameRates.Contains(settings.MaxFrameRate)) settings.MaxFrameRate = 30;
         foreach (var config in configs.OrderBy(config => config.Id))
         {
-            var slot = new Slot(config, TrackRecordingFinish);
+            var slot = new Slot(config, TrackRecordingFinish, Network);
             Watch(slot);
             Slots.Add(slot);
         }
@@ -55,6 +60,8 @@ internal sealed class SlotStore : Observable
 
     /// <summary>What's on the Stage: phones, windows and cameras, their arrangement and the scenes.</summary>
     public StageController Stage { get; }
+
+    public NetworkMonitor Network { get; }
 
     /// <summary>The windows being sent to OBS (File › Send a Window to OBS).</summary>
     public WindowFeedStore WindowFeeds { get; } = new();
@@ -384,7 +391,7 @@ internal sealed class SlotStore : Observable
         if (!CanAddSlot) return;
         var used = Slots.Select(slot => slot.Id).ToHashSet();
         int id = Enumerable.Range(1, MaxSlots).First(candidate => !used.Contains(candidate));
-        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)), TrackRecordingFinish);
+        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)), TrackRecordingFinish, Network);
         Watch(slot);
         int index = Slots.TakeWhile(existing => existing.Id < id).Count();
         Slots.Insert(index, slot);
@@ -648,6 +655,7 @@ internal sealed class SlotStore : Observable
     public void PrepareForExit()
     {
         BeginExit();
+        Network.Dispose();
         foreach (var slot in Slots) slot.AskReceiverToQuit();
         // Cameras (and their lights) and window captures stop.
         Stage.Suspend();
