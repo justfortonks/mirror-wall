@@ -26,6 +26,7 @@ public partial class App : Application
             return;
         }
         DispatcherUnhandledException += Crashed;
+        Updater.CleanUpAtStartup();
         // A problem on a background thread (receiving, recording, OBS feed) ends the app; this at
         // least leaves a note of why.
         AppDomain.CurrentDomain.UnhandledException += (_, args) => WriteCrashLog(args.ExceptionObject);

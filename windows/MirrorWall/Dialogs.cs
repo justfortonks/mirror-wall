@@ -35,6 +35,11 @@ internal sealed class LogWindow : Window
         window.Show();
     }
 
+    public static void CloseFor(Slot slot)
+    {
+        if (Open.TryGetValue(slot.Id, out var window) && window.slot == slot) window.Close();
+    }
+
     private LogWindow(Slot slot)
     {
         this.slot = slot;

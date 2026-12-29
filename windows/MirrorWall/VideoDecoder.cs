@@ -70,10 +70,9 @@ internal enum GpuPretence
 /// back to the computer's memory (everything else in the app, from the tile to the OBS feed and the
 /// recording, takes BGRA pixels from there) and turned into BGRA by the processor, as before.
 ///
-/// It falls back to the processor by itself, so a PC where the GPU can't do this never loses its
-/// picture: when the card has no decoder for the video, FFmpeg just decodes it on the processor; and
-/// when the card's decoder fails (see <see cref="HardwareDecodeWatch"/>), a new processor decoder
-/// takes over, caught up on the frames since the last keyframe (<see cref="FrameReplay"/>).
+/// When the card has no decoder for the video, FFmpeg decodes it on the processor. When the card's
+/// decoder fails (see <see cref="HardwareDecodeWatch"/>), a new processor decoder takes over. It
+/// replays the frames since the last keyframe if they were kept (<see cref="FrameReplay"/>).
 /// </summary>
 internal sealed unsafe class VideoDecoder : IDisposable
 {
@@ -82,6 +81,8 @@ internal sealed unsafe class VideoDecoder : IDisposable
     public bool RequestedHardwareDecoding { get; }
     /// <summary>Whether the pictures are coming from the graphics card now.</summary>
     public bool OnGpu { get; private set; }
+    /// <summary>Whether fallback left the picture stuck waiting for the phone's next keyframe.</summary>
+    public bool IsPictureStuck { get; private set; }
     /// <summary>"GPU (D3D11)" or "CPU": where the pictures are decoded, for Stats for Nerds.</summary>
     public string Description => OnGpu ? "GPU (D3D11)" : "CPU";
 
@@ -99,6 +100,8 @@ internal sealed unsafe class VideoDecoder : IDisposable
     private GpuPretence pretence;
     /// <summary>For tests: makes the pretend card produce nothing, as a failed one would.</summary>
     internal bool PretendGpuBroken { get; set; }
+    /// <summary>For tests: makes opening the processor decoder fail.</summary>
+    internal bool PretendCpuOpenFails { get; set; }
     /// <summary>Only while the context has a graphics card to decode on (it may still end up decoding on
     /// the processor, if the card has no decoder for this video: see <see cref="NoteDecoder"/>).</summary>
     private HardwareDecodeWatch? watch;
@@ -117,17 +120,25 @@ internal sealed unsafe class VideoDecoder : IDisposable
         frame = ffmpeg.av_frame_alloc();
         downloaded = ffmpeg.av_frame_alloc();
         packet = ffmpeg.av_packet_alloc();
-        context = Open(useGpu, out string? gpuProblem, out bool hasDevice);
-        if (hasDevice)
+        try
         {
-            watch = new HardwareDecodeWatch();
-            replay = new FrameReplay();
+            context = Open(useGpu, out string? gpuProblem, out bool hasDevice);
+            if (hasDevice)
+            {
+                watch = new HardwareDecodeWatch();
+                replay = new FrameReplay();
+            }
+            else
+            {
+                notice?.Invoke(useGpu ? $"Can't decode on the GPU ({gpuProblem}); decoding on the CPU instead."
+                                      : "Decoding on the CPU because GPU decoding is off.");
+                announced = true;
+            }
         }
-        else
+        catch
         {
-            notice?.Invoke(useGpu ? $"Can't decode on the GPU ({gpuProblem}); decoding on the CPU instead."
-                                  : "Decoding on the CPU because GPU decoding is off.");
-            announced = true;
+            Dispose();
+            throw;
         }
     }
 
@@ -166,7 +177,7 @@ internal sealed unsafe class VideoDecoder : IDisposable
                 // the card can decode this video.
                 opened->get_format = new AVCodecContext_get_format_func { Pointer = ChooseFormatPointer };
             }
-            int status = ffmpeg.avcodec_open2(opened, decoder, null);
+            int status = !withDevice && PretendCpuOpenFails ? ffmpeg.AVERROR(ffmpeg.EINVAL) : ffmpeg.avcodec_open2(opened, decoder, null);
             if (status < 0)
             {
                 ffmpeg.avcodec_free_context(&opened);
@@ -214,6 +225,7 @@ internal sealed unsafe class VideoDecoder : IDisposable
     /// </summary>
     public Picture? Decode(VideoFrame videoFrame)
     {
+        if (context == null) throw new InvalidOperationException($"The {Codec} decoder is not open");
         bool isKeyframe = videoFrame.IsKeyframe;
         if (waitingForKeyframe)
         {
@@ -232,9 +244,10 @@ internal sealed unsafe class VideoDecoder : IDisposable
             if (watch.Verdict is { } verdict)
             {
                 picture?.Release();
-                return FallBackToCpu(verdict, videoFrame.Timestamp);
+                return FallBackToCpu(verdict);
             }
         }
+        if (picture != null) IsPictureStuck = false;
         return picture;
     }
 
@@ -304,7 +317,8 @@ internal sealed unsafe class VideoDecoder : IDisposable
             return null;
         }
         // The transfer carries the pixels only: the colour tags come from the decoded frame.
-        ffmpeg.av_frame_copy_props(downloaded, decoded);
+        downloaded->colorspace = decoded->colorspace;
+        downloaded->color_range = decoded->color_range;
         NoteDecoder(true);
         return Convert(downloaded, timestamp);
     }
@@ -337,7 +351,7 @@ internal sealed unsafe class VideoDecoder : IDisposable
     /// frames since the last keyframe, if they were all kept, and returns the picture they end on.
     /// Otherwise it waits for the next keyframe.
     /// </summary>
-    private Picture? FallBackToCpu(string reason, uint timestamp)
+    private Picture? FallBackToCpu(string reason)
     {
         notice?.Invoke($"The GPU stopped decoding this video ({reason}); decoding on the CPU instead.");
         var kept = replay;
@@ -345,22 +359,27 @@ internal sealed unsafe class VideoDecoder : IDisposable
         replay = null;
         var old = context;
         ffmpeg.avcodec_free_context(&old);
+        context = null;
         pretence = GpuPretence.None;
-        context = Open(false, out _, out _);
         OnGpu = false;
+        context = Open(false, out _, out _);
         announced = true;
-        if (kept == null || !kept.CanReplay)
+        Picture? last = null;
+        if (kept is { CanReplay: true })
+        {
+            foreach (var replayed in kept.Frames)
+            {
+                var picture = DecodeBytes(replayed.Data, replayed.Timestamp, out _);
+                if (picture == null) continue;
+                last?.Release();
+                last = picture;
+            }
+        }
+        if (last == null)
         {
             waitingForKeyframe = true;
-            return null;
-        }
-        Picture? last = null;
-        foreach (var replayed in kept.Frames)
-        {
-            var picture = DecodeBytes(replayed.Data, replayed.Timestamp, out _);
-            if (picture == null) continue;
-            last?.Release();
-            last = picture;
+            IsPictureStuck = true;
+            notice?.Invoke("Waiting for the phone's next keyframe.");
         }
         return last;
     }

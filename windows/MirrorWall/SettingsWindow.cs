@@ -217,12 +217,7 @@ internal sealed class SettingsWindow : Window
             // Without MirrorSpout.dll (a build without Spout) there's nothing to send with.
             IsEnabled = SpoutFeed.IsAvailable,
         };
-        everySlot.Click += (_, _) =>
-        {
-            bool on = everySlot.IsChecked == true;
-            store.SetObsFeedForAllSlots(on);
-            if (on) ObsSpoutPlugin.CheckWhenFeedTurnedOn(this);
-        };
+        everySlot.Click += (_, _) => store.SetObsFeedForAllSlots(everySlot.IsChecked == true, this);
         content.Children.Add(everySlot);
         Note("A slot's ⋯ menu can still turn its own feed off or on.", "This applies to every slot, including ones you add later.");
 

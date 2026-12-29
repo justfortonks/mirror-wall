@@ -126,12 +126,7 @@ internal static class Menus
         };
         if (SpoutFeed.IsAvailable)
         {
-            yield return Item("Send to OBS (Spout)", () =>
-            {
-                bool on = !slot.SendsToObs;
-                store.SetObsFeed(slot, on);
-                if (on) ObsSpoutPlugin.CheckWhenFeedTurnedOn(owner);
-            }, isChecked: slot.SendsToObs);
+            yield return Item("Send to OBS (Spout)", () => store.SetObsFeed(slot, !slot.SendsToObs, owner), isChecked: slot.SendsToObs);
             bezel.Add(Item("In the OBS Feed", () => store.SetFramesObsFeed(slot, !slot.FramesObsFeed),
                 enabled: slot.SendsToObs, isChecked: slot.FramesObsFeed));
         }

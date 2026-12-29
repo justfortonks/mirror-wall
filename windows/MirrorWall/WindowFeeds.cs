@@ -36,35 +36,32 @@ internal static class WindowFeedLog
     {
         lock (Gate)
         {
-            if (!tried)
+            try
             {
-                tried = true;
-                writer = Open();
+                if (!tried)
+                {
+                    tried = true;
+                    writer = Open();
+                    if (writer != null) writer.AutoFlush = true;
+                }
+                writer?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}");
             }
-            try { writer?.WriteLine($"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} {message}"); }
-            catch (IOException) { }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }
     }
 
-    private static StreamWriter? Open()
+    private static StreamWriter Open()
     {
-        try
+        Directory.CreateDirectory(AppPaths.Logs);
+        string path = System.IO.Path.Combine(AppPaths.Logs, "window-feeds.log");
+        string previous = System.IO.Path.Combine(AppPaths.Logs, "window-feeds.previous.log");
+        if (File.Exists(path))
         {
-            Directory.CreateDirectory(AppPaths.Logs);
-            string path = System.IO.Path.Combine(AppPaths.Logs, "window-feeds.log");
-            string previous = System.IO.Path.Combine(AppPaths.Logs, "window-feeds.previous.log");
-            if (File.Exists(path))
-            {
-                File.Delete(previous);
-                File.Move(path, previous);
-            }
-            // Shared, so Collect Logs… can read it while it's open.
-            return new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite)) { AutoFlush = true };
+            File.Delete(previous);
+            File.Move(path, previous);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
-        {
-            return null;
-        }
+        // Shared, so Collect Logs… can read it while it's open.
+        return new StreamWriter(new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite));
     }
 }
 
@@ -97,6 +94,7 @@ internal sealed class WindowFeed : Observable
     private string statusText = "Starting…";
     private (int Width, int Height) pixelSize;
     private bool showsPointer;
+    private bool spoutReady;
     private bool closed;
     private long lastTick = Stopwatch.GetTimestamp();
     private long lastActivity = Stopwatch.GetTimestamp();
@@ -180,6 +178,21 @@ internal sealed class WindowFeed : Observable
         Tick();
     }
 
+    public void SpoutStarted(string? error, Window owner)
+    {
+        if (closed) return;
+        if (error == null)
+        {
+            spoutReady = true;
+            ObsSpoutPlugin.CheckWhenFeedTurnedOn(owner);
+            return;
+        }
+        StatusText = $"Couldn't start a Spout feed. {error.ReplaceLineEndings(" ")}";
+        Kind = WindowFeedKind.Stopped;
+        WindowFeedLog.Write($"\"{name}\": {StatusText}");
+        ShutDown();
+    }
+
     /// <summary>Stops the feed: OBS's source loses it.</summary>
     public void Stop()
     {
@@ -236,6 +249,7 @@ internal sealed class WindowFeed : Observable
             newKind = WindowFeedKind.Stopped;
             newText = source.StoppedReason ?? "This window isn't being captured any more.";
         }
+        else if (!spoutReady) return;
         else if (count > 0)
         {
             newKind = WindowFeedKind.Live;
@@ -292,18 +306,18 @@ internal sealed class WindowFeedStore : Observable
             string wanted = replacing?.Name ?? WindowFeedName.Make(null, picked.Window.DisplayName);
             if (replacing != null) Remove(replacing);
             string name = WindowFeedName.Unique(wanted, Feeds.Select(feed => feed.Name).ToList());
-            var spout = SpoutFeed.Create(WindowFeed.Prefix + name);
+            WindowFeed? feed = null;
+            var spout = SpoutFeed.Create(WindowFeed.Prefix + name, (_, error) => feed?.SpoutStarted(error, owner));
             if (spout == null)
             {
                 MessageBox.Show(owner.IsVisible ? owner : null!, "Mirror Wall couldn't start a Spout feed. This copy may have been built without Spout, which OBS needs to receive windows.",
                     "Send a Window to OBS", MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
-            var feed = new WindowFeed(picked, name, spout) { WantsPreview = listWindow is { IsVisible: true } };
+            feed = new WindowFeed(picked, name, spout) { WantsPreview = listWindow is { IsVisible: true } };
             Feeds.Add(feed);
             feed.Start();
             ShowList(owner);
-            ObsSpoutPlugin.CheckWhenFeedTurnedOn(owner);
         }
         finally
         {

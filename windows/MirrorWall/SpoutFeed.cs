@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Windows.Threading;
 using MirrorWall.Core;
 
 namespace MirrorWall;
@@ -32,13 +33,17 @@ internal sealed class SpoutFeed
     private readonly AutoResetEvent wake = new(false);
     private readonly Thread thread;
 
-    /// <summary>Null when Spout can't start (no MirrorSpout.dll, or no Direct3D 11 graphics).</summary>
-    public static SpoutFeed? Create(string name) => IsAvailable ? new SpoutFeed(name) : null;
+    /// <summary>Null without MirrorSpout.dll. Reports the result of starting the sender on the calling
+    /// dispatcher, with an error message if it failed.</summary>
+    public static SpoutFeed? Create(string name, Action<SpoutFeed, string?> started) =>
+        IsAvailable ? new SpoutFeed(name, started) : null;
 
-    private SpoutFeed(string name)
+    private SpoutFeed(string name, Action<SpoutFeed, string?> started)
     {
         this.name = name;
-        thread = new Thread(Run) { Name = "Mirror Wall Spout", IsBackground = true, Priority = ThreadPriority.AboveNormal };
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        thread = new Thread(() => Run(error => dispatcher.BeginInvoke(() => started(this, error))))
+            { Name = "Mirror Wall Spout", IsBackground = true, Priority = ThreadPriority.AboveNormal };
         // STA, to draw the phone frame with WPF.
         thread.SetApartmentState(ApartmentState.STA);
         thread.Start();
@@ -119,13 +124,22 @@ internal sealed class SpoutFeed
         thread.Join(2000);
     }
 
-    private void Run()
+    private void Run(Action<string?> started)
     {
-        IntPtr sender = MirrorSpout.Create(Encoding.UTF8.GetBytes(Name + "\0"));
+        IntPtr sender = IntPtr.Zero;
+        string? startError = null;
         Picture? last = null;
         FeedBezel? bezel = null;
         try
         {
+            try { sender = MirrorSpout.Create(Encoding.UTF8.GetBytes(Name + "\0")); }
+            catch (Exception error) { startError = error.Message; }
+            if (sender == IntPtr.Zero)
+            {
+                startError ??= "This PC may not have Direct3D 11 graphics.";
+                return;
+            }
+            started(null);
             while (true)
             {
                 wake.WaitOne(TimeSpan.FromSeconds(1));
@@ -146,7 +160,6 @@ internal sealed class SpoutFeed
                         renamed = false;
                     }
                 }
-                if (sender == IntPtr.Zero) { picture?.Release(); continue; }
                 if (newName != null) MirrorSpout.Rename(sender, Encoding.UTF8.GetBytes(newName + "\0"));
                 if (picture != null && style is { } frameIn)
                 {
@@ -181,10 +194,12 @@ internal sealed class SpoutFeed
             last?.Release();
             lock (gate)
             {
+                stopping = true;
                 waiting?.Release();
                 waiting = null;
             }
             if (sender != IntPtr.Zero) MirrorSpout.Destroy(sender);
+            if (startError != null) started(startError);
         }
     }
 

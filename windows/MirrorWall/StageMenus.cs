@@ -35,7 +35,11 @@ internal sealed class StageMenus
         var offStage = store.Slots.Where(slot => !slot.ShowsOnStage).ToList();
         if (offStage.Count > 0)
         {
-            yield return Menus.Submenu("Phone Slot", offStage.Select(slot => (object)Menus.Item(slot.Name, () => Model.AddPhone(slot.Id.ToString()))));
+            yield return Menus.Submenu("Phone Slot", offStage.Select(slot =>
+            {
+                string key = slot.Id.ToString();
+                return Menus.Item(slot.Name, () => Model.AddPhone(key));
+            }));
         }
     }
 
@@ -169,7 +173,13 @@ internal sealed class StageMenus
     }
 
     /// <summary>A tick for each slot, to choose which phones appear on the Stage.</summary>
-    public IEnumerable<object> PhonesOnStage() =>
-        store.Slots.Select(slot => (object)Menus.Item(slot.PhoneName is { } phone ? $"{slot.Name} ({phone})" : slot.Name,
-            () => store.SetShowsOnStage(slot, !slot.ShowsOnStage), isChecked: slot.ShowsOnStage)).ToList();
+    public IEnumerable<object> PhonesOnStage() => store.Slots.Select(slot =>
+    {
+        int id = slot.Id;
+        return Menus.Item(slot.PhoneName is { } phone ? $"{slot.Name} ({phone})" : slot.Name, () =>
+        {
+            if (store.Slots.FirstOrDefault(current => current.Id == id) is { } current)
+                store.SetShowsOnStage(current, !current.ShowsOnStage);
+        }, isChecked: slot.ShowsOnStage);
+    }).ToList();
 }

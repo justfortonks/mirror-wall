@@ -5,6 +5,16 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
+
+- If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says
+  **Picture stuck**, as on the Mac, until the phone sends a full picture again. It used to look live.
+- The app no longer crashes if the processor's video decoder can't start either.
+- The Stage's controls warn when a window on the Stage is minimized.
+- An OBS feed that can't start is no longer shown as on, and Mirror Wall says why.
+- A full disk no longer brings up an error box for each line of a slot's log.
+- Mirror Wall deletes update installers it has finished with, and uses less memory over a long session.
+
 ## December 21, 2026: fixes for Stage scenes, reconnects and freezes (Mac and Windows)
 
 - A saved Stage scene no longer shows a window you picked for a different scene. Picking the same window in

@@ -421,7 +421,7 @@ internal sealed class StageWindow : Window
 
     private void RebuildEmptyState()
     {
-        string state = string.Join("|", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State}")) + $"|{store.StagePhones}";
+        string state = string.Join("|", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.IsPictureStuck}")) + $"|{store.StagePhones}";
         if (state == emptyBuiltFrom) return;
         emptyBuiltFrom = state;
         empty.Child = EmptyState();
@@ -441,7 +441,7 @@ internal sealed class StageWindow : Window
         foreach (var slot in store.Slots)
         {
             var row = new DockPanel { Margin = new Thickness(0, list.Children.Count == 0 ? 0 : 10, 0, 0) };
-            var dot = new Ellipse { Width = 8, Height = 8, Fill = Themes.StatusBrush(slot.State), Margin = new Thickness(0, 6, 10, 0), VerticalAlignment = VerticalAlignment.Top };
+            var dot = new Ellipse { Width = 8, Height = 8, Fill = Themes.StatusBrush(slot.State, slot.IsPictureStuck), Margin = new Thickness(0, 6, 10, 0), VerticalAlignment = VerticalAlignment.Top };
             DockPanel.SetDock(dot, Dock.Left);
             row.Children.Add(dot);
             var text = new StackPanel();
@@ -499,10 +499,11 @@ internal sealed class StageWindow : Window
 
     /// <summary>Everything the control bar draws, so it's rebuilt when that changes and not before.</summary>
     private string ControlsState() => string.Join("|",
-        string.Join(";", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.ShowsPicture},{slot.RecordingSince != null},{Model.PhoneIsShown(slot.Id.ToString())}")),
+        string.Join(";", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.IsPictureStuck},{slot.ShowsPicture},{slot.RecordingSince != null},{Model.PhoneIsShown(slot.Id.ToString())}")),
         string.Join(";", Model.Scenes.Select(scene => $"{scene.Id},{scene.Name},{scene.IsLocked}")),
         $"{Model.CurrentSceneId},{Model.DiffersFromLockedScene}",
-        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item => $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden}")),
+        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item =>
+            $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden},{item.Kind == StageSourceKind.Window && Controller.WindowSource(item)?.IsMinimized == true}")),
         $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut}");
 
     private void RebuildControls()
