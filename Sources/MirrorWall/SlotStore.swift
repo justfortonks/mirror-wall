@@ -629,8 +629,6 @@ final class SlotStore: ObservableObject {
             alert.runModal()
             return
         }
-        alert.messageText = "Scan with Mirror Wall Cast to share to \(slot.name)"
-
         let stack = NSStackView()
         stack.orientation = .vertical
         stack.alignment = .centerX
@@ -657,6 +655,7 @@ final class SlotStore: ObservableObject {
             guard shownHosts != hosts else { return }
             shownHosts = hosts
             let online = !hosts.isEmpty
+            alert.messageText = online ? "Scan with Mirror Wall Cast to share to \(slot.name)" : "Android address for \(slot.name)"
             let image = online ? QRCodeImage.make(for: ConnectLink.url(hosts: hosts, port: port, name: slot.name)) : nil
             qr.image = image
             if let image { qr.frame.size = image.size }

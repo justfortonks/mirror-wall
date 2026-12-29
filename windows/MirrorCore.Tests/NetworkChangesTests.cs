@@ -36,6 +36,16 @@ public class NetworkChangesTests
     }
 
     [Fact]
+    public void ReceiverSkipsAGatewayAdapterWithoutAnAddress()
+    {
+        var snapshot = new NetworkSnapshot([
+            new NetworkAdapter("a", "Ethernet", true, false, true, []),
+            new NetworkAdapter("b", "Wi-Fi", true, false, true, ["192.168.1.5"]),
+        ]);
+        Assert.Equal(new NetworkAddress("b", "192.168.1.5"), snapshot.ReceiverAddress);
+    }
+
+    [Fact]
     public void ReceiverExclusionsAreCaseSensitive()
     {
         var network = Snapshot(Adapter("wifi", Home) with { Description = "hyper-v virtual wsl VETHERNET" });

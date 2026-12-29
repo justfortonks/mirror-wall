@@ -19,6 +19,7 @@ public sealed class NetworkSnapshot
     {
         var active = adapters.Where(adapter => adapter.IsUp && !adapter.IsLoopback).ToList();
         var receiverAdapter = active.FirstOrDefault(adapter => adapter.HasIPv4Gateway
+            && adapter.IPv4Addresses.Count > 0
             && !ReceiverExclusions.Any(word => adapter.Description.Contains(word, StringComparison.Ordinal)));
         if (receiverAdapter?.IPv4Addresses.FirstOrDefault() is { } receiverAddress)
             ReceiverAddress = new NetworkAddress(receiverAdapter.Id, receiverAddress);
