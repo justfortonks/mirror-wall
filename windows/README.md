@@ -151,6 +151,7 @@ picture and gives the file up to five more seconds to finish.
 |--------|------|
 | `MirrorCore` | Stream logic shared with the tests: RTP, reassembling frames, timing, receiver output, slot settings, Mirror Wall Cast messages |
 | `MirrorCore.Tests` | Its tests (`dotnet test windows/MirrorCore.Tests`, runs on any OS) |
+| `MirrorWall.WpfTests` | Settings change regression with real WPF (`dotnet test windows/MirrorWall.WpfTests`, runs on Windows) |
 | `MirrorWall.DecoderTests` | The decoder and MP4 writer against real FFmpeg 9 libraries (`MIRRORWALL_FFMPEG_DIR=<FFmpeg library folder> dotnet test windows/MirrorWall.DecoderTests`). CI uses the receiver's FFmpeg. On a Mac with Homebrew FFmpeg 9, use `/opt/homebrew/opt/ffmpeg/lib`. |
 | `MirrorWall` | The app (WPF). Builds on Linux or a Mac for checking, runs only on Windows |
 | `MirrorSpout` | The Spout sender DLL |

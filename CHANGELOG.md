@@ -31,6 +31,11 @@ if it hasn't been released yet.
   when the network comes back.
 - QR codes and addresses shown on screen update within a couple of seconds on Mac and Windows.
 
+## December 29, 2026: no more errors when Windows settings change (Windows)
+
+- Changing display scaling, or other Windows settings, while Mirror Wall is open should no longer bring up
+  error boxes.
+
 ## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
 
 - If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says

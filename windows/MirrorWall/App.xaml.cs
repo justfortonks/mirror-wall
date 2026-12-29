@@ -35,6 +35,9 @@ public partial class App : Application
         Tray = new TrayIcon(Store);
         var window = new MainWindow(Store);
         MainWindow = window;
+        ThemeChangeGuard.Install();
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((_, _) => ThemeChangeGuard.Install()), handledEventsToo: true);
         // Settings › General › "Open to the Stage": the wall stays tucked away (it's still in
         // the Stage's menus and the notification area icon's), and the Stage opens instead.
         if (!Store.OpensToStage) window.Show();
