@@ -100,6 +100,11 @@ of the patches above.
   same FFmpeg DLLs, through [FFmpeg.AutoGen](https://github.com/Ruslan-B/FFmpeg.AutoGen) (LGPL v3).
 - **Spout2** (BSD 2-clause licence, `Spout2-LICENSE.txt` in the install folder): the OBS feed's
   `MirrorSpout.dll` is built from [Spout2](https://github.com/leadedge/Spout2) release 2.007.018.
+- **Spout2 plugin for OBS** (GNU GPL v2): the unmodified [Spout2 plugin installer](https://github.com/Off-World-Live/obs-spout2-plugin/releases/tag/1.15.0)
+  is version 1.15.0. The installed app's `obs-spout2-plugin` folder contains `LICENSE.txt` and
+  `Spout2-plugin-source.zip`, with the plugin source at commit
+  `6fcd49fe04820087b08f0906f3521bf02ff832cf` and its Spout2 dependency at commit
+  `a26f74a11d43ef74778d73b6741d6805462702c0`. The dependency's licence is included in the zip.
 - **.NET** (MIT licence): the app includes Microsoft's .NET runtime and WPF.
 - **QRCoder** (MIT licence, Copyright (c) 2013-2018 Raffael Herrmann): draws the QR code on a slot's
   Android Address window, from [QRCoder](https://github.com/codebude/QRCoder) 1.6.0.

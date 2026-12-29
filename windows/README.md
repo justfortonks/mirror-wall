@@ -64,12 +64,11 @@ Each slot can feed OBS two ways:
 - **Its own window.** Click the arrow at a tile's top right. Add a **Window Capture** source in
   OBS and pick `[MirrorWall.exe]: MacMirror-<phone>`. Set its Capture Method to **Windows 10
   (1903 and up)**.
-- **Spout**, which works with Mirror Wall minimized. Install the
-  [Spout2 plugin for OBS](https://github.com/Off-World-Live/obs-spout2-plugin), tick **Send to
-  OBS (Spout)** in the tile's ⋯ menu, then add a **Spout2 Capture** source and pick
-  `MacMirror-<phone>`. While no phone is mirroring, the feed shows the slot's standby picture.
-  Mirror Wall looks for the plugin the first time it opens, and again when a feed is turned on,
-  and offers its download page if it's missing. To send every slot, including ones added later,
+- **Spout**, which works with Mirror Wall minimized. Tick **Send to OBS (Spout)** in the tile's
+  ⋯ menu. If the Spout2 plugin is missing, Mirror Wall offers to install the included copy when
+  you turn on a feed. It needs OBS 33 or later. Close OBS, click **Install Plugin**, then reopen
+  OBS, add a **Spout2 Capture** source and pick `MacMirror-<phone>`. While no phone is mirroring,
+  the feed shows the slot's standby picture. To send every slot, including ones added later,
   tick **Send every slot to OBS (Spout)** in File › Settings › Saving & OBS › OBS feeds; a slot's ⋯
   menu can still turn its own feed off or on.
 
@@ -118,7 +117,13 @@ app, nothing here depends on a signature), so SmartScreen may warn on a first do
    come up (`smoke-test.ps1`).
 2. **app**: runs the stream logic's tests, builds `MirrorSpout.dll` (Spout2's SpoutDX, wrapped in
    `windows/MirrorSpout`), publishes the app with .NET's runtime included, puts the receiver in
-   its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup.
+   its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup. Before making setup,
+   it checks the Spout2 plugin installer's SHA-256 and puts the installer, licence and pinned
+   source zip in `windows/dist/MirrorWall/obs-spout2-plugin/`. It runs the plugin installer
+   from the installed app and checks for `win-spout.dll` alongside the firewall checks.
+
+Local builds without that installer offer **Get the Plugin** when a Spout feed is turned on and
+the plugin is missing. This opens the [plugin's download page](https://github.com/Off-World-Live/obs-spout2-plugin/releases/latest).
 
 The app decodes and records with the FFmpeg libraries that come with the receiver. Decoding goes to
 the PC's graphics card through FFmpeg's Direct3D 11 video decoding (`VideoDecoder.cs`): the card decodes,

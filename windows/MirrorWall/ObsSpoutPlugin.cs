@@ -3,19 +3,18 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using Microsoft.Win32;
+using MirrorWall.Core;
 
 namespace MirrorWall;
 
 /// <summary>
-/// OBS needs the separately installed Spout2 plugin to pick up a slot's Spout feed. The app looks
-/// for it once, the first time it opens, and again whenever a slot's feed is turned on, and if it
-/// isn't there offers the plugin's download page.
+/// OBS needs the Spout2 plugin to pick up a Spout feed. When a feed is turned on, offer to install
+/// the plugin if it is missing.
 /// </summary>
 internal static class ObsSpoutPlugin
 {
-    public const string DownloadPage = "https://github.com/Off-World-Live/obs-spout2-plugin/releases/latest";
-
-    private const string PluginFile = "win-spout.dll";
+    private const string DownloadPage = "https://github.com/Off-World-Live/obs-spout2-plugin/releases/latest";
+    private const string InstallerFile = "OBS_Spout2_Plugin_Install_v1.15.0.exe";
 
     /// <summary>
     /// True when the plugin's DLL is where its installer puts it: ProgramData\obs-studio\plugins
@@ -26,7 +25,11 @@ internal static class ObsSpoutPlugin
     {
         try
         {
-            return Candidates().Any(File.Exists);
+            var obsFolders = RegistryFolders(@"SOFTWARE\OBS Studio", null)
+                .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "obs-studio"));
+            return ObsSpoutPluginFiles.Candidates(
+                PluginFolders(), RegistryFolders(@"SOFTWARE\Spout 2 OBS Plugin", "InstallDir"), obsFolders)
+                .Any(File.Exists);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or System.Security.SecurityException)
         {
@@ -34,7 +37,7 @@ internal static class ObsSpoutPlugin
         }
     }
 
-    private static IEnumerable<string> Candidates()
+    private static IEnumerable<string> PluginFolders()
     {
         foreach (var root in new[] { Environment.SpecialFolder.CommonApplicationData, Environment.SpecialFolder.ApplicationData })
         {
@@ -42,19 +45,8 @@ internal static class ObsSpoutPlugin
             if (!Directory.Exists(plugins)) continue;
             foreach (string plugin in Directory.EnumerateDirectories(plugins))
             {
-                yield return Path.Combine(plugin, "bin", "64bit", PluginFile);
+                yield return plugin;
             }
-        }
-        foreach (string folder in RegistryFolders(@"SOFTWARE\Spout 2 OBS Plugin", "InstallDir"))
-        {
-            yield return Path.Combine(folder, "bin", "64bit", PluginFile);
-            yield return Path.Combine(folder, "obs-plugins", "64bit", PluginFile);
-        }
-        var obsFolders = RegistryFolders(@"SOFTWARE\OBS Studio", null)
-            .Append(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles), "obs-studio"));
-        foreach (string folder in obsFolders)
-        {
-            yield return Path.Combine(folder, "obs-plugins", "64bit", PluginFile);
         }
     }
 
@@ -69,24 +61,16 @@ internal static class ObsSpoutPlugin
         }
     }
 
-    /// <summary>The first time the app opens: offers the plugin if OBS can't receive Spout yet.</summary>
-    public static void CheckOnFirstLaunch(Window owner)
-    {
-        var settings = Settings.Current;
-        if (settings.CheckedObsSpoutPlugin) return;
-        settings.CheckedObsSpoutPlugin = true;
-        settings.Save();
-        if (!IsInstalled()) ShowNotice(owner, firstLaunch: true);
-    }
-
-    /// <summary>When a slot's feed is turned on: offers the plugin if it's missing.</summary>
+    /// <summary>When a feed is turned on: offers the plugin if it's missing.</summary>
     public static void CheckWhenFeedTurnedOn(Window owner)
     {
-        if (!IsInstalled()) ShowNotice(owner, firstLaunch: false);
+        if (!IsInstalled()) ShowNotice(owner);
     }
 
-    private static void ShowNotice(Window owner, bool firstLaunch)
+    private static void ShowNotice(Window owner)
     {
+        string installer = Path.Combine(AppPaths.App, "obs-spout2-plugin", InstallerFile);
+        bool bundled = File.Exists(installer);
         var window = new Window
         {
             Title = "Spout2 plugin for OBS",
@@ -96,23 +80,30 @@ internal static class ObsSpoutPlugin
             WindowStartupLocation = owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
             ShowInTaskbar = false,
         };
-        string text = firstLaunch
-            ? "Mirror Wall can send each phone straight to OBS through Spout, even with Mirror Wall minimized (a tile's ⋯ menu › Send to OBS (Spout)). OBS needs the free Spout2 plugin for that, and it isn't installed on this PC.\n\nYou only need it for Spout: capturing a slot's own window works without it."
-            : "OBS needs the free Spout2 plugin to show this feed, and it isn't installed on this PC. Mirror Wall is sending the feed anyway, so once the plugin is installed, add a Spout2 Capture source in OBS.";
+        const string text = "OBS needs the free Spout2 plugin to show this feed, and it isn't installed on this PC. Mirror Wall is sending the feed anyway.";
         var message = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Width = 380 };
         var hint = new TextBlock
         {
-            Text = "On the download page, get OBS_Spout2_Plugin_Installer.exe, close OBS, and run it.",
+            Text = "The plugin needs OBS 33 or later. Close OBS before installing the plugin. Once it's installed, add a Spout2 Capture source in OBS.",
             TextWrapping = TextWrapping.Wrap,
             Width = 380,
             Margin = new Thickness(0, 10, 0, 0),
             Foreground = SystemColors.GrayTextBrush,
         };
-        var download = new Button { Content = "Get the Plugin", IsDefault = true, Padding = new Thickness(14, 4, 14, 4) };
-        download.Click += (_, _) => { OpenDownloadPage(); window.Close(); };
+        var install = new Button
+        {
+            Content = bundled ? "Install Plugin" : "Get the Plugin",
+            IsDefault = true,
+            Padding = new Thickness(14, 4, 14, 4),
+        };
+        install.Click += (_, _) =>
+        {
+            if (bundled) StartInstaller(window, installer);
+            else OpenDownloadPage(window);
+        };
         var later = new Button { Content = "Not Now", IsCancel = true, Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0) };
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        buttons.Children.Add(download);
+        buttons.Children.Add(install);
         buttons.Children.Add(later);
         var root = new StackPanel { Margin = new Thickness(16) };
         root.Children.Add(message);
@@ -122,14 +113,47 @@ internal static class ObsSpoutPlugin
         window.ShowDialog();
     }
 
-    public static void OpenDownloadPage()
+    private static void StartInstaller(Window window, string installer)
     {
         try
         {
-            Process.Start(new ProcessStartInfo { FileName = DownloadPage, UseShellExecute = true });
+            var obs = Process.GetProcessesByName("obs64");
+            foreach (var process in obs) process.Dispose();
+            if (obs.Length > 0)
+            {
+                MessageBox.Show(window, "Close OBS before installing the plugin.", window.Title,
+                    MessageBoxButton.OK, MessageBoxImage.Information);
+                return;
+            }
+
+            using var setup = Process.Start(new ProcessStartInfo { FileName = installer, UseShellExecute = true });
+        }
+        catch (Win32Exception error) when (error.NativeErrorCode == 1223) // Windows' permission prompt was cancelled.
+        {
+            return;
+        }
+        catch (Exception error) when (error is Win32Exception or InvalidOperationException)
+        {
+            var choice = MessageBox.Show(window, "Mirror Wall couldn't start the plugin installer. Open the download page?",
+                window.Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+            if (choice == MessageBoxResult.Yes) OpenDownloadPage(window);
+            return;
+        }
+        window.Close();
+    }
+
+    private static void OpenDownloadPage(Window window)
+    {
+        try
+        {
+            using var browser = Process.Start(new ProcessStartInfo { FileName = DownloadPage, UseShellExecute = true });
         }
         catch (Win32Exception)
         {
+            MessageBox.Show(window, "Mirror Wall couldn't open the plugin's download page.", window.Title,
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
         }
+        window.Close();
     }
 }

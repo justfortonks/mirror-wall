@@ -10,6 +10,13 @@ if it hasn't been released yet.
 - Add a **Scene** key to open or switch to a Mirror Wall Stage scene. The key lights up while the
   scene is showing, and its title follows the scene's name.
 
+## December 29, 2026: OBS's Spout2 plugin included (Windows)
+
+- Mirror Wall includes the free Spout2 plugin installer and offers it when you turn on a Spout feed
+  if the plugin is missing. It no longer asks when you first open the app.
+- Mirror Wall now recognizes Spout2 plugin versions 1.14 and later. The included plugin needs OBS
+  33 or later.
+
 ## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
 
 - If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says

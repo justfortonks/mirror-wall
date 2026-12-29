@@ -88,7 +88,7 @@ To build the plugin from source, use Node.js 24 and run `npm ci && npm run pack`
 
 Each slot can publish video directly through **Syphon on macOS** or **Spout on Windows**, without opening a separate window.
 
-Enable **Send to OBS** in the tile’s menu. In OBS, add a **Syphon Client** source on Mac or a **Spout2 Capture** source on Windows. Windows requires the [Spout2 plugin](https://github.com/Off-World-Live/obs-spout2-plugin).
+Enable **Send to OBS** in the tile’s menu. In OBS, add a **Syphon Client** source on Mac or a **Spout2 Capture** source on Windows. On Windows, Mirror Wall offers to install the included Spout2 plugin when you turn on a feed and the plugin is missing. The included plugin needs OBS 33 or later. Close OBS before installing it.
 
 **File → Send a Window to OBS (Syphon)…** on the Mac, or **File → Send a Window to OBS (Spout)…** on Windows, sends any window, such as Screen Sharing, Remote Desktop or a browser, the same way: pick it in Mirror Wall’s own window list (on the Mac, macOS’s own picker is also offered) and it appears in OBS as **[Mirror Wall] <window name>**. **Windows Sent to OBS** lists each feed with its status, a rename field and a Stop button. Keep the window open (it can be behind other windows); a minimized window stops drawing. These feeds end when Mirror Wall quits.
 

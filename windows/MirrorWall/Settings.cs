@@ -100,8 +100,6 @@ internal sealed class Settings
     public bool ShowStats { get; set; }
     public string? RecordingsFolder { get; set; }
     public string? ScreenshotsFolder { get; set; }
-    /// <summary>Whether the first launch's check for OBS's Spout2 plugin has run.</summary>
-    public bool CheckedObsSpoutPlugin { get; set; }
     /// <summary>Check for Update also offers test builds (the Beta channel). Off by default.</summary>
     public bool BetaUpdates { get; set; }
     /// <summary>Open the Stage instead of the wall when Mirror Wall starts. Off by default.</summary>
