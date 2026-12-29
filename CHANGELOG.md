@@ -5,12 +5,14 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
-## December 29, 2026: switch scenes from a Stream Deck (Mac and Windows)
+## December 29, 2026: control Mirror Wall from a Stream Deck (Mac and Windows)
 
 - Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck and Mirror Wall
   offers to install its included plugin. The separate plugin download is still available.
 - Add a **Scene** key to open or switch to a Mirror Wall Stage scene. The key lights up while the
   scene is showing, and its title follows the scene's name.
+- Add **Record** and **Screenshot** keys for one phone or all phones. Record lights up while
+  recording, and Screenshot shows a check mark when the files are saved.
 
 ## December 29, 2026: OBS's Spout2 plugin included (Windows)
 

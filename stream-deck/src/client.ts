@@ -9,11 +9,13 @@ const maxRequest = 2147483647;
 const lineLimit = 1024 * 1024;
 const retryDelay = 2000;
 const timeout = 3000;
+const screenshotTimeout = 15000;
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export type Scene = { id: string; name: string };
-export type MirrorWallState = { scenes: Scene[]; current: string | null; stageOpen: boolean };
+export type Slot = { id: number; name: string; showing: boolean; recording: boolean; problem: boolean };
+export type MirrorWallState = { scenes: Scene[]; current: string | null; stageOpen: boolean; slots?: Slot[] };
 export type ConnectionStatus = "disconnected" | "connected" | "update";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -25,7 +27,7 @@ function isId(value: unknown): value is string {
 }
 
 function parseState(message: Record<string, unknown>): MirrorWallState | undefined {
-  const { scenes, current, stageOpen } = message;
+  const { scenes, current, stageOpen, slots } = message;
   if (!Array.isArray(scenes) || !(current === null || isId(current)) ||
       typeof stageOpen !== "boolean") return;
 
@@ -37,7 +39,22 @@ function parseState(message: Record<string, unknown>): MirrorWallState | undefin
     ids.add(scene.id);
     list.push({ id: scene.id, name: scene.name });
   }
-  return { scenes: list, current, stageOpen };
+  const state: MirrorWallState = { scenes: list, current, stageOpen };
+  if (slots === undefined) return state;
+  if (!Array.isArray(slots)) return;
+
+  const slotIds = new Set<number>();
+  state.slots = [];
+  for (const slot of slots as unknown[]) {
+    if (!isObject(slot)) return;
+    const { id, name, showing, recording, problem } = slot;
+    if (typeof id !== "number" || !Number.isSafeInteger(id) || slotIds.has(id) ||
+        typeof name !== "string" || typeof showing !== "boolean" ||
+        typeof recording !== "boolean" || typeof problem !== "boolean") return;
+    slotIds.add(id);
+    state.slots.push({ id, name, showing, recording, problem });
+  }
+  return state;
 }
 
 function defaultDiscoveryPath(): string {
@@ -56,7 +73,12 @@ type Connection = {
   refused: boolean;
 };
 
-type PendingSwitch = {
+type RequestMessage =
+  | { type: "switch"; scene: string }
+  | { type: "record"; slot: number | null; on: boolean }
+  | { type: "screenshot"; slot: number | null };
+
+type PendingRequest = {
   resolve: (value: boolean) => void;
   deadline: number;
 };
@@ -68,7 +90,7 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
   private timer?: NodeJS.Timeout;
   private retryAt = Infinity;
   private request = 0;
-  private pending = new Map<number, PendingSwitch>();
+  private pending = new Map<number, PendingRequest>();
   private snapshot?: MirrorWallState;
   private connectionStatus: ConnectionStatus = "disconnected";
 
@@ -105,11 +127,25 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
   }
 
   async switchScene(id: string): Promise<boolean> {
-    if (!this.running || !isId(id.toLowerCase())) return false;
+    return isId(id.toLowerCase()) && this.sendRequest({ type: "switch", scene: id });
+  }
 
-    const deadline = performance.now() + timeout;
+  async record(slot: number | null, on: boolean): Promise<boolean> {
+    return (slot === null || Number.isSafeInteger(slot)) && typeof on === "boolean" &&
+      this.sendRequest({ type: "record", slot, on });
+  }
+
+  async screenshot(slot: number | null): Promise<boolean> {
+    return (slot === null || Number.isSafeInteger(slot)) && this.sendRequest({ type: "screenshot", slot });
+  }
+
+  private async sendRequest(message: RequestMessage): Promise<boolean> {
+    if (!this.running) return false;
+
+    const deadline = performance.now() + (message.type === "screenshot" ? screenshotTimeout : timeout);
     const connection = this.connection ?? this.connect();
     if (!await connection.ready || this.connection !== connection) return false;
+    if (message.type !== "switch" && !this.snapshot?.slots) return false;
 
     const socket = connection.socket;
     if (!socket || socket.destroyed || performance.now() >= deadline) return false;
@@ -119,7 +155,7 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     const { promise, resolve } = Promise.withResolvers<boolean>();
     this.pending.set(request, { resolve, deadline });
     this.schedule();
-    socket.write(JSON.stringify({ type: "switch", request, scene: id }) + "\n");
+    socket.write(JSON.stringify({ ...message, request }) + "\n");
     return promise;
   }
 
@@ -218,11 +254,11 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
       this.emit("change");
     } else if (message.type === "result" && this.snapshot &&
                typeof message.request === "number" && Number.isSafeInteger(message.request) &&
-               (message.ok === true || (message.ok === false && message.error === "unknown-scene"))) {
+               (message.ok === true || (message.ok === false && typeof message.error === "string"))) {
       const pending = this.pending.get(message.request);
       if (!pending) return;
       this.pending.delete(message.request);
-      pending.resolve(message.ok === true && performance.now() < pending.deadline);
+      pending.resolve(message.ok === true && typeof message.error !== "string" && performance.now() < pending.deadline);
       this.schedule();
     }
   }
@@ -246,7 +282,7 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     if (changed) this.emit("change");
   }
 
-  // The same timer drives retries, hello and switch deadlines.
+  // The same timer drives retries, hello and request deadlines.
   private schedule(): void {
     clearTimeout(this.timer);
     this.timer = undefined;

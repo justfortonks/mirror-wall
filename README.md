@@ -74,13 +74,17 @@ Recordings contain video only. A reconnection starts a new recording file; rotat
 
 For how each feature behaves in detail, see [Mirror Wall in detail](docs/details.md).
 
-## Switch scenes from a Stream Deck
+## Control Mirror Wall from a Stream Deck
 
 In **Settings › Wall & Stage › Stream Deck**, turn on **Enable Stream Deck Support**. Mirror Wall
 offers to install its included plugin for Stream Deck 7.1 or later. The
 [separate plugin download](https://github.com/justfortonks/mirror-wall/releases/latest/download/MirrorWall.streamDeckPlugin)
 is also available. Add **Mirror Wall › Scene** to a key and pick one of your Stage scenes.
 The key opens the Stage if needed and lights up while that scene is showing.
+
+Add a **Record** or **Screenshot** key and choose one phone or **All phones**. Record lights
+up while any selected phone is recording and can wait for a phone to connect. Screenshot
+shows a check mark when the files are saved.
 
 To build the plugin from source, use Node.js 24 and run `npm ci && npm run pack` in
 `stream-deck/`. The installer is at `stream-deck/dist/MirrorWall.streamDeckPlugin`.

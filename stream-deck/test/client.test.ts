@@ -17,6 +17,7 @@ const state: MirrorWallState = {
   current: sceneId,
   stageOpen: true,
 };
+const slot = { id: 1, name: "Desk phone", showing: true, recording: false, problem: false };
 
 const line = (value: object) => JSON.stringify(value) + "\n";
 const stateLine = (next = state) => line({ type: "state", protocol: 1, ...next });
@@ -42,10 +43,12 @@ async function fixture(t: TestContext) {
     token?: string;
     hello?: (socket: Socket) => void;
     switch?: (socket: Socket, request: number, scene: string) => void;
+    phone?: (socket: Socket, request: number, type: "record" | "screenshot") => void;
   } = {}) {
     const listenToken = options.token ?? token;
     const sockets = new Set<Socket>();
     const received: string[] = [];
+    const requests: object[] = [];
     let connections = 0;
     const service = createServer((socket) => {
       connections++;
@@ -64,7 +67,10 @@ async function fixture(t: TestContext) {
           } else {
             socket.write(stateLine());
           }
-        } else if (message.type === "switch") {
+          return;
+        }
+        requests.push(message);
+        if (message.type === "switch") {
           received.push(message.scene);
           if (options.switch) {
             options.switch(socket, message.request, message.scene);
@@ -72,6 +78,8 @@ async function fixture(t: TestContext) {
             const ok = message.scene.toLowerCase() === sceneId;
             socket.write(line({ type: "result", request: message.request, ok, ...(ok ? {} : { error: "unknown-scene" }) }));
           }
+        } else if (message.type === "record" || message.type === "screenshot") {
+          options.phone?.(socket, message.request, message.type);
         }
       });
     });
@@ -85,7 +93,7 @@ async function fixture(t: TestContext) {
     };
     t.after(close);
     return {
-      port, sockets, received, close,
+      port, sockets, received, requests, close,
       get connections() { return connections; },
       publish: (publishedToken = listenToken) =>
         writeFile(path, JSON.stringify({ protocol: 1, port, token: publishedToken })),
@@ -236,6 +244,98 @@ describe("MirrorWallClient", { concurrency: true }, () => {
     socket.write(Buffer.alloc(425 * 1024, "a"));
     await disconnected;
     assert.equal(client.status, "disconnected");
+  });
+
+  test("accepts complete slot lists and ignores a state with malformed slots", async (t) => {
+    const { client, server } = await fixture(t);
+    const next = { ...state, slots: [slot, { ...slot, id: 2, showing: false, recording: true, problem: true }] };
+    const empty = { ...state, slots: [] };
+    const service = await server({
+      hello: (socket) => socket.write(stateLine(next) + [
+        null, {}, [null], [[1]], [{ ...slot, id: "1" }], [{ ...slot, id: 1.5 }],
+        [{ ...slot, id: Number.MAX_SAFE_INTEGER + 1 }], [slot, { ...slot, name: "Duplicate" }],
+        [{ ...slot, name: 1 }], [{ ...slot, showing: "true" }], [{ ...slot, recording: 0 }],
+        [{ ...slot, problem: undefined }],
+      ].map((slots) => line({ type: "state", protocol: 1, ...state, slots })).join("") + stateLine(empty)),
+    });
+    await service.publish();
+    const changes: (MirrorWallState | undefined)[] = [];
+    client.on("change", () => changes.push(client.state));
+    client.start();
+    await until(() => client.state?.slots?.length === 0);
+    assert.deepEqual(changes, [next, empty]);
+  });
+
+  test("sends explicit phone commands and matches results with known or new errors", async (t) => {
+    const { client, server } = await fixture(t);
+    const service = await server({
+      hello: (socket) => socket.write(stateLine({ ...state, slots: [slot] })),
+      phone: (socket, request) => {
+        const error = [undefined, undefined, "unknown-slot", "no-picture", "failed", "future-error", "failed"][request - 1];
+        const result = line({ type: "result", request, ok: error === undefined || request === 7, error });
+        if (request === 1) void delay(25).then(() => socket.write(result));
+        else socket.write(result);
+      },
+    });
+    await service.publish();
+    client.start();
+    assert.deepEqual(await Promise.all([
+      client.record(null, true), client.screenshot(1), client.record(9, false),
+      client.screenshot(null), client.screenshot(1), client.screenshot(1), client.screenshot(1),
+    ]), [true, true, false, false, false, false, false]);
+    assert.deepEqual(service.requests, [
+      { type: "record", request: 1, slot: null, on: true },
+      { type: "screenshot", request: 2, slot: 1 },
+      { type: "record", request: 3, slot: 9, on: false },
+      { type: "screenshot", request: 4, slot: null },
+      { type: "screenshot", request: 5, slot: 1 },
+      { type: "screenshot", request: 6, slot: 1 },
+      { type: "screenshot", request: 7, slot: 1 },
+    ]);
+    assert.equal(await client.record(1.5, true), false);
+    assert.equal(await client.screenshot(NaN), false);
+    assert.equal(service.requests.length, 7);
+  });
+
+  test("only sends switches to an older app without slots", async (t) => {
+    const { client, server } = await fixture(t);
+    const service = await server();
+    await service.publish();
+    client.start();
+    assert.deepEqual(await Promise.all([
+      client.record(1, true), client.screenshot(null), client.switchScene(sceneId),
+    ]), [false, false, true]);
+    assert.equal(await client.record(null, false), false);
+    assert.equal(await client.screenshot(1), false);
+    assert.deepEqual(service.requests, [{ type: "switch", request: 1, scene: sceneId }]);
+    assert.equal(client.status, "connected");
+  });
+
+  test("gives screenshots longer than records on the same connection", async (t) => {
+    const { client, server } = await fixture(t);
+    const service = await server({
+      hello: (socket) => socket.write(stateLine({ ...state, slots: [slot] })),
+      phone: (socket, request, type) => {
+        if (type === "screenshot" && request === 2) {
+          void delay(3200).then(() => socket.write(line({ type: "result", request, ok: true })));
+        }
+      },
+    });
+    await service.publish();
+    client.start();
+    await once(client, "change");
+    const started = performance.now();
+    const record = client.record(1, true);
+    const saved = client.screenshot(1);
+    const stalled = client.screenshot(null);
+    assert.equal(await record, false);
+    const recordTime = performance.now() - started;
+    assert.ok(recordTime >= 2900 && recordTime < 5000);
+    assert.equal(await saved, true);
+    assert.equal(await stalled, false);
+    const screenshotTime = performance.now() - started;
+    assert.ok(screenshotTime >= 14900 && screenshotTime < 17000);
+    assert.equal(client.status, "connected");
   });
 
   test("matches concurrent switch results and rejects unknown scenes", async (t) => {
