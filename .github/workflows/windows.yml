@@ -123,6 +123,74 @@ jobs:
             throw "The receiver's FFmpeg isn't version 9 (avcodec-63.dll)"
           }
 
+      - name: Bundle the OBS Spout2 plugin
+        shell: pwsh
+        run: |
+          $pluginVersion = '1.15.0'
+          $pluginCommit = '6fcd49fe04820087b08f0906f3521bf02ff832cf'
+          $spoutCommit = 'a26f74a11d43ef74778d73b6741d6805462702c0'
+          $installerSha256 = 'b49480a6c1f0c41eb1881ba21a4356961b4ee8b75394a0793c6005285b2ee8c6'
+          $pluginRepo = 'https://github.com/Off-World-Live/obs-spout2-plugin'
+          $installerName = "OBS_Spout2_Plugin_Install_v$pluginVersion.exe"
+          $bundle = New-Item -ItemType Directory -Force windows/dist/MirrorWall/obs-spout2-plugin
+          $installer = Join-Path $bundle.FullName $installerName
+          curl --fail --location --silent --show-error --retry 3 --output $installer "$pluginRepo/releases/download/$pluginVersion/$installerName"
+          if ($LASTEXITCODE -ne 0) { throw "Could not download the OBS Spout2 installer" }
+          $actualSha256 = (Get-FileHash $installer -Algorithm SHA256).Hash
+          if ($actualSha256 -ne $installerSha256) { throw "OBS Spout2 installer SHA-256 mismatch: $actualSha256" }
+          "OBS_SPOUT_INSTALLER=$installerName" >> $env:GITHUB_ENV
+
+          function Export-PinnedSource($name, $url, $commit, $destination, $exclusions = @()) {
+            $repo = Join-Path $env:RUNNER_TEMP "$name-git"
+            $archive = Join-Path $env:RUNNER_TEMP "$name.tar"
+            git init --quiet $repo
+            if ($LASTEXITCODE -ne 0) { throw "Could not initialize $name source repository" }
+            git -C $repo fetch --quiet --depth 1 $url $commit
+            if ($LASTEXITCODE -ne 0) { throw "Could not fetch $name at $commit" }
+            git -C $repo archive --format=tar --output="$archive" $commit -- @exclusions
+            if ($LASTEXITCODE -ne 0) { throw "Could not archive $name source" }
+            New-Item -ItemType Directory -Force $destination | Out-Null
+            tar -xf $archive -C $destination
+            if ($LASTEXITCODE -ne 0) { throw "Could not extract $name source" }
+          }
+
+          $source = Join-Path $env:RUNNER_TEMP 'obs-spout-source'
+          Export-PinnedSource 'obs-spout' "$pluginRepo.git" $pluginCommit $source
+          $recordedSpout = git -C (Join-Path $env:RUNNER_TEMP 'obs-spout-git') rev-parse "${pluginCommit}:deps/Spout2"
+          if ($LASTEXITCODE -ne 0 -or $recordedSpout -ne $spoutCommit) {
+            throw "The pinned Spout2 commit does not match the plugin's submodule"
+          }
+          $spoutExclusions = @(
+            ':(exclude)DEMO'
+            ':(exclude)SPOUTSDK/Examples'
+            ':(exclude)SPOUTSDK/SpoutLibrary/SpoutLibraryExample'
+            ':(exclude)INSTALL/lib'
+            ':(exclude)INSTALL/bin'
+            ':(exclude,glob)**/Binaries/**'
+            ':(exclude,glob)**/*.exe'
+            ':(exclude,glob)**/*.dll'
+            ':(exclude,glob)**/*.lib'
+            ':(exclude,glob)**/*.pdb'
+            ':(exclude,glob)**/*.bmp'
+            ':(exclude,glob)**/*.dds'
+            ':(exclude,glob)**/*.jpg'
+          )
+          Export-PinnedSource 'spout-dependency' 'https://github.com/leadedge/Spout2.git' $spoutCommit `
+            (Join-Path $source 'deps/Spout2') $spoutExclusions
+          Copy-Item (Join-Path $source 'LICENSE') (Join-Path $bundle.FullName 'LICENSE.txt')
+
+          $zip = Join-Path $bundle.FullName 'Spout2-plugin-source.zip'
+          tar -a -cf $zip -C $source .
+          if ($LASTEXITCODE -ne 0) { throw "Could not create the OBS Spout2 source zip" }
+          $entries = tar -tf $zip
+          if ($LASTEXITCODE -ne 0) { throw "Could not read the OBS Spout2 source zip" }
+          $entries = $entries -replace '^\./', ''
+          "OBS Spout2 source zip: $((Get-Item $zip).Length) bytes"
+          if ('CMakeLists.txt' -notin $entries -or
+              'deps/Spout2/SPOUTSDK/SpoutDirectX/SpoutDX/SpoutDX.cpp' -notin $entries) {
+            throw "The OBS Spout2 source zip is missing the plugin CMakeLists.txt or SpoutDX.cpp"
+          }
+
       - name: Make the installer
         shell: pwsh
         run: |
@@ -156,6 +224,13 @@ jobs:
             "$name`: $($rule.Profile), from $address"
             if ($name -like '*(Public)' -and "$address" -ne 'LocalSubnet') { throw "'$name' isn't limited to the local subnet" }
           }
+          # Run the bundled plugin installer from the installed app before removing Mirror Wall.
+          $pluginInstaller = "${env:ProgramFiles}\Mirror Wall\obs-spout2-plugin\$env:OBS_SPOUT_INSTALLER"
+          $pluginDll = 'C:\ProgramData\obs-studio\plugins\win-spout\win-spout.dll'
+          if (Test-Path $pluginDll) { throw "The Spout2 plugin was already installed on the runner" }
+          $pluginSetup = Start-Process $pluginInstaller -ArgumentList '/S' -Wait -PassThru
+          if ($pluginSetup.ExitCode -ne 0) { throw "The Spout2 plugin installer failed ($($pluginSetup.ExitCode))" }
+          if (-not (Test-Path $pluginDll -PathType Leaf)) { throw "The Spout2 plugin installer did not create $pluginDll" }
           $uninstaller = Get-ChildItem "${env:ProgramFiles}\Mirror Wall\unins*.exe" | Select-Object -First 1
           # The uninstaller hands over to a copy of itself and returns at once; wait for the folder to go.
           Start-Process $uninstaller.FullName -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait
