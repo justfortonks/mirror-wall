@@ -71,6 +71,7 @@ final class SlotStore: ObservableObject {
     @Published private(set) var keepsMacAwake: Bool
     /// What's on the Stage window and where: phones, Mac windows and cameras, and saved layouts.
     let stage: StageController
+    let streamDeck = StreamDeckControl()
 
     private let defaults = UserDefaults.standard
     private let slotsKey = "slots"
@@ -105,6 +106,7 @@ final class SlotStore: ObservableObject {
     }
     /// Settings › Wall & Stage › Stage › Phones on the Stage (StagePhones).
     static let stagePhonesKey = "stagePhones"
+    static let streamDeckKey = "streamDeckEnabled"
     /// Settings › Phones › Android phones: show a QR code for Android phones on empty slots (on by default).
     static let androidQRKey = "showAndroidQR"
     /// Settings › Wall & Stage › Wall: keep slots with no phone in the wall's grid instead of the
@@ -796,6 +798,8 @@ final class SlotStore: ObservableObject {
 
     // MARK: - Stage
 
+    var isStageOpen: Bool { stageWindow != nil }
+
     func showStage() {
         if stageWindow == nil {
             let window = StageWindow(store: self)
@@ -803,11 +807,13 @@ final class SlotStore: ObservableObject {
                 self?.stageWindow = nil
                 // Cameras and window captures only run while the Stage is open.
                 self?.stage.suspend()
+                self?.streamDeck.pushState()
             }
             stageWindow = window
         }
         stageWindow?.show()
         stage.resume()
+        streamDeck.pushState()
     }
 
     func setShowsOnStage(_ slot: Slot, on: Bool) {

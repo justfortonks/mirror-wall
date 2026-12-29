@@ -830,19 +830,23 @@ final class StageController: ObservableObject {
     }
 
     func promptRename() {
-        guard let current = currentLayout, let index = savedLayouts.firstIndex(where: { $0.id == current.id }),
-              let name = StagePrompt.ask(title: "Rename “\(current.name)”", message: "", initial: current.name, button: "Rename") else { return }
+        guard let current = currentLayout,
+              let name = StagePrompt.ask(title: "Rename “\(current.name)”", message: "", initial: current.name, button: "Rename"),
+              let index = savedLayouts.firstIndex(where: { $0.id == current.id }) else { return }
         savedLayouts[index].name = uniqueName(name, excluding: current.id)
         persistSavedLayouts()
     }
 
     func promptDelete() {
         guard let current = currentLayout,
-              StagePrompt.confirm(title: "Delete the scene “\(current.name)”?", message: "The Stage keeps showing what's on it now.", button: "Delete") else { return }
-        savedLayouts.removeAll { $0.id == current.id }
-        currentLayoutID = nil
-        // Its own background went with it.
-        arrangement.background = nil
+              StagePrompt.confirm(title: "Delete the scene “\(current.name)”?", message: "The Stage keeps showing what's on it now.", button: "Delete"),
+              let index = savedLayouts.firstIndex(where: { $0.id == current.id }) else { return }
+        savedLayouts.remove(at: index)
+        if currentLayoutID == current.id {
+            currentLayoutID = nil
+            // Its own background went with it.
+            arrangement.background = nil
+        }
         persistSavedLayouts()
         persist()
         forgetUnusedBackgroundImages()

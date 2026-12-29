@@ -123,6 +123,8 @@ struct SettingsView: View {
                 SettingNote("Which phones the Stage shows without a scene.", more: "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.")
             }
 
+            StreamDeckSettings(control: store.streamDeck)
+
             Section {
                 Picker("Show", selection: Binding(
                     get: { StandbyChoice(store.defaultStandby) },
@@ -341,6 +343,27 @@ struct SettingsView: View {
                 Button("Default") { SaveFolders.reset(kind) }
             }
             Button("Choose…") { DispatchQueue.main.async { SaveFolders.choose(kind) } }
+        }
+    }
+}
+
+private struct StreamDeckSettings: View {
+    @ObservedObject var control: StreamDeckControl
+
+    var body: some View {
+        Section {
+            Toggle("Let a Stream Deck switch scenes", isOn: Binding(
+                get: { control.enabled },
+                set: { control.setEnabled($0) }
+            ))
+            if control.failed {
+                Label("Couldn't start. Turn this off and on again.", systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(.orange)
+            }
+        } header: {
+            Text("Stream Deck")
+        } footer: {
+            SettingNote("Needs Mirror Wall's Stream Deck plugin on this Mac.")
         }
     }
 }
