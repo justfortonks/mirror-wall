@@ -242,17 +242,30 @@ public class StreamDeckTests
         using var slow = await Peer.Connect(discovery, receiveBufferSize: 1024);
         await slow.Send(Hello(discovery));
         await slow.Read();
+        using var fast = await Peer.Connect(discovery);
+        await fast.Send(Hello(discovery));
+        await fast.Read();
 
+        const int stateCount = 4;
         string name = new('x', 4 * 1024 * 1024);
-        service.Server.Update(new([new StreamDeckScene(Guid.NewGuid(), name)], null, false));
+        int publishedBytes = 0;
+        // Winsock can accept the first oversized write in full even when the peer stops reading.
+        for (int i = 0; i < stateCount; i++)
+        {
+            var scene = new StreamDeckScene(Guid.NewGuid(), name);
+            using var fastDeadline = new CancellationTokenSource(TimeSpan.FromSeconds(1));
+            service.Server.Update(new([scene], scene.Id, false));
+            var spacing = Task.Delay(TimeSpan.FromMilliseconds(300));
+            string? line = await fast.ReadLine(fastDeadline.Token);
+            Assert.NotNull(line);
+            using var received = JsonDocument.Parse(line);
+            Assert.Equal(scene.Id, received.RootElement.GetProperty("current").GetGuid());
+            publishedBytes += Encoding.UTF8.GetByteCount(line) + 1;
+            if (i < stateCount - 1) await spacing;
+        }
 
-        // A short receive window can't hold the state, and the write must time out.
         await Task.Delay(TimeSpan.FromSeconds(3));
-        string? partial = await slow.ReadLine();
-        Assert.NotNull(partial);
-        Assert.StartsWith("{\"type\":\"state\"", partial);
-        Assert.True(partial.Length < name.Length);
-        Assert.Null(await slow.ReadLine());
+        Assert.True(await slow.DrainToEnd() < publishedBytes);
     }
 
     [Fact]
@@ -477,6 +490,24 @@ public class StreamDeckTests
             string? line = await ReadLine();
             Assert.NotNull(line);
             return JsonSerializer.Deserialize<JsonElement>(line);
+        }
+
+        public async Task<int> DrainToEnd()
+        {
+            using var deadline = new CancellationTokenSource(Timeout);
+            var stream = socket.GetStream();
+            byte[] buffer = new byte[64 * 1024];
+            int total = 0;
+            try
+            {
+                int count;
+                while ((count = await stream.ReadAsync(buffer, deadline.Token)) != 0)
+                    total += count;
+            }
+            catch (IOException error) when (error.InnerException is SocketException
+                { SocketErrorCode: SocketError.ConnectionReset }) { }
+            catch (SocketException error) when (error.SocketErrorCode == SocketError.ConnectionReset) { }
+            return total;
         }
 
         public void Dispose()
