@@ -1,3 +1,4 @@
+import CoreFoundation
 import Darwin
 import Foundation
 
@@ -46,7 +47,7 @@ public enum StreamDeckProtocol {
 
     enum Message {
         case hello
-        case switchScene(request: String, scene: UUID)
+        case switchScene(request: Int32, scene: UUID)
         case ignored
         case refused(Refusal)
     }
@@ -56,9 +57,10 @@ public enum StreamDeckProtocol {
         let version: Int?
         let token: String?
         let scene: UUID?
+        let request: Int32?
 
         enum CodingKeys: String, CodingKey {
-            case type, token, scene
+            case type, token, scene, request
             case version = "protocol"
         }
 
@@ -68,13 +70,13 @@ public enum StreamDeckProtocol {
             version = try? object.decode(Int.self, forKey: .version)
             token = try? object.decode(String.self, forKey: .token)
             scene = try? object.decode(UUID.self, forKey: .scene)
+            request = try? object.decode(Int32.self, forKey: .request)
         }
     }
 
     static func parse(_ line: Data, token: String, authenticated: Bool) -> Message {
-        let decoder = JSONDecoder()
-        guard line.count <= lineLimit, !line.contains(0), let text = String(data: line, encoding: .utf8),
-              let fields = try? decoder.decode(Fields.self, from: line) else { return .refused(.badMessage) }
+        guard line.count <= lineLimit, !line.contains(0), String(data: line, encoding: .utf8) != nil,
+              let fields = try? JSONDecoder().decode(Fields.self, from: line) else { return .refused(.badMessage) }
 
         if !authenticated {
             guard fields.type == "hello" else { return .refused(.badMessage) }
@@ -86,33 +88,14 @@ public enum StreamDeckProtocol {
         }
 
         guard fields.type == "switch" else { return .ignored }
-        guard let id = fields.scene, let request = requestInteger(in: text, decoder: decoder) else {
+        // JSONDecoder also accepts decimal and exponent forms for integer fields.
+        guard let id = fields.scene, let request = fields.request, request >= 0,
+              let object = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              let number = object["request"] as? NSNumber, CFGetTypeID(number) == CFNumberGetTypeID(),
+              !CFNumberIsFloatType(number), number.int64Value == Int64(request) else {
             return .refused(.badMessage)
         }
         return .switchScene(request: request, scene: id)
-    }
-
-    private static let jsonTokens = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"|[{}\[\],:]|[^\s{}\[\],:"]+"#)
-
-    // The decoder already checked the JSON. Keep the original integer, even beyond Int's range.
-    private static func requestInteger(in text: String, decoder: JSONDecoder) -> String? {
-        let raw = text as NSString
-        let tokens = jsonTokens.matches(in: text, range: NSRange(location: 0, length: raw.length))
-        var depth = 0
-        var previous = ""
-        for (index, match) in tokens.enumerated() {
-            let token = raw.substring(with: match.range)
-            if depth == 1, previous == "{" || previous == ",", token.first == "\"",
-               (try? decoder.decode(String.self, from: Data(token.utf8))) == "request",
-               tokens.indices.contains(index + 2) {
-                let value = raw.substring(with: tokens[index + 2].range)
-                return value.range(of: #"^-?(0|[1-9][0-9]*)$"#, options: .regularExpression) == nil ? nil : value
-            }
-            if token == "{" || token == "[" { depth += 1 }
-            if token == "}" || token == "]" { depth -= 1 }
-            previous = token
-        }
-        return nil
     }
 
     private static func tokenMatches(_ supplied: String, _ token: String) -> Bool {
@@ -137,9 +120,10 @@ public enum StreamDeckProtocol {
         return line(fields)
     }
 
-    static func resultLine(request: String, ok: Bool) -> Data {
-        let error = ok ? "" : #","error":"unknown-scene""#
-        return Data((#"{"type":"result","request":\#(request),"ok":\#(ok)\#(error)}"# + "\n").utf8)
+    static func resultLine(request: Int32, ok: Bool) -> Data {
+        var fields: [String: Any] = ["type": "result", "request": request, "ok": ok]
+        if !ok { fields["error"] = "unknown-scene" }
+        return line(fields)
     }
 
     private static func line(_ fields: [String: Any]) -> Data {

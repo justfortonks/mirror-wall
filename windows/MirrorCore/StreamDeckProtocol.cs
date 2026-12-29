@@ -38,11 +38,12 @@ internal static class StreamDeckProtocol
             ? null : "unauthorized";
     }
 
-    public static bool TrySwitch(JsonElement message, out JsonElement request, out Guid scene)
+    public static bool TrySwitch(JsonElement message, out int request, out Guid scene)
     {
+        request = default;
         scene = default;
-        return message.TryGetProperty("request", out request) && request.ValueKind == JsonValueKind.Number &&
-            request.GetRawText().IndexOfAny(['.', 'e', 'E']) < 0 &&
+        return message.TryGetProperty("request", out var value) && value.ValueKind == JsonValueKind.Number &&
+            value.TryGetInt32(out request) && request >= 0 &&
             String(message, "scene") is { Length: 36 } id && Guid.TryParseExact(id, "D", out scene);
     }
 
@@ -51,7 +52,7 @@ internal static class StreamDeckProtocol
     public static byte[] State(StreamDeckState state) =>
         Line(new { type = "state", protocol = Version, state.Scenes, state.Current, state.StageOpen });
 
-    public static byte[] Result(JsonElement request, bool ok) => ok
+    public static byte[] Result(int request, bool ok) => ok
         ? Line(new { type = "result", request, ok })
         : Line(new { type = "result", request, ok, error = "unknown-scene" });
 

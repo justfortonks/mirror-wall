@@ -5,6 +5,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 
 const protocol = 1;
+const maxRequest = 2147483647;
 const lineLimit = 1024 * 1024;
 const retryDelay = 2000;
 const timeout = 3000;
@@ -94,14 +95,13 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     this.running = false;
     this.retryAt = Infinity;
     const connection = this.connection;
-    if (connection?.socket) {
-      connection.deadline = Infinity;
-      connection.socket.destroy();
-    } else if (connection) {
+    if (connection) {
       this.close(connection);
+      connection.socket?.destroy();
+    } else {
+      this.clearState("disconnected");
+      this.schedule();
     }
-    this.clearState("disconnected");
-    this.schedule();
   }
 
   async switchScene(id: string): Promise<boolean> {
@@ -114,7 +114,8 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     const socket = connection.socket;
     if (!socket || socket.destroyed || performance.now() >= deadline) return false;
 
-    const request = ++this.request;
+    this.request = this.request === maxRequest ? 0 : this.request + 1;
+    const request = this.request;
     const { promise, resolve } = Promise.withResolvers<boolean>();
     this.pending.set(request, { resolve, deadline });
     this.schedule();
@@ -262,12 +263,8 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     const now = performance.now();
     const connection = this.connection;
     if (connection && connection.deadline <= now) {
-      if (connection.socket) {
-        connection.deadline = Infinity;
-        connection.socket.destroy();
-      } else {
-        this.close(connection);
-      }
+      this.close(connection);
+      connection.socket?.destroy();
     }
     for (const [request, pending] of this.pending) {
       if (pending.deadline <= now) {

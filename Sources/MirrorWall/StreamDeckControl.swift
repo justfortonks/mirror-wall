@@ -1,4 +1,5 @@
 import Combine
+import CoreFoundation
 import Foundation
 import MirrorCore
 
@@ -40,13 +41,16 @@ final class StreamDeckControl: ObservableObject {
         let server = StreamDeckServer(
             discoveryURL: MirrorWallStorage.applicationSupportFolder.appendingPathComponent("stream-deck.json"),
             switchScene: { [weak self] id, reply in
-                // Also run while a scene dialog is open.
-                RunLoop.main.perform(inModes: [.common, .modalPanel]) { [weak self] in
+                // DispatchQueue.main doesn't drain during a dialog run from a main-queue block.
+                let mainLoop = CFRunLoopGetMain()
+                let modes = [RunLoop.Mode.common.rawValue, RunLoop.Mode.modalPanel.rawValue]
+                CFRunLoopPerformBlock(mainLoop, modes as CFArray) { [weak self] in
                     MainActor.assumeIsolated {
                         guard let self, self.runID == runID else { reply(false); return }
                         reply(self.switchScene(id))
                     }
                 }
+                CFRunLoopWakeUp(mainLoop)
             },
             onStatus: { [weak self] status in
                 DispatchQueue.main.async {

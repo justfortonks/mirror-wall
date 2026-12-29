@@ -73,12 +73,12 @@ final class StreamDeckServerTests: XCTestCase {
         try client.write(String(greeting.prefix(20)))
         XCTAssertFalse(try client.isReadable(within: 100))
         try client.write(String(greeting.dropFirst(20)) + #"{"type":"future-message","extra":true}"# + "\n"
-            + switchLine(request: -7, scene: firstID.uuidString)
+            + switchLine(request: 0, scene: firstID.uuidString)
             + switchLine(request: 8, scene: secondID.uuidString.lowercased())
             + switchLine(request: 9, scene: firstID.uuidString.lowercased()))
 
         XCTAssertEqual(try client.message()["type"] as? String, "state")
-        for (request, ok) in [(-7, true), (8, false), (9, true)] {
+        for (request, ok) in [(0, true), (8, false), (9, true)] {
             let result = try client.message()
             XCTAssertEqual(result["type"] as? String, "result")
             XCTAssertEqual(result["request"] as? Int, request)
@@ -110,16 +110,29 @@ final class StreamDeckServerTests: XCTestCase {
         XCTAssertEqual(try client.message()["stageOpen"] as? Bool, true)
     }
 
-    func testRequestIntegerRoundTripsWithoutLosingPrecision() throws {
+    func testMaximumRequestIntegerRoundTrips() throws {
         let knownID = firstID
         let (server, file) = try makeServer { id, reply in reply(id == knownID) }
         let client = try connect(start(server, file))
         XCTAssertEqual(try client.message()["type"] as? String, "state")
-        let request = "-" + String(repeating: "1234567890", count: 40)
+        let request = Int32.max
         try client.write(#"{"extra":{"request":7},"scene":"\#(firstID)","type":"switch","requ\u0065st":\#(request)}"# + "\n")
-        let result = String(decoding: try client.messageLine(), as: UTF8.self)
-        XCTAssertTrue(result.contains(#""request":\#(request),"#))
-        XCTAssertTrue(result.contains(#""ok":true"#))
+        let result = try client.message()
+        XCTAssertEqual(result["type"] as? String, "result")
+        XCTAssertEqual(result["request"] as? Int, Int(request))
+        XCTAssertEqual(result["ok"] as? Bool, true)
+    }
+
+    func testInvalidRequestIntegersAreRefused() throws {
+        let (server, file) = try makeServer()
+        let discovery = try start(server, file)
+        for request in ["-1", "2147483648", "1.5", "1.0", "1e0", #""1""#, "true"] {
+            let client = try connect(discovery)
+            XCTAssertEqual(try client.message()["type"] as? String, "state")
+            try client.write(#"{"type":"switch","request":\#(request),"scene":"\#(firstID)"}"# + "\n")
+            XCTAssertEqual(try client.message()["error"] as? String, "bad-message", request)
+            try client.expectClose()
+        }
     }
 
     func testDiscoveryFailureIsReportedAndRetried() throws {
@@ -143,6 +156,26 @@ final class StreamDeckServerTests: XCTestCase {
         try FileManager.default.removeItem(at: file)
         wait(for: [listening], timeout: 2)
         let client = try connect(readDiscovery(file))
+        XCTAssertEqual(try client.message()["type"] as? String, "state")
+    }
+
+    func testStartAfterDiscoveryRetriesAreExhausted() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        let file = folder.appendingPathComponent("stream-deck.json", isDirectory: true)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        let failed = expectation(description: "Initial attempt and three retries failed")
+        failed.expectedFulfillmentCount = 4
+        let server = StreamDeckServer(discoveryURL: file, switchScene: { _, reply in reply(false) }) { status in
+            if case .failed = status { failed.fulfill() }
+        }
+        defer {
+            server.stop()
+            try? FileManager.default.removeItem(at: folder)
+        }
+        server.start()
+        wait(for: [failed], timeout: 3)
+        try FileManager.default.removeItem(at: file)
+        let client = try connect(start(server, file))
         XCTAssertEqual(try client.message()["type"] as? String, "state")
     }
 

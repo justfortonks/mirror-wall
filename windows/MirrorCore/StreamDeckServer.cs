@@ -66,8 +66,8 @@ public sealed class StreamDeckServer(
 
     private async Task Listen(Session session)
     {
-        bool started = false;
-        for (int attempt = 0; ; attempt++)
+        int retriesLeft = Retries;
+        while (true)
         {
             try
             {
@@ -84,7 +84,7 @@ public sealed class StreamDeckServer(
                     token = Encoding.ASCII.GetBytes(secret);
                     WriteDiscovery(((IPEndPoint)listener.LocalEndpoint).Port, secret);
                     session.Token = secret;
-                    started = true;
+                    retriesLeft = Retries;
                 }
                 Report(null);
 
@@ -106,7 +106,7 @@ public sealed class StreamDeckServer(
             }
             catch (Exception error)
             {
-                bool retry = started && attempt < Retries;
+                bool retry = retriesLeft-- > 0;
                 lock (gate)
                 {
                     if (active != session) return;
@@ -138,7 +138,8 @@ public sealed class StreamDeckServer(
         }
         finally
         {
-            File.Delete(temp);
+            try { File.Delete(temp); }
+            catch (Exception error) { Debug.WriteLine(error); }
         }
     }
 

@@ -129,6 +129,19 @@ describe("MirrorWallClient", { concurrency: true }, () => {
     assert.deepEqual(client.state, state);
   });
 
+  test("reconnects on a press immediately after stop and start", async (t) => {
+    const { client, server } = await fixture(t);
+    const service = await server();
+    await service.publish();
+    client.start();
+    await once(client, "change");
+
+    client.stop();
+    client.start();
+    assert.equal(await client.switchScene(sceneId), true);
+    assert.equal(service.connections, 2);
+  });
+
   test("handles missing, malformed, stale, and unauthorized discovery", async (t) => {
     const { client, path, server } = await fixture(t);
     client.start();
@@ -266,6 +279,23 @@ describe("MirrorWallClient", { concurrency: true }, () => {
     assert.ok(performance.now() - started >= 2900);
     assert.equal(client.status, "connected");
     assert.equal(await client.switchScene(unknownId), false);
+  });
+
+  test("wraps request IDs to zero at the protocol limit", async (t) => {
+    const { client, server } = await fixture(t);
+    const requests: number[] = [];
+    const service = await server({
+      switch: (socket, request) => {
+        requests.push(request);
+        socket.write(line({ type: "result", request, ok: true }));
+      },
+    });
+    await service.publish();
+    client.start();
+    client["request"] = 2147483646;
+    assert.equal(await client.switchScene(sceneId), true);
+    assert.equal(await client.switchScene(sceneId), true);
+    assert.deepEqual(requests, [2147483647, 0]);
   });
 
   test("tries immediately while disconnected and only sends the current press", async (t) => {

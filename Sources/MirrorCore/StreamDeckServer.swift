@@ -121,7 +121,10 @@ public final class StreamDeckServer: @unchecked Sendable {
     private func listenerFailed(_ error: Error) {
         closeListener()
         onStatus(.failed(error))
-        guard let runID, retriesLeft > 0 else { return }
+        guard let runID, retriesLeft > 0 else {
+            self.runID = nil
+            return
+        }
         retriesLeft -= 1
         queue.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             guard let self, self.runID == runID else { return }
@@ -280,7 +283,7 @@ public final class StreamDeckServer: @unchecked Sendable {
         }
     }
 
-    private func handleSwitch(_ client: Client, request: String, scene: UUID) {
+    private func handleSwitch(_ client: Client, request: Int32, scene: UUID) {
         client.switching = true
         switchScene(scene) { [weak self, weak client] ok in
             guard let self else { return }

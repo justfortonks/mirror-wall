@@ -184,8 +184,15 @@ internal sealed class StageWindow : Window
 
     public void RestoreWithoutActivating()
     {
-        if (WindowState == WindowState.Minimized)
-            Native.ShowWindow(new WindowInteropHelper(this).Handle, Native.SW_SHOWNOACTIVATE);
+        if (WindowState != WindowState.Minimized) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        if (Native.RestoresMaximized(handle))
+        {
+            var foreground = Native.GetForegroundWindow();
+            WindowState = WindowState.Maximized;
+            if (foreground != IntPtr.Zero) Native.SetForegroundWindow(foreground);
+        }
+        else Native.ShowWindow(handle, Native.SW_SHOWNOACTIVATE);
     }
 
     private void Drag()

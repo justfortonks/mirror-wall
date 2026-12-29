@@ -98,12 +98,31 @@ public class StreamDeckTests
 
         var unknown = Guid.NewGuid();
         await client.Send(hello[17..] + "\n{\"type\":\"ignored\"}\n"
-            + Switch("7", id.ToString("D").ToUpperInvariant()) + Switch("-123456789012345678901234", unknown.ToString("D")));
+            + Switch("0", id.ToString("D").ToUpperInvariant()) + Switch("2147483647", unknown.ToString("D")));
 
         Assert.Equal("state", (await client.Read()).GetProperty("type").GetString());
-        AssertResult(await client.Read(), "7", true);
-        AssertResult(await client.Read(), "-123456789012345678901234", false);
+        AssertResult(await client.Read(), "0", true);
+        AssertResult(await client.Read(), "2147483647", false);
         Assert.Equal(new[] { id, unknown }, called);
+    }
+
+    [Theory]
+    [InlineData("-1")]
+    [InlineData("2147483648")]
+    [InlineData("1.5")]
+    [InlineData("1.0")]
+    [InlineData("1e0")]
+    [InlineData("\"1\"")]
+    [InlineData("true")]
+    public async Task InvalidRequestIntegersAreRefused(string request)
+    {
+        using var service = new Service();
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        Assert.Equal("state", (await client.Read()).GetProperty("type").GetString());
+        await client.Send(Switch(request, Guid.NewGuid().ToString("D")));
+        await AssertRefusal(client, "bad-message");
     }
 
     [Fact]
@@ -310,6 +329,27 @@ public class StreamDeckTests
         Assert.NotNull(await status.Task.WaitAsync(Timeout));
         Assert.Empty(Directory.GetFiles(service.Folder));
         Assert.True(Directory.Exists(service.Path));
+    }
+
+    [Fact]
+    public async Task ADiscoveryFailureAtStartupIsRetried()
+    {
+        var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var listening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new Service(status: error =>
+        {
+            if (error == null) listening.TrySetResult();
+            else failed.TrySetResult();
+        });
+        Directory.CreateDirectory(service.Path);
+        service.Server.Start();
+        await failed.Task.WaitAsync(Timeout);
+        Directory.Delete(service.Path);
+        await listening.Task.WaitAsync(Timeout);
+        var discovery = JsonSerializer.Deserialize<JsonElement>(await File.ReadAllTextAsync(service.Path));
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        Assert.Equal("state", (await client.Read()).GetProperty("type").GetString());
     }
 
     [Fact]
