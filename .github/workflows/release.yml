@@ -199,7 +199,7 @@ jobs:
             # Check for Update lists each test build by what follows "Mirror Wall 0.N beta K: ".
             [[ -n "$TITLE" ]] || TITLE=$(gh pr list --head "$GITHUB_REF_NAME" --state all --limit 1 --json title --jq '.[0].title // ""')
             [[ -n "$TITLE" ]] || TITLE=$(git log -1 --format=%s)
-            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe \
+            gh release create "$TAG" MirrorWall.dmg MirrorWall-Setup.exe MirrorWall.streamDeckPlugin \
               --prerelease --target "$GITHUB_SHA" --title "Mirror Wall 0.$BUILD beta $BETA: $TITLE" --notes-file notes.md
             exit 0
           fi
