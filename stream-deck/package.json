@@ -7,7 +7,7 @@
     "build": "rollup -c",
     "test": "node --test test/*.test.ts",
     "validate": "npm run build && streamdeck validate com.justfortonks.mirrorwall.sdPlugin",
-    "pack": "npm run build && streamdeck pack com.justfortonks.mirrorwall.sdPlugin --output dist --force && node -e \"require('node:fs').renameSync('dist/com.justfortonks.mirrorwall.streamDeckPlugin', 'dist/MirrorWall.streamDeckPlugin')\""
+    "pack": "npm run build && node scripts/pack.js"
   },
   "dependencies": {
     "@elgato/streamdeck": "^3.0.9"
