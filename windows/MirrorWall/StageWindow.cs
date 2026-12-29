@@ -182,6 +182,19 @@ internal sealed class StageWindow : Window
     private StageController Controller => store.Stage;
     private StageModel Model => store.Stage.Model;
 
+    public void RestoreWithoutActivating()
+    {
+        if (WindowState != WindowState.Minimized) return;
+        var handle = new WindowInteropHelper(this).Handle;
+        if (Native.RestoresMaximized(handle))
+        {
+            var foreground = Native.GetForegroundWindow();
+            WindowState = WindowState.Maximized;
+            if (foreground != IntPtr.Zero) Native.SetForegroundWindow(foreground);
+        }
+        else Native.ShowWindow(handle, Native.SW_SHOWNOACTIVATE);
+    }
+
     private void Drag()
     {
         try { DragMove(); }

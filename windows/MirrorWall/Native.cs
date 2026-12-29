@@ -7,6 +7,36 @@ namespace MirrorWall;
 /// <summary>The few Windows calls .NET doesn't wrap.</summary>
 internal static partial class Native
 {
+    public const int SW_SHOWNOACTIVATE = 4;
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr window, int command);
+
+    [DllImport("user32.dll")]
+    public static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    public static extern bool SetForegroundWindow(IntPtr window);
+
+    public static bool RestoresMaximized(IntPtr window)
+    {
+        var placement = new WINDOWPLACEMENT { length = (uint)Marshal.SizeOf<WINDOWPLACEMENT>() };
+        return GetWindowPlacement(window, ref placement) && (placement.flags & WPF_RESTORETOMAXIMIZED) != 0;
+    }
+
+    private const uint WPF_RESTORETOMAXIMIZED = 2;
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct WINDOWPLACEMENT
+    {
+        public uint length, flags, showCmd;
+        public int minX, minY, maxX, maxY;
+        public int left, top, right, bottom;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowPlacement(IntPtr window, ref WINDOWPLACEMENT placement);
+
     // MARK: Receivers end with the app
 
     private static IntPtr job;

@@ -1,0 +1,60 @@
+{
+  "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
+  "Name": "Mirror Wall",
+  "Author": "justfortonks",
+  "Description": "Switch Mirror Wall Stage scenes.",
+  "Version": "0.0.0.0",
+  "UUID": "com.justfortonks.mirrorwall",
+  "URL": "https://github.com/justfortonks/mirror-wall",
+  "Icon": "imgs/plugin",
+  "Category": "Mirror Wall",
+  "CategoryIcon": "imgs/category",
+  "CodePath": "bin/plugin.mjs",
+  "SDKVersion": 2,
+  "Software": {
+    "MinimumVersion": "7.1"
+  },
+  "Nodejs": {
+    "Version": "24"
+  },
+  "OS": [
+    {
+      "Platform": "mac",
+      "MinimumVersion": "13"
+    },
+    {
+      "Platform": "windows",
+      "MinimumVersion": "10"
+    }
+  ],
+  "Actions": [
+    {
+      "Name": "Scene",
+      "UUID": "com.justfortonks.mirrorwall.scene",
+      "Icon": "imgs/action",
+      "Tooltip": "Switch to a Mirror Wall Stage scene.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "DisableAutomaticStates": true,
+      "PropertyInspectorPath": "ui/scene.html",
+      "States": [
+        {
+          "Name": "Off",
+          "Image": "imgs/off",
+          "Title": "Scene",
+          "TitleAlignment": "bottom",
+          "FontSize": 10
+        },
+        {
+          "Name": "On",
+          "Image": "imgs/on",
+          "Title": "Scene",
+          "TitleAlignment": "bottom",
+          "FontSize": 10
+        }
+      ]
+    }
+  ]
+}

@@ -535,19 +535,32 @@ public sealed class StageModel
 
     public void RenameCurrentScene(string name)
     {
-        int index = scenes.FindIndex(scene => scene.Id == currentSceneId);
+        if (currentSceneId is { } id) RenameScene(id, name);
+    }
+
+    public void RenameScene(Guid id, string name)
+    {
+        int index = scenes.FindIndex(scene => scene.Id == id);
         if (index < 0) return;
-        scenes[index] = scenes[index] with { Name = UniqueSceneName(name, scenes[index].Id) };
+        scenes[index] = scenes[index] with { Name = UniqueSceneName(name, id) };
         Persist();
     }
 
     public void DeleteCurrentScene()
     {
-        int removed = scenes.RemoveAll(scene => scene.Id == currentSceneId);
+        if (currentSceneId is { } id) DeleteScene(id);
+    }
+
+    public void DeleteScene(Guid id)
+    {
+        int removed = scenes.RemoveAll(scene => scene.Id == id);
         if (removed == 0) return;
-        currentSceneId = null;
-        // Its own background went with it.
-        arrangement = arrangement with { Background = null };
+        if (currentSceneId == id)
+        {
+            currentSceneId = null;
+            // Its own background went with it.
+            arrangement = arrangement with { Background = null };
+        }
         Persist();
     }
 

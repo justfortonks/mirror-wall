@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Scene</title>
+  <script src="sdpi-components.js"></script>
+  <style>
+    #notice { margin: 0.5em 1em; color: #d8d8d8; font: 12px system-ui, sans-serif; }
+  </style>
+</head>
+<body>
+  <sdpi-item label="Scene">
+    <sdpi-select setting="sceneId" label-setting="sceneName" datasource="scenes"
+      placeholder="Choose a scene" hot-reload></sdpi-select>
+  </sdpi-item>
+  <p id="notice" role="status" hidden></p>
+  <script>
+    const select = document.querySelector("sdpi-select");
+    const notice = document.querySelector("#notice");
+    SDPIComponents.streamDeckClient.sendToPropertyInspector.subscribe(({ payload }) => {
+      if (payload?.event !== "scenes") return;
+      notice.textContent = payload.notice;
+      notice.hidden = !payload.notice;
+      select.disabled = Boolean(payload.notice);
+    });
+  </script>
+</body>
+</html>

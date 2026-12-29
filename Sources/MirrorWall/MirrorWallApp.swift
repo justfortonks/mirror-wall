@@ -218,6 +218,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "Showing live iPhone screens that other apps may be capturing"
         )
         stopReceiversOnSignals()
+        store.streamDeck.attach(store)
         SlotStore.stopLeftoverReceivers()
         store.startAll()
         store.restoreOwnWindows()
@@ -274,6 +275,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Stops the receivers and feeds and gives all pending movie files time to finish.
     private func shutDown() {
+        store.streamDeckSetup.cancel()
+        store.streamDeck.stop()
         store.prepareForTermination()
         store.stopAllRecordings()
         store.stopAll()

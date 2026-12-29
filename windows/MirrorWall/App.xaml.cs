@@ -42,6 +42,7 @@ public partial class App : Application
         Store.RestoreOwnWindows();
         if (Store.OpensToStage) Store.ShowStage();
         else window.Activate();
+        Store.StartStreamDeck();
         // After the windows are up, so the question has something behind it.
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => AskAboutPhoneNames());
     }

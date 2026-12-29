@@ -1,0 +1,82 @@
+# Builds and checks the Stream Deck plugin, then attaches its installer to the run.
+name: Stream Deck
+
+on:
+  push:
+    paths: ['stream-deck/**', 'LICENSE', '.github/workflows/stream-deck.yml']
+  pull_request:
+    paths: ['stream-deck/**', 'LICENSE', '.github/workflows/stream-deck.yml']
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      beta:
+        description: The beta number, when building a test build for the Beta update channel
+        type: string
+        default: ""
+
+permissions:
+  contents: read
+
+# Keep plugin runs separate from the release workflow and its other reusable builds.
+concurrency:
+  group: stream-deck-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: stream-deck/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: stream-deck
+
+      - name: Check types
+        run: npx tsc --noEmit
+        working-directory: stream-deck
+
+      - name: Test
+        run: npm test
+        working-directory: stream-deck
+
+      - name: Validate
+        run: npm run validate
+        working-directory: stream-deck
+
+      - name: Pack
+        env:
+          BETA: ${{ inputs.beta }}
+        run: |
+          COUNT=$(git rev-list --count HEAD)
+          VERSION="0.$COUNT.${BETA:-0}.0"
+          echo "STREAMDECK_VERSION=$VERSION" >> "$GITHUB_ENV"
+          STREAMDECK_VERSION="$VERSION" npm run pack
+        working-directory: stream-deck
+
+      - name: Check packed version
+        run: |
+          PLUGIN=dist/MirrorWall.streamDeckPlugin
+          MANIFEST=$(unzip -Z1 "$PLUGIN" | grep -E '(^|/)manifest.json$' | head -n 1)
+          test -n "$MANIFEST"
+          PACKED_VERSION=$(unzip -p "$PLUGIN" "$MANIFEST" | node -p "JSON.parse(require('node:fs').readFileSync(0, 'utf8')).Version")
+          echo "Packed Stream Deck version: $PACKED_VERSION"
+          if [ "$PACKED_VERSION" != "$STREAMDECK_VERSION" ]; then
+            echo "Expected $STREAMDECK_VERSION, found $PACKED_VERSION" >&2
+            exit 1
+          fi
+        working-directory: stream-deck
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MirrorWall-StreamDeck
+          path: stream-deck/dist/MirrorWall.streamDeckPlugin
+          if-no-files-found: error
