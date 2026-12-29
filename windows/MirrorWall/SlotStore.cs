@@ -50,6 +50,7 @@ internal sealed class SlotStore : Observable
         // After the slots, which decide which phones are on the Stage.
         Stage.Attach();
         streamDeck = new StreamDeckControl(this, () => Changed(nameof(StreamDeckFailed)));
+        StreamDeckSetup = new StreamDeckSupport(this, () => Changed(nameof(StreamDeckSetup)));
         Save();
         var titles = WindowTitles;
         foreach (var slot in Slots.Where(WantsObsFeed)) SetSlotObsFeed(slot, true, titles[slot.Id]);
@@ -108,6 +109,7 @@ internal sealed class SlotStore : Observable
     public StagePhones StagePhones => settings.StagePhones;
     public bool StreamDeckEnabled => settings.StreamDeckControl;
     public bool StreamDeckFailed => streamDeck.Failed;
+    public StreamDeckSupport StreamDeckSetup { get; }
     /// <summary>The Stage's "Live demo" caption bar. Off by default.</summary>
     public bool ShowsStageCaption => settings.StageCaptionStandard;
     /// <summary>Slots with a phone connected, so a phone only goes on the Stage when it first
@@ -656,6 +658,7 @@ internal sealed class SlotStore : Observable
     public void BeginExit()
     {
         terminating = true;
+        StreamDeckSetup.Stop();
         streamDeck.Stop();
         settings.Save();
     }

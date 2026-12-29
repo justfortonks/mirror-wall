@@ -1,6 +1,6 @@
 # Builds MirrorWall.dmg on a GitHub Mac (UxPlay with this repository's patches, Syphon, the app)
-# and, when publishing, the Windows installer (windows.yml), Stream Deck plugin (stream-deck.yml)
-# and Android app (android.yml).
+# and Stream Deck plugin (stream-deck.yml). When publishing, also builds the Windows installer
+# (windows.yml) and Android app (android.yml).
 # Run it from the Actions tab (Release › Run workflow) with "Publish" ticked to make a release
 # with the DMG, installer, Stream Deck plugin, APK and UxPlay source attached; the newest release's
 # downloads are always at
@@ -45,6 +45,7 @@ permissions:
 
 jobs:
   dmg:
+    needs: stream-deck
     # The DMG runs on this macOS version or later (its libraries come from this Mac's Homebrew).
     runs-on: macos-26
     env:
@@ -87,11 +88,18 @@ jobs:
       - name: Test
         run: swift test
 
+      - uses: actions/download-artifact@v4
+        with:
+          name: MirrorWall-StreamDeck
+          path: stream-deck/dist
+
       - name: Build the DMG
         run: |
           scripts/make-dmg.sh
           test -x MirrorWall.app/Contents/Resources/receiver/bin/uxplay
           test -d MirrorWall.app/Contents/Frameworks/Syphon.framework
+          test -f MirrorWall.app/Contents/Resources/stream-deck/MirrorWall.streamDeckPlugin
+          test -f MirrorWall.app/Contents/Resources/stream-deck/manifest.json
           cat MirrorWall.app/Contents/Resources/receiver/licenses/README.txt
 
       # A Developer ID build: what Apple and macOS will look at, in the log, and whether the signed app starts.
@@ -128,13 +136,14 @@ jobs:
             notarized.txt
 
   windows:
+    needs: stream-deck
     if: startsWith(github.ref, 'refs/tags/') || inputs.publish
     uses: ./.github/workflows/windows.yml
     with:
       beta: ${{ inputs.beta && format('{0}', github.run_number) || '' }}
+      plugin_built: true
 
   stream-deck:
-    if: startsWith(github.ref, 'refs/tags/') || inputs.publish
     uses: ./.github/workflows/stream-deck.yml
     with:
       beta: ${{ inputs.beta && format('{0}', github.run_number) || '' }}
@@ -193,7 +202,8 @@ jobs:
               echo "A test build of Mirror Wall from the \`$GITHUB_REF_NAME\` branch, not a release."
               echo "Install it from Mirror Wall with Settings › General › Updates set to Beta, then Check for Update, and pick it from the list."
               echo "To go back, pick the release from that list, or set Updates to Stable, then Check for Update › Go Back."
-              echo "**Stream Deck:** [Download MirrorWall.streamDeckPlugin](https://github.com/${{ github.repository }}/releases/download/$TAG/MirrorWall.streamDeckPlugin) and open it to install; needs Stream Deck 7.1 or later; turn on Settings › Wall & Stage › Stream Deck in Mirror Wall."
+              echo '**Stream Deck:** Turn on "Enable Stream Deck Support" in Settings › Wall & Stage › Stream Deck. Mirror Wall offers to install its included plugin. Needs Stream Deck 7.1 or later.'
+              echo "[Separate plugin download](https://github.com/${{ github.repository }}/releases/download/$TAG/MirrorWall.streamDeckPlugin)."
               echo "To stop offering it, run Actions › Beta builds › Withdraw."
             } > notes.md
             # Check for Update lists each test build by what follows "Mirror Wall 0.N beta K: ".
@@ -239,7 +249,7 @@ jobs:
 
           ### Stream Deck
 
-          **Download [MirrorWall.streamDeckPlugin](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWall.streamDeckPlugin)** and open the file to install. Needs Stream Deck 7.1 or later. In Mirror Wall, turn on **Settings › Wall & Stage › Stream Deck**.
+          Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck. Mirror Wall offers to install its included plugin. Needs Stream Deck 7.1 or later. [Separate plugin download](https://github.com/${{ github.repository }}/releases/download/TAG/MirrorWall.streamDeckPlugin).
 
           ### Licence
 

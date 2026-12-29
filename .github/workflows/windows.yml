@@ -15,6 +15,10 @@ on:
         description: The beta number, when building a test build for the Beta update channel
         type: string
         default: ""
+      plugin_built:
+        description: The Stream Deck plugin artifact was already built in this run
+        type: boolean
+        default: false
 
 # A newer push replaces a run still going on the same branch.
 concurrency:
@@ -65,8 +69,18 @@ jobs:
           name: receiver
           path: windows/receiver/out
 
+  stream-deck:
+    # Release already built the plugin in this run.
+    if: inputs.plugin_built != true
+    uses: ./.github/workflows/stream-deck.yml
+    with:
+      beta: ${{ inputs.beta || '' }}
+
   app:
-    needs: receiver
+    needs: [receiver, stream-deck]
+    if: >-
+      !cancelled() && needs.receiver.result == 'success'
+      && (needs.stream-deck.result == 'success' || needs.stream-deck.result == 'skipped')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -121,6 +135,27 @@ jobs:
           if (-not (Test-Path windows/dist/MirrorWall/receiver/avcodec-63.dll)) {
             Get-ChildItem windows/dist/MirrorWall/receiver -Filter 'av*.dll' | ForEach-Object Name
             throw "The receiver's FFmpeg isn't version 9 (avcodec-63.dll)"
+          }
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: MirrorWall-StreamDeck
+          path: ${{ runner.temp }}/stream-deck
+
+      - name: Bundle the Stream Deck plugin
+        shell: pwsh
+        run: |
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $bundle = New-Item -ItemType Directory -Force windows/dist/MirrorWall/stream-deck
+          $plugin = Join-Path $bundle.FullName 'MirrorWall.streamDeckPlugin'
+          Copy-Item "$env:RUNNER_TEMP\stream-deck\MirrorWall.streamDeckPlugin" $plugin
+          $zip = [IO.Compression.ZipFile]::OpenRead($plugin)
+          try {
+            $manifest = $zip.GetEntry('com.justfortonks.mirrorwall.sdPlugin/manifest.json')
+            if (-not $manifest -or $manifest.Length -eq 0) { throw "The Stream Deck plugin is missing its manifest" }
+            [IO.Compression.ZipFileExtensions]::ExtractToFile($manifest, (Join-Path $bundle.FullName 'manifest.json'), $true)
+          } finally {
+            $zip.Dispose()
           }
 
       - name: Bundle the OBS Spout2 plugin
@@ -208,6 +243,11 @@ jobs:
         run: |
           $setup = Start-Process windows/dist/MirrorWall-Setup.exe -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
           if ($setup.ExitCode -ne 0) { throw "The installer failed ($($setup.ExitCode))" }
+          foreach ($file in 'MirrorWall.streamDeckPlugin', 'manifest.json') {
+            if (-not (Test-Path "${env:ProgramFiles}\Mirror Wall\stream-deck\$file" -PathType Leaf)) {
+              throw "The installer did not include stream-deck\$file"
+            }
+          }
           $expected = @{
             'Mirror Wall receiver'                 = 'Domain, Private'
             'Mirror Wall Android phones'           = 'Domain, Private'

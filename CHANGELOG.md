@@ -7,6 +7,8 @@ if it hasn't been released yet.
 
 ## December 29, 2026: switch scenes from a Stream Deck (Mac and Windows)
 
+- Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck and Mirror Wall
+  offers to install its included plugin. The separate plugin download is still available.
 - Add a **Scene** key to open or switch to a Mirror Wall Stage scene. The key lights up while the
   scene is showing, and its title follows the scene's name.
 

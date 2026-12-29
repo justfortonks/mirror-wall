@@ -275,6 +275,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Stops the receivers and feeds and gives all pending movie files time to finish.
     private func shutDown() {
+        store.streamDeckSetup.cancel()
         store.streamDeck.stop()
         store.prepareForTermination()
         store.stopAllRecordings()

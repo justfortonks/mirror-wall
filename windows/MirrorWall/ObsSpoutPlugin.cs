@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
-using System.Windows.Controls;
 using Microsoft.Win32;
 using MirrorWall.Core;
 
@@ -71,46 +70,14 @@ internal static class ObsSpoutPlugin
     {
         string installer = Path.Combine(AppPaths.App, "obs-spout2-plugin", InstallerFile);
         bool bundled = File.Exists(installer);
-        var window = new Window
-        {
-            Title = "Spout2 plugin for OBS",
-            Owner = owner.IsLoaded ? owner : null,
-            SizeToContent = SizeToContent.WidthAndHeight,
-            ResizeMode = ResizeMode.NoResize,
-            WindowStartupLocation = owner.IsLoaded ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen,
-            ShowInTaskbar = false,
-        };
         const string text = "OBS needs the free Spout2 plugin to show this feed, and it isn't installed on this PC. Mirror Wall is sending the feed anyway.";
-        var message = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Width = 380 };
-        var hint = new TextBlock
-        {
-            Text = "The plugin needs OBS 33 or later. Close OBS before installing the plugin. Once it's installed, add a Spout2 Capture source in OBS.",
-            TextWrapping = TextWrapping.Wrap,
-            Width = 380,
-            Margin = new Thickness(0, 10, 0, 0),
-            Foreground = SystemColors.GrayTextBrush,
-        };
-        var install = new Button
-        {
-            Content = bundled ? "Install Plugin" : "Get the Plugin",
-            IsDefault = true,
-            Padding = new Thickness(14, 4, 14, 4),
-        };
-        install.Click += (_, _) =>
+        const string hint = "The plugin needs OBS 33 or later. Close OBS before installing the plugin. Once it's installed, add a Spout2 Capture source in OBS.";
+        PluginNotice.Show(owner, "Spout2 plugin for OBS", text, hint,
+            bundled ? "Install Plugin" : "Get the Plugin", "Not Now", window =>
         {
             if (bundled) StartInstaller(window, installer);
             else OpenDownloadPage(window);
-        };
-        var later = new Button { Content = "Not Now", IsCancel = true, Padding = new Thickness(14, 4, 14, 4), Margin = new Thickness(8, 0, 0, 0) };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 14, 0, 0) };
-        buttons.Children.Add(install);
-        buttons.Children.Add(later);
-        var root = new StackPanel { Margin = new Thickness(16) };
-        root.Children.Add(message);
-        root.Children.Add(hint);
-        root.Children.Add(buttons);
-        window.Content = root;
-        window.ShowDialog();
+        });
     }
 
     private static void StartInstaller(Window window, string installer)

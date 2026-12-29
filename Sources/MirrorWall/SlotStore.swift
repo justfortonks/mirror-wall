@@ -72,6 +72,7 @@ final class SlotStore: ObservableObject {
     /// What's on the Stage window and where: phones, Mac windows and cameras, and saved layouts.
     let stage: StageController
     let streamDeck = StreamDeckControl()
+    lazy var streamDeckSetup = StreamDeckSupport(control: streamDeck)
 
     private let defaults = UserDefaults.standard
     private let slotsKey = "slots"

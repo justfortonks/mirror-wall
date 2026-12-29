@@ -56,7 +56,7 @@ internal sealed class SettingsWindow : Window
             or nameof(SlotStore.BezelsForAllSlots) or nameof(SlotStore.KeepsAwake) or nameof(SlotStore.ShowsTrayIcon)
             or nameof(SlotStore.OpensToStage) or nameof(SlotStore.ShowsAndroidQr) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels)
             or nameof(SlotStore.RequireCastPairing) or nameof(SlotStore.PairedPhones)
-            or nameof(SlotStore.StreamDeckEnabled) or nameof(SlotStore.StreamDeckFailed))
+            or nameof(SlotStore.StreamDeckEnabled) or nameof(SlotStore.StreamDeckFailed) or nameof(SlotStore.StreamDeckSetup))
         {
             Build();
         }
@@ -140,9 +140,23 @@ internal sealed class SettingsWindow : Window
         Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
 
         Header("Stream Deck");
-        var streamDeck = new CheckBox { Content = "Enable Stream Deck Support", IsChecked = store.StreamDeckEnabled };
-        streamDeck.Click += (_, _) => store.SetStreamDeckEnabled(streamDeck.IsChecked == true);
+        var setup = store.StreamDeckSetup;
+        var streamDeck = new CheckBox { Content = "Enable Stream Deck Support", IsChecked = store.StreamDeckEnabled || setup.Waiting };
+        streamDeck.Click += (_, _) =>
+        {
+            setup.SetEnabled(this, streamDeck.IsChecked == true);
+            streamDeck.IsChecked = store.StreamDeckEnabled || setup.Waiting;
+        };
         content.Children.Add(streamDeck);
+        if (setup.Waiting) Hint("Waiting for the Stream Deck app to install the plugin…");
+        if (setup.TimedOut)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = "The plugin wasn't installed. Turn this on to try again.", FontSize = 11, Foreground = Brushes.DarkOrange,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
         if (store.StreamDeckFailed)
         {
             content.Children.Add(new TextBlock
@@ -150,7 +164,6 @@ internal sealed class SettingsWindow : Window
                 Text = "Couldn't start. Turn this off and on again.", FontSize = 11, Foreground = Brushes.DarkOrange,
             });
         }
-        Note("Needs Mirror Wall's Stream Deck plugin on this PC.");
 
         Header("Standby picture");
         content.Children.Add(new TextBlock { Text = "Show", Margin = new Thickness(0, 0, 0, 4) });
