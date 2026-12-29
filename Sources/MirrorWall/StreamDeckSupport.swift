@@ -25,7 +25,7 @@ final class StreamDeckSupport: ObservableObject {
                 if canPrompt(), self.canShowDialog, !self.install.isWaiting {
                     // From a task, the pop-up would hold up the main queue, phones connecting included, until it's answered.
                     let done = await withCheckedContinuation { answer in
-                        performInMainRunLoop { answer.resume(returning: self.tryLaunchUpdate()) }
+                        performInMainRunLoop { answer.resume(returning: self.tryLaunchUpdate(when: canPrompt)) }
                     }
                     if done {
                         self.launchTask = nil
@@ -38,24 +38,27 @@ final class StreamDeckSupport: ObservableObject {
         }
     }
 
+    private var hasModalDialog: Bool {
+        prompting || NSApp.modalWindow != nil || NSApp.windows.contains { $0.attachedSheet != nil }
+    }
+
     private var canShowDialog: Bool {
-        NSApp.isActive && !prompting && NSApp.modalWindow == nil
+        NSApp.isActive && !hasModalDialog
             && NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             && !NSApp.windows.contains { window in
-                window.attachedSheet != nil || (window.isVisible &&
-                    (window.delegate is MacWindowPickerController ||
-                     (window is NSPanel && !window.styleMask.contains(.nonactivatingPanel))))
+                window.isVisible && (window.delegate is MacWindowPickerController ||
+                    (window is NSPanel && !window.styleMask.contains(.nonactivatingPanel)))
             }
     }
 
-    // False if the app lost focus while checking the plugin.
-    private func tryLaunchUpdate() -> Bool {
+    // False if the pop-up has to wait.
+    private func tryLaunchUpdate(when canPrompt: @MainActor () -> Bool) -> Bool {
         let (decision, appURL, _, plugin, bundled, content) = Self.findSetup()
         let defaults = UserDefaults.standard
         guard let id = StreamDeckSetup.launchUpdateID(enabled: control.enabled, decision: decision,
                   bundledPlugin: bundled, bundledContent: content, declined: defaults.string(forKey: Self.declinedUpdateKey)),
               let appURL, let plugin, let bundled else { return true }
-        guard canShowDialog else { return false }
+        guard canPrompt(), canShowDialog, !install.isWaiting else { return false }
 
         prompting = true
         defer { prompting = false }
@@ -67,7 +70,7 @@ final class StreamDeckSupport: ObservableObject {
         let later = alert.addButton(withTitle: "Not Now")
         later.keyEquivalent = "\u{1b}"
         if alert.runModal() == .alertFirstButtonReturn {
-            open(plugin, with: appURL, version: bundled, updating: true)
+            open(plugin, with: appURL, version: bundled, updating: true, atLaunch: true)
         } else {
             defaults.set(id, forKey: Self.declinedUpdateKey)
         }
@@ -110,7 +113,7 @@ final class StreamDeckSupport: ObservableObject {
             guard StagePrompt.confirm(title: title, message: text + "\n\nThe Stream Deck app may ask you to confirm.", button: button)
             else { return }
             if let plugin, let bundled, let appURL {
-                open(plugin, with: appURL, version: bundled)
+                open(plugin, with: appURL, version: bundled, updating: update)
             } else {
                 workspace.open(LatestRelease.pageURL)
             }
@@ -128,10 +131,10 @@ final class StreamDeckSupport: ObservableObject {
         install.cancel()
     }
 
-    private func open(_ plugin: URL, with app: URL, version: StreamDeckSetup.Version, updating: Bool = false) {
+    private func open(_ plugin: URL, with app: URL, version: StreamDeckSetup.Version, updating: Bool, atLaunch: Bool = false) {
         let id = UUID()
         attempt = id
-        install.begin(version: version, now: ProcessInfo.processInfo.systemUptime, updating: updating)
+        install.begin(version: version, now: ProcessInfo.processInfo.systemUptime, updating: atLaunch)
         NSWorkspace.shared.open([plugin], withApplicationAt: app, configuration: .init()) { [weak self] app, error in
             let opened = app != nil && error == nil
             DispatchQueue.main.async { [weak self] in
@@ -141,12 +144,21 @@ final class StreamDeckSupport: ObservableObject {
                 self.pollTask = Task { [weak self] in
                     while !Task.isCancelled {
                         guard let self, self.attempt == id else { return }
-                        if !updating || self.canShowDialog {
-                            self.attempt = nil
-                            self.pollTask = nil
-                            performInMainRunLoop { self.showOpenFailure(activate: !updating) }
-                            return
+                        let done = await withCheckedContinuation { answer in
+                            performInMainRunLoop {
+                                guard self.attempt == id else { answer.resume(returning: true); return }
+                                guard atLaunch ? self.canShowDialog : !self.hasModalDialog,
+                                      !updating || !self.control.isStageOpen else {
+                                    answer.resume(returning: false)
+                                    return
+                                }
+                                self.attempt = nil
+                                self.pollTask = nil
+                                self.showOpenFailure(activate: !atLaunch)
+                                answer.resume(returning: true)
+                            }
                         }
+                        if done { return }
                         do { try await Task.sleep(for: .seconds(1)) }
                         catch { return }
                     }
@@ -174,6 +186,8 @@ final class StreamDeckSupport: ObservableObject {
     }
 
     private func showOpenFailure(activate: Bool) {
+        prompting = true
+        defer { prompting = false }
         let alert = NSAlert()
         alert.messageText = "Mirror Wall couldn't open the Stream Deck plugin."
         alert.alertStyle = .warning

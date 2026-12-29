@@ -124,6 +124,7 @@ internal sealed class StreamDeckControl
             if (on) slot.StartRecording();
             else slot.StopRecording();
         }
+        Update();
         return null;
     }
 

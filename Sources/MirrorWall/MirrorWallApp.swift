@@ -227,7 +227,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             PhoneNamesPrompt.askIfNeeded()
             if streamDeckEnabled {
                 store.streamDeckSetup.offerLaunchUpdate { [weak store] in
-                    MainWindow.open != nil && store?.isStageOpen == false
+                    store?.isStageOpen == false && NSApp.windows.contains { window in
+                        window.isVisible && !window.isMiniaturized && window.canBecomeMain
+                    }
                 }
             }
         }

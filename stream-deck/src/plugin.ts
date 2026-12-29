@@ -11,7 +11,7 @@ import streamDeck, {
 } from "@elgato/streamdeck";
 import { MirrorWallClient } from "./client.ts";
 import type { InspectorChoices } from "./key.ts";
-import { findSlot, phoneAppearance, phoneChoices, phoneTarget, type PhoneSettings } from "./phone.ts";
+import { findSlot, phoneAppearance, phoneChoices, phoneTarget, recordOn, type PhoneSettings } from "./phone.ts";
 import { findScene, keyAppearance, sceneChoices, type SceneSettings } from "./scene.ts";
 
 type Appearance = { title: string; state?: 0 | 1; warning: boolean };
@@ -152,9 +152,7 @@ class PhoneAction extends WallAction<PhoneSettings> {
 
     this.pending.add(action.id);
     try {
-      const state = payload.state ?? this.keys.get(action.id)?.appearance?.state;
-      const on = payload.isInMultiAction ? payload.userDesiredState === 1 : state !== 1;
-      const ok = this.record ? await client.record(slot, on) : await client.screenshot(slot);
+      const ok = this.record ? await client.record(slot, recordOn(payload, client.state)) : await client.screenshot(slot);
       if (!ok) void action.showAlert();
       else if (!this.record) void action.showOk();
     } finally {

@@ -31,6 +31,14 @@ export function phoneAppearance(settings: PhoneSettings, record: boolean, state?
   };
 }
 
+export function recordOn(
+  { settings, isInMultiAction, userDesiredState }: { settings: PhoneSettings; isInMultiAction: boolean; userDesiredState?: number },
+  state?: MirrorWallState,
+): boolean {
+  if (isInMultiAction && (userDesiredState === 0 || userDesiredState === 1)) return userDesiredState === 1;
+  return phoneAppearance(settings, true, state).state !== 1;
+}
+
 export function phoneChoices(settings: PhoneSettings, status: ConnectionStatus, state?: MirrorWallState): InspectorChoices {
   const items: InspectorChoice[] = [{ label: allPhones, value: "all" }];
   for (const slot of state?.slots ?? []) items.push({ label: slot.name, value: String(slot.id) });

@@ -14,6 +14,8 @@ final class StreamDeckControl: ObservableObject {
     private var stateWatcher: AnyCancellable?
     private var statePushPending = false
 
+    var isStageOpen: Bool { store?.isStageOpen == true }
+
     func attach(_ store: SlotStore) {
         self.store = store
         if UserDefaults.standard.bool(forKey: SlotStore.streamDeckKey) { start() }
@@ -116,10 +118,12 @@ final class StreamDeckControl: ObservableObject {
             reply(.ok)
         case .record(.all, let on):
             if on { store.startAllRecordings() } else { store.stopAllRecordings() }
+            pushState()
             reply(.ok)
         case .record(.one(let id), let on):
             guard let slot = store.slots.first(where: { $0.id == id }) else { reply(.error(.unknownSlot)); return }
             if on { slot.startRecording() } else { slot.stopRecording() }
+            pushState()
             reply(.ok)
         case .screenshot(.one(let id)):
             guard let slot = store.slots.first(where: { $0.id == id }) else { reply(.error(.unknownSlot)); return }

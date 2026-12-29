@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { MirrorWallState } from "../src/client.ts";
-import { phoneAppearance, phoneChoices, phoneTarget } from "../src/phone.ts";
+import { phoneAppearance, phoneChoices, phoneTarget, recordOn } from "../src/phone.ts";
 
 const first = { id: 1, name: "Renamed phone", showing: true, recording: false, problem: false };
 const second = { id: 2, name: "Second", showing: false, recording: true, problem: false };
@@ -40,6 +40,27 @@ test("Record waits while none of the targeted recording phones has a picture", (
   const mixed = { ...state, slots: [{ ...first, recording: true }, second] };
   assert.deepEqual(phoneAppearance({ slot: "2" }, true, mixed), waiting);
   assert.deepEqual(phoneAppearance({}, true, mixed), { title: "All phones", state: 1, warning: false });
+});
+
+test("Record toggles the live state of the event's target despite stale key state", () => {
+  const staleOn = { settings, isInMultiAction: false, state: 1 };
+  const staleOff = { settings: { slot: "2" }, isInMultiAction: false, state: 0 };
+  assert.equal(recordOn(staleOn, state), true);
+  assert.equal(recordOn(staleOff, state), false);
+});
+
+test("Record uses a multi action's 0 or 1 and toggles otherwise", () => {
+  assert.equal(recordOn({ settings, isInMultiAction: true, userDesiredState: 0 }, state), false);
+  assert.equal(recordOn({ settings: { slot: "all" }, isInMultiAction: true, userDesiredState: 1 }, state), true);
+  assert.equal(recordOn({ settings, isInMultiAction: true }, state), true);
+  assert.equal(recordOn({ settings, isInMultiAction: true, userDesiredState: 2 }, state), true);
+});
+
+test("Record toggles an off-screen All phones key from live state", () => {
+  const all = { settings: { slot: "all" }, isInMultiAction: false };
+  assert.equal(recordOn(all, state), false);
+  assert.equal(recordOn(all, { ...state, slots: [first] }), true);
+  assert.equal(recordOn({ ...all, isInMultiAction: true }, state), false);
 });
 
 test("Record warns only for problems in targeted recording slots", () => {
