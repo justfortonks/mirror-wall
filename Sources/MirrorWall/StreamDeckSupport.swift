@@ -22,9 +22,15 @@ final class StreamDeckSupport: ObservableObject {
         launchTask = Task { [weak self] in
             while !Task.isCancelled {
                 guard let self, self.control.enabled else { return }
-                if canPrompt(), self.canShowDialog, !self.install.isWaiting, self.tryLaunchUpdate() {
-                    self.launchTask = nil
-                    return
+                if canPrompt(), self.canShowDialog, !self.install.isWaiting {
+                    // From a task, the pop-up would hold up the main queue, phones connecting included, until it's answered.
+                    let done = await withCheckedContinuation { answer in
+                        performInMainRunLoop { answer.resume(returning: self.tryLaunchUpdate()) }
+                    }
+                    if done {
+                        self.launchTask = nil
+                        return
+                    }
                 }
                 do { try await Task.sleep(for: .seconds(1)) }
                 catch { return }
@@ -138,7 +144,7 @@ final class StreamDeckSupport: ObservableObject {
                         if !updating || self.canShowDialog {
                             self.attempt = nil
                             self.pollTask = nil
-                            self.showOpenFailure(activate: !updating)
+                            performInMainRunLoop { self.showOpenFailure(activate: !updating) }
                             return
                         }
                         do { try await Task.sleep(for: .seconds(1)) }

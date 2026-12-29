@@ -66,7 +66,7 @@ internal sealed class StreamDeckControl
         server.Update(new(model.Scenes.Select(scene => new StreamDeckScene(scene.Id, scene.Name)).ToArray(),
             model.CurrentSceneId, store.StageIsOpen,
             store.Slots.Select(slot => new StreamDeckSlot(slot.Id, slot.Name, slot.ShowsPicture,
-                slot.RecordingSince != null, slot.RecordingError != null)).ToArray()));
+                slot.RecordingSince != null, slot.RecordingSince != null && slot.RecordingError != null)).ToArray()));
     }
 
     private void WatchSlots()

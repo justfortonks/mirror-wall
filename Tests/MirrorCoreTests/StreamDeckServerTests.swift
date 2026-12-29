@@ -236,6 +236,30 @@ final class StreamDeckServerTests: XCTestCase {
         }
     }
 
+    func testCombiningMarkAtTheStartOfAnUnknownKeyDoesNotMakeItSlot() throws {
+        let (server, file) = try makeServer { _, _ in XCTFail("Invalid command was dispatched") }
+        let discovery = try start(server, file)
+        try assertBadCommand(discovery, "{\"type\":\"screenshot\",\"request\":1,\"\u{0301}slot\":1}\n")
+    }
+
+    func testDuplicateFieldsUseTheirLastValues() throws {
+        let scene = secondID.uuidString
+        let (server, file) = try makeServer { command, reply in
+            XCTAssertEqual(command, .record(.one(3), on: true))
+            reply(.ok)
+        }
+        let discovery = try start(server, file)
+        let client = try StreamDeckSocket(port: discovery.port)
+        try client.write(#"{"type":"other","type":"hello","protocol":2,"protocol":1,"token":"wrong","token":"\#(discovery.token)"}"# + "\n")
+        XCTAssertEqual(try client.message()["type"] as? String, "state")
+        try client.write(#"{"type":"switch","type":"record","request":{},"request":2,"slot":null,"sl\u006ft":3,"on":false,"on":true,"extra":{"request":99,"slot":99,"on":false}}"# + "\n")
+        try assertResult(client, request: 2)
+
+        try assertBadCommand(discovery, #"{"type":"switch","request":1,"scene":"\#(scene)","scene":[]}"# + "\n")
+        try assertBadCommand(discovery, #"{"type":"screenshot","request":1,"request":{},"slot":1}"# + "\n")
+        try assertBadCommand(discovery, #"{"type":"screenshot","request":1,"slot":1,"slot":[]}"# + "\n")
+    }
+
     func testScreenshotRepliesCanArriveOutOfOrderAndOnlyOnce() throws {
         let replies = OSAllocatedUnfairLock(initialState: [StreamDeckProtocol.SlotTarget: StreamDeckServer.Reply]())
         let started = expectation(description: "Both screenshots started")

@@ -95,8 +95,9 @@ final class StreamDeckControl: ObservableObject {
             current: store.stage.currentLayoutID,
             stageOpen: store.isStageOpen,
             slots: store.slots.map {
-                .init(id: $0.id, name: $0.name, showing: $0.showsPicture,
-                      recording: $0.recordingSince != nil, problem: $0.recordingError != nil)
+                let recording = $0.recordingSince != nil
+                return .init(id: $0.id, name: $0.name, showing: $0.showsPicture,
+                             recording: recording, problem: recording && $0.recordingError != nil)
             }
         ))
     }
@@ -133,12 +134,17 @@ final class StreamDeckControl: ObservableObject {
             let showing = store.slots.filter(\.showsPicture)
             guard !showing.isEmpty else { reply(.error(.noPicture)); return }
             var remaining = showing.count
-            var savedAll = true
+            var saved = 0
+            var failed = false
             for slot in showing {
                 slot.takeScreenshot { outcome in
-                    if outcome != .saved { savedAll = false }
+                    if outcome == .saved { saved += 1 }
+                    if outcome == .failed { failed = true }
                     remaining -= 1
-                    if remaining == 0 { reply(savedAll ? .ok : .error(.failed)) }
+                    guard remaining == 0 else { return }
+                    if failed { reply(.error(.failed)) }
+                    else if saved == 0 { reply(.error(.noPicture)) }
+                    else { reply(saved == showing.count ? .ok : .error(.failed)) }
                 }
             }
         }

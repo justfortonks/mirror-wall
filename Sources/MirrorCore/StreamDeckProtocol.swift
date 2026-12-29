@@ -93,54 +93,47 @@ public enum StreamDeckProtocol {
         case refused(Refusal)
     }
 
-    private struct Fields: Decodable {
-        let type: String
-        let version: Int?
-        let token: String?
-        let scene: UUID?
-        let on: Bool?
-
-        enum CodingKeys: String, CodingKey {
-            case type, token, scene, on
-            case version = "protocol"
-        }
+    private struct Object: Decodable {
+        enum Key: CodingKey {}
 
         init(from decoder: Decoder) throws {
-            let object = try decoder.container(keyedBy: CodingKeys.self)
-            type = try object.decode(String.self, forKey: .type)
-            version = try? object.decode(Int.self, forKey: .version)
-            token = try? object.decode(String.self, forKey: .token)
-            scene = try? object.decode(UUID.self, forKey: .scene)
-            on = try? object.decode(Bool.self, forKey: .on)
+            _ = try decoder.container(keyedBy: Key.self)
         }
     }
 
     static func parse(_ line: Data, token: String, authenticated: Bool) -> Message {
+        let decoder = JSONDecoder()
         guard line.count <= lineLimit, !line.contains(0), let json = String(data: line, encoding: .utf8),
-              let fields = try? JSONDecoder().decode(Fields.self, from: line) else { return .refused(.badMessage) }
+              (try? decoder.decode(Object.self, from: line)) != nil else { return .refused(.badMessage) }
+        let fields = fieldTokens(in: json)
+        func field<T: Decodable>(_ key: String, as type: T.Type) -> T? {
+            guard let value = fields[key] else { return nil }
+            return try? decoder.decode(type, from: Data(value.utf8))
+        }
+        guard let type = field("type", as: String.self) else { return .refused(.badMessage) }
 
         if !authenticated {
-            guard fields.type == "hello" else { return .refused(.badMessage) }
-            guard fields.version == version else { return .refused(.unsupportedProtocol) }
-            guard let supplied = fields.token, tokenMatches(supplied, token) else {
+            guard type == "hello" else { return .refused(.badMessage) }
+            guard field("protocol", as: Int.self) == version else { return .refused(.unsupportedProtocol) }
+            guard let supplied = field("token", as: String.self), tokenMatches(supplied, token) else {
                 return .refused(.unauthorized)
             }
             return .hello
         }
 
-        guard ["switch", "record", "screenshot"].contains(fields.type) else { return .ignored }
-        let numbers = numberFields(in: json)
-        guard let rawRequest = numbers.request, isWholeNumber(rawRequest),
+        guard ["switch", "record", "screenshot"].contains(type) else { return .ignored }
+        guard let rawRequest = fields["request"], isWholeNumber(rawRequest),
               let request = Int32(rawRequest), request >= 0 else {
             return .refused(.badMessage)
         }
-        if fields.type == "switch" {
-            guard let id = fields.scene else { return .refused(.badMessage) }
+        if type == "switch" {
+            guard let id = field("scene", as: UUID.self) else { return .refused(.badMessage) }
             return .command(request: request, .switchScene(id))
         }
 
-        guard let slot = numbers.slot, slot == "null" || isWholeNumber(slot),
-              fields.type != "record" || fields.on != nil else { return .refused(.badMessage) }
+        let on = type == "record" ? field("on", as: Bool.self) : nil
+        guard let slot = fields["slot"], slot == "null" || isWholeNumber(slot),
+              type != "record" || on != nil else { return .refused(.badMessage) }
         let target: SlotTarget
         if slot == "null" {
             target = .all
@@ -149,7 +142,7 @@ public enum StreamDeckProtocol {
         } else {
             return .result(request: request, .error(.unknownSlot))
         }
-        if let on = fields.on, fields.type == "record" {
+        if let on {
             return .command(request: request, .record(target, on: on))
         }
         return .command(request: request, .screenshot(target))
@@ -160,14 +153,13 @@ public enum StreamDeckProtocol {
         return !digits.isEmpty && digits.allSatisfy { (48...57).contains($0) }
     }
 
-    // Keep the number's spelling after JSONDecoder has checked the structure.
+    // Keep the last value and its spelling after JSONDecoder has checked the structure.
     private static let tokens = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"(?:\s*:)?|[{}\[\]]|[^\s{}\[\]",:]+"#)
 
-    private static func numberFields(in json: String) -> (request: Substring?, slot: Substring?) {
+    private static func fieldTokens(in json: String) -> [String: Substring] {
         let matches = tokens.matches(in: json, range: NSRange(json.startIndex..., in: json))
         var depth = 0
-        var request: Substring?
-        var slot: Substring?
+        var fields: [String: Substring] = [:]
         for (key, value) in zip(matches, matches.dropFirst()) {
             guard let range = Range(key.range, in: json) else { continue }
             let token = json[range]
@@ -179,12 +171,11 @@ public enum StreamDeckProtocol {
                 let quoted = token.dropLast().trimmingCharacters(in: .whitespacesAndNewlines)
                 let name = quoted.contains("\\")
                     ? try? JSONDecoder().decode(String.self, from: Data(quoted.utf8))
-                    : String(quoted.dropFirst().dropLast())
-                if name == "request", request == nil { request = json[valueRange] }
-                if name == "slot", slot == nil { slot = json[valueRange] }
+                    : String(quoted.unicodeScalars.dropFirst().dropLast())
+                if let name { fields[name] = json[valueRange] }
             }
         }
-        return (request, slot)
+        return fields
     }
 
     private static func tokenMatches(_ supplied: String, _ token: String) -> Bool {

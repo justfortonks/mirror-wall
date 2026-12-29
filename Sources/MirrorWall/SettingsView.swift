@@ -355,7 +355,7 @@ private struct StreamDeckSettings: View {
         Section {
             Toggle("Enable Stream Deck Support", isOn: Binding(
                 get: { control.enabled || setup.install.isWaiting },
-                set: { on in DispatchQueue.main.async { setup.setEnabled(on) } }
+                set: { on in performInMainRunLoop { setup.setEnabled(on) } }
             ))
             .disabled(setup.prompting)
             if let text = setup.install.statusText {

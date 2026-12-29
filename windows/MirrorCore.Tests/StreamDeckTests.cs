@@ -322,8 +322,10 @@ public class StreamDeckTests
         Assert.Equal(0, calls);
     }
 
-    [Fact]
-    public async Task CommandResultsCanArriveOutOfOrder()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CommandResultsCanArriveOutOfOrder(bool finishSending)
     {
         var first = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
         var second = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -336,17 +338,86 @@ public class StreamDeckTests
             {"type":"screenshot","request":8,"slot":1}
             {"type":"screenshot","request":9,"slot":2}
             """ + "\n");
+        if (finishSending) client.FinishSending();
         try
         {
             second.SetResult("no-picture");
             AssertResult(await client.Read(), "9", false, "no-picture");
             first.SetResult(null);
             AssertResult(await client.Read(), "8", true);
+            if (finishSending) Assert.Null(await client.ReadLine());
         }
         finally
         {
             first.TrySetCanceled();
             second.TrySetCanceled();
+        }
+    }
+
+    [Fact]
+    public async Task AnUnterminatedCommandAtEndOfInputIsRefused()
+    {
+        using var service = new Service();
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send("""{"type":"screenshot","request":1,"slot":null}""");
+        client.FinishSending();
+        await AssertRefusal(client, "bad-message");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SwitchAndRecordAreAnsweredBeforeLaterCommandsAndRefusals(bool recordFirst)
+    {
+        var firstEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var secondEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var first = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var second = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var service = new Service(command =>
+        {
+            if ((command is StreamDeckCommand.Record) == recordFirst)
+            {
+                firstEntered.SetResult();
+                return first.Task;
+            }
+            secondEntered.SetResult();
+            return second.Task;
+        });
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+
+        string change = Switch(recordFirst ? "2" : "1", Guid.NewGuid().ToString("D"));
+        string record = $$"""{"type":"record","request":{{(recordFirst ? 1 : 2)}},"slot":null,"on":true}""" + "\n";
+        try
+        {
+            await client.Send((recordFirst ? record + change : change + record) + """
+                {"type":"screenshot","request":3,"slot":2147483648}
+                {"type":"record","request":4,"slot":2147483648,"on":false}
+                {"type":"record","request":5}
+                """ + "\n");
+            await firstEntered.Task.WaitAsync(Timeout);
+            Assert.NotSame(secondEntered.Task, await Task.WhenAny(secondEntered.Task, Task.Delay(150)));
+            first.SetResult(null);
+            AssertResult(await client.Read(), "1", true);
+            await secondEntered.Task.WaitAsync(Timeout);
+            using (var pause = new CancellationTokenSource(TimeSpan.FromMilliseconds(150)))
+                await Assert.ThrowsAnyAsync<OperationCanceledException>(() => client.ReadLine(pause.Token));
+
+            second.SetResult(null);
+            AssertResult(await client.Read(), "2", true);
+            AssertResult(await client.Read(), "3", false, "unknown-slot");
+            AssertResult(await client.Read(), "4", false, "unknown-slot");
+            await AssertRefusal(client, "bad-message");
+        }
+        finally
+        {
+            first.TrySetResult(null);
+            second.TrySetResult(null);
         }
     }
 
@@ -412,18 +483,44 @@ public class StreamDeckTests
         await client.Read();
         await client.Send("""{"type":"screenshot","request":8,"slot":1}""" + "\n");
         await entered.Task.WaitAsync(Timeout);
+        client.Reset();
+
+        var peers = new List<Peer>();
         try
         {
-            client.FinishSending();
-            Assert.Null(await client.ReadLine());
-        }
-        finally { result.TrySetResult("failed"); }
+            using var deadline = new CancellationTokenSource(Timeout);
+            // The closed connection must give up its place even while its screenshot is pending.
+            while (peers.Count < 8)
+            {
+                var peer = await Peer.Connect(discovery);
+                try
+                {
+                    await peer.Send(Hello(discovery));
+                    if (await peer.ReadLine(deadline.Token) is { } line)
+                    {
+                        Assert.Equal("state", JsonSerializer.Deserialize<JsonElement>(line).GetProperty("type").GetString());
+                        peers.Add(peer);
+                        continue;
+                    }
+                }
+                catch (IOException error) when (error.InnerException is SocketException
+                    { SocketErrorCode: SocketError.ConnectionReset }) { }
+                finally
+                {
+                    if (!peers.Contains(peer)) peer.Dispose();
+                }
+                await Task.Delay(10, deadline.Token);
+            }
 
-        using var next = await Peer.Connect(discovery);
-        await next.Send(Hello(discovery));
-        Assert.Equal("state", (await next.Read()).GetProperty("type").GetString());
-        await next.Send("""{"type":"record","request":8,"slot":1,"on":true}""" + "\n");
-        AssertResult(await next.Read(), "8", true);
+            result.SetResult("failed");
+            await peers[0].Send("""{"type":"record","request":8,"slot":1,"on":true}""" + "\n");
+            AssertResult(await peers[0].Read(), "8", true);
+        }
+        finally
+        {
+            result.TrySetResult("failed");
+            foreach (var peer in peers) peer.Dispose();
+        }
     }
 
     [Fact]
@@ -533,8 +630,10 @@ public class StreamDeckTests
         Assert.Single(Directory.GetFiles(service.Folder));
     }
 
-    [Fact]
-    public async Task StopDoesNotWaitForASwitchHandler()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StopDoesNotWaitForAPendingHandler(bool finishSending)
     {
         var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var result = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -547,8 +646,10 @@ public class StreamDeckTests
         using var client = await Peer.Connect(discovery);
         await client.Send(Hello(discovery));
         await client.Read();
-        await client.Send(Switch("1", Guid.NewGuid().ToString("D")));
+        await client.Send(finishSending ? """{"type":"screenshot","request":1,"slot":1}""" + "\n"
+            : Switch("1", Guid.NewGuid().ToString("D")));
         await entered.Task.WaitAsync(Timeout);
+        if (finishSending) client.FinishSending();
         try
         {
             await Task.Run(service.Server.Stop).WaitAsync(Timeout);
@@ -730,6 +831,12 @@ public class StreamDeckTests
         }
 
         public void FinishSending() => socket.Client.Shutdown(SocketShutdown.Send);
+
+        public void Reset()
+        {
+            socket.LingerState = new LingerOption(true, 0);
+            socket.Client.Dispose();
+        }
 
         public async Task<string?> ReadLine(CancellationToken cancellation = default)
         {

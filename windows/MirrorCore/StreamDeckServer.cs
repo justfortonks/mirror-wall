@@ -209,7 +209,13 @@ public sealed class StreamDeckServer(
             {
                 await client.CommandSlots.WaitAsync(client.ClosedToken).ConfigureAwait(false);
                 using var message = await reader.Read().ConfigureAwait(false);
-                if (message == null) return;
+                if (message == null)
+                {
+                    // Wait for every reply, using the slot already taken for this read.
+                    for (int i = 1; i < PendingCommandLimit; i++)
+                        await client.CommandSlots.WaitAsync(client.ClosedToken).ConfigureAwait(false);
+                    return;
+                }
                 var body = message.RootElement;
                 string type = StreamDeckProtocol.String(body, "type") ?? throw new InvalidDataException();
                 if (type is not ("switch" or "record" or "screenshot"))
@@ -223,8 +229,9 @@ public sealed class StreamDeckServer(
                 {
                     if (!session.Clients.Contains(client) || client.Closed) return;
                 }
-                // A screenshot can finish after later requests.
-                _ = Reply(client, request, command);
+                // Only screenshots sent to the app can finish after later requests.
+                if (command is StreamDeckCommand.Screenshot) _ = Reply(client, request, command);
+                else await Reply(client, request, command).ConfigureAwait(false);
             }
         }
         catch (Exception error) when (error is InvalidDataException or JsonException or DecoderFallbackException)
@@ -248,8 +255,10 @@ public sealed class StreamDeckServer(
             string? error;
             try
             {
-                error = command == null ? "unknown-slot" : await runCommand(command).ConfigureAwait(false);
+                error = command == null ? "unknown-slot"
+                    : await runCommand(command).WaitAsync(client.ClosedToken).ConfigureAwait(false);
             }
+            catch (OperationCanceledException) when (client.Closed) { return; }
             catch (Exception callbackError)
             {
                 Debug.WriteLine(callbackError);
@@ -354,7 +363,11 @@ public sealed class StreamDeckServer(
                 {
                     start = 0;
                     end = await stream.ReadAsync(input, cancellation).ConfigureAwait(false);
-                    if (end == 0) return null;
+                    if (end == 0)
+                    {
+                        if (length != 0) throw new InvalidDataException();
+                        return null;
+                    }
                 }
                 int newline = Array.IndexOf(input, (byte)'\n', start, end - start);
                 int count = (newline < 0 ? end : newline) - start;
