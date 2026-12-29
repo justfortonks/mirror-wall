@@ -116,9 +116,9 @@ app, nothing here depends on a signature), so SmartScreen may warn on a first do
    `windows/receiver/uxplay-windows.patch`, then packages it with the GStreamer plugins and the
    libraries it needs (`windows/receiver/build-uxplay.sh`), and starts two receivers to check they
    come up (`smoke-test.ps1`).
-2. **app**: runs the stream logic's tests, builds `MirrorSpout.dll` (Spout2's SpoutDX, wrapped in
-   `windows/MirrorSpout`), publishes the app with .NET's runtime included, puts the receiver in
-   its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup.
+2. **app**: runs the stream logic and WPF settings change tests, builds `MirrorSpout.dll`
+   (Spout2's SpoutDX, wrapped in `windows/MirrorSpout`), publishes the app with .NET's runtime
+   included, puts the receiver in its `receiver` folder, and makes `MirrorWall-Setup.exe` with Inno Setup.
 
 The app decodes and records with the FFmpeg libraries that come with the receiver. Decoding goes to
 the PC's graphics card through FFmpeg's Direct3D 11 video decoding (`VideoDecoder.cs`): the card decodes,
@@ -146,6 +146,7 @@ picture and gives the file up to five more seconds to finish.
 |--------|------|
 | `MirrorCore` | Stream logic shared with the tests: RTP, reassembling frames, timing, receiver output, slot settings, Mirror Wall Cast messages |
 | `MirrorCore.Tests` | Its tests (`dotnet test windows/MirrorCore.Tests`, runs on any OS) |
+| `MirrorWall.WpfTests` | Settings change regression with real WPF (`dotnet test windows/MirrorWall.WpfTests`, runs on Windows) |
 | `MirrorWall.DecoderTests` | The decoder and MP4 writer against real FFmpeg 9 libraries (`MIRRORWALL_FFMPEG_DIR=<FFmpeg library folder> dotnet test windows/MirrorWall.DecoderTests`). CI uses the receiver's FFmpeg. On a Mac with Homebrew FFmpeg 9, use `/opt/homebrew/opt/ffmpeg/lib`. |
 | `MirrorWall` | The app (WPF). Builds on Linux or a Mac for checking, runs only on Windows |
 | `MirrorSpout` | The Spout sender DLL |
