@@ -22,6 +22,7 @@ internal sealed class SlotStore : Observable
     /// <summary>Recorders still closing, including those from removed slots.</summary>
     private readonly List<Task> recordingFinishes = new();
     private StageWindow? stageWindow;
+    private readonly StreamDeckControl streamDeck;
     /// <summary>Set while quitting, so windows closing then are still reopened next launch.</summary>
     private bool terminating;
 
@@ -48,6 +49,7 @@ internal sealed class SlotStore : Observable
         UxPlayPath = LocateUxPlay(settings.UxPlayPath);
         // After the slots, which decide which phones are on the Stage.
         Stage.Attach();
+        streamDeck = new StreamDeckControl(this, () => Changed(nameof(StreamDeckFailed)));
         Save();
         var titles = WindowTitles;
         foreach (var slot in Slots.Where(WantsObsFeed)) SetSlotObsFeed(slot, true, titles[slot.Id]);
@@ -104,6 +106,8 @@ internal sealed class SlotStore : Observable
     public bool EmptySlotsInWall => settings.EmptySlotsInWall;
     /// <summary>Which phones the Stage shows. None at launch by default.</summary>
     public StagePhones StagePhones => settings.StagePhones;
+    public bool StreamDeckEnabled => settings.StreamDeckControl;
+    public bool StreamDeckFailed => streamDeck.Failed;
     /// <summary>The Stage's "Live demo" caption bar. Off by default.</summary>
     public bool ShowsStageCaption => settings.StageCaptionStandard;
     /// <summary>Slots with a phone connected, so a phone only goes on the Stage when it first
@@ -597,6 +601,8 @@ internal sealed class SlotStore : Observable
 
     // MARK: Stage
 
+    public bool StageIsOpen => stageWindow != null;
+
     public void ShowStage()
     {
         if (stageWindow == null)
@@ -605,6 +611,7 @@ internal sealed class SlotStore : Observable
             stageWindow.Closed += (_, _) =>
             {
                 stageWindow = null;
+                streamDeck.Update();
                 // Opened to the Stage with no notification area icon: closing the Stage mustn't
                 // leave Mirror Wall running with nothing on screen to get back to it from.
                 if (!ShowsTrayIcon && !App.Current.Quitting && Application.Current.MainWindow is { IsVisible: false })
@@ -613,9 +620,16 @@ internal sealed class SlotStore : Observable
                 }
             };
             stageWindow.Show();
+            streamDeck.Update();
         }
         if (stageWindow.WindowState == WindowState.Minimized) stageWindow.WindowState = WindowState.Normal;
         stageWindow.Activate();
+    }
+
+    public void ShowStageForStreamDeck()
+    {
+        if (stageWindow == null) ShowStage();
+        else stageWindow.RestoreWithoutActivating();
     }
 
     public void SetShowsOnStage(Slot slot, bool on)
@@ -642,6 +656,7 @@ internal sealed class SlotStore : Observable
     public void BeginExit()
     {
         terminating = true;
+        streamDeck.Stop();
         settings.Save();
     }
 
@@ -860,6 +875,21 @@ internal sealed class SlotStore : Observable
         settings.StagePhones = choice;
         settings.Save();
         Changed(nameof(StagePhones));
+    }
+
+    public void StartStreamDeck()
+    {
+        if (StreamDeckEnabled && !terminating) streamDeck.Start();
+    }
+
+    public void SetStreamDeckEnabled(bool on)
+    {
+        if (on == StreamDeckEnabled) return;
+        settings.StreamDeckControl = on;
+        settings.Save();
+        if (on) StartStreamDeck();
+        else streamDeck.Stop();
+        Changed(nameof(StreamDeckEnabled));
     }
 
     public void SetShowsStageCaption(bool on)

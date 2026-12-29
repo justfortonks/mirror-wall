@@ -7,6 +7,11 @@ namespace MirrorWall;
 /// <summary>The few Windows calls .NET doesn't wrap.</summary>
 internal static partial class Native
 {
+    public const int SW_SHOWNOACTIVATE = 4;
+
+    [DllImport("user32.dll")]
+    public static extern bool ShowWindow(IntPtr window, int command);
+
     // MARK: Receivers end with the app
 
     private static IntPtr job;

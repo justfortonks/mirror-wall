@@ -524,6 +524,33 @@ public class StageModelTests
     }
 
     [Fact]
+    public void RenameAndDeleteKeepTheirTargetWhenAnotherSceneIsCurrent()
+    {
+        var model = NewModel(new FakeStageHost("1"));
+        var first = model.CreateScene("First");
+        model.SetSceneBackground(new StageBackground(null, "first.png"));
+        var second = model.CreateScene("Second");
+        var background = new StageBackground(null, "second.png");
+        model.SetSceneBackground(background);
+
+        model.RenameScene(first.Id, "Renamed");
+        Assert.Equal("Renamed", model.Scenes[0].Name);
+        Assert.Equal("Second", model.CurrentScene!.Name);
+
+        model.DeleteScene(first.Id);
+        model.RenameScene(first.Id, "Gone");
+        model.DeleteScene(first.Id);
+        Assert.Equal(second.Id, Assert.Single(model.Scenes).Id);
+        Assert.Equal(second.Id, model.CurrentSceneId);
+        Assert.Equal(background, model.Arrangement.Background);
+        Assert.DoesNotContain("first.png", model.UsedBackgroundImages);
+
+        model.DeleteScene(second.Id);
+        Assert.Null(model.CurrentSceneId);
+        Assert.Null(model.Arrangement.Background);
+    }
+
+    [Fact]
     public void BackgroundsBelongToASceneOrToTheStage()
     {
         var model = NewModel(new FakeStageHost("1"));

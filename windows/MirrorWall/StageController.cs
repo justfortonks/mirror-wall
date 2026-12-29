@@ -508,14 +508,14 @@ internal sealed class StageController : IStageHost
     public void PromptRename(Window owner)
     {
         if (Model.CurrentScene is not { } current) return;
-        if (StageDialogs.Ask(owner, $"Rename “{current.Name}”", "", current.Name, "Rename") is { } name) Model.RenameCurrentScene(name);
+        if (StageDialogs.Ask(owner, $"Rename “{current.Name}”", "", current.Name, "Rename") is { } name) Model.RenameScene(current.Id, name);
     }
 
     public void PromptDelete(Window owner)
     {
         if (Model.CurrentScene is not { } current) return;
         if (!StageDialogs.Confirm(owner, $"Delete the scene “{current.Name}”?", "The Stage keeps showing what's on it now.", "Delete")) return;
-        Model.DeleteCurrentScene();
+        Model.DeleteScene(current.Id);
         ForgetUnusedBackgroundImages();
     }
 
