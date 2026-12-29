@@ -1,7 +1,7 @@
 # Stream Deck control protocol (version 1)
 
-How Mirror Wall's Stream Deck plugin (`stream-deck/`) switches Stage scenes in the Mac and Windows
-apps. Both apps behave the same.
+How Mirror Wall's Stream Deck plugin (`stream-deck/`) switches Stage scenes, records and takes
+screenshots in the Mac and Windows apps. Both apps behave the same.
 
 ## Finding the app
 
@@ -34,15 +34,24 @@ The client's first line must arrive within 5 seconds, or the app closes the conn
 ```
 
 The app answers with the state, and sends it again whenever anything in it changes (a scene switched,
-renamed, added, deleted or moved, or the Stage opened or closed). It's always complete, and never sent
+renamed, added, deleted or moved, the Stage opened or closed, or anything shown about a slot). It's always complete, and never sent
 twice in a row unchanged.
 
 ```json
-{"type":"state","protocol":1,"scenes":[{"id":"…","name":"Demo"}],"current":"…","stageOpen":true}
+{"type":"state","protocol":1,"scenes":[{"id":"…","name":"Demo"}],"current":"…","stageOpen":true,
+ "slots":[{"id":1,"name":"Mirror Wall 1","showing":true,"recording":false,"problem":false}]}
 ```
+
+(On one line; it's broken here to fit.)
 
 `scenes` is in the order of the Stage's buttons. `current` is the scene the Stage is set to, or null; it's on
 screen only if `stageOpen` is true.
+
+`slots` is in the order of the wall. `id` is the slot's number, which stays the same when it's renamed. `showing` is
+whether it has a current picture, live or paused. `recording` is whether recording is on for it, which can
+be before a phone connects: it then records the phone that does. `problem` is whether its recording can't
+be saved right now. An app from before recording was added sends no `slots`, and ignores the two
+messages below; a client must not send them to it.
 
 To switch scene (`request` is an integer the client picks, from 0 to 2147483647, returned in the answer):
 
@@ -56,6 +65,23 @@ Switching does what the scene's own button does, including putting a locked scen
 showing back as it was kept. If the Stage is closed it opens. If it's open, its window isn't raised or
 given the keyboard focus, so the program being presented in stays in front.
 
+To turn recording on or off, or take a screenshot, of one slot or, with `"slot":null`, of all of them:
+
+```json
+{"type":"record","request":8,"slot":null,"on":true}
+{"type":"screenshot","request":9,"slot":1}
+{"type":"result","request":9,"ok":false,"error":"no-picture"}
+```
+
+These do what the app's own Record All, Stop All Recordings, Screenshot All, and a slot's own buttons do, with the
+same files and folders, no questions and no change of focus. `on` says what recording should become, so
+sending the same thing twice changes nothing. Recording all of them is on for every slot there is, those without a
+phone included; it counts as on while any slot is recording.
+
+A screenshot is answered once its files are saved: `ok` if every slot that was showing was saved.
+Errors: `unknown-slot`, `no-picture` (a screenshot with nothing showing), and `failed` (one or more
+couldn't be saved, or the app is quitting).
+
 Refusals, after which the app closes the connection:
 
 ```json
@@ -64,7 +90,7 @@ Refusals, after which the app closes the connection:
 {"type":"error","error":"bad-message"}
 ```
 
-`bad-message` covers a line that isn't a JSON object, is too long, or a first line that isn't a hello, or a switch with a missing or unusable field. The
+`bad-message` covers a line that isn't a JSON object, is too long, or a first line that isn't a hello, or a switch, record or screenshot with a missing or unusable field (`slot` must be there: a whole number or null). The
 protocol number is checked before the token.
 
 ## Why web pages can't use it
