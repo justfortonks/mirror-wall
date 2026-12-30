@@ -3,10 +3,13 @@ import SwiftUI
 
 struct StagePresenterToggle: View {
     @ObservedObject var stage: StageController
-    let store: SlotStore
+    @ObservedObject var store: SlotStore
 
     var body: some View {
-        Toggle("Presenter View", isOn: Binding(get: { stage.controlsPoppedOut }, set: { store.setPresenterView($0) }))
+        Toggle("Presenter View", isOn: Binding(
+            get: { store.isStageOpen && stage.controlsPoppedOut },
+            set: { store.setPresenterView($0) }
+        ))
     }
 }
 

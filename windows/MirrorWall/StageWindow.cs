@@ -70,6 +70,7 @@ internal sealed class StageWindow : Window
     {
         this.store = store;
         menus = new StageMenus(store, () => this);
+        menus.BindStandbyShortcut(this);
         controls = new StageControls(store, menus, () => this);
         standby = new StageStandby(() => store.SetStageStandby(false));
         Title = StageTitle;
@@ -353,7 +354,7 @@ internal sealed class StageWindow : Window
         if (!changed) return;
         if (on)
         {
-            controls.ClosePopups();
+            RebuildControls();
             controlsWindow?.ClosePopups();
             if (ContextMenu.IsOpen) ContextMenu.IsOpen = false;
             foreach (var edit in edits.Values)
@@ -567,14 +568,13 @@ internal sealed class StageWindow : Window
 
     private void RebuildControls()
     {
-        if (Controller.ControlsPoppedOut)
+        if (Controller.ControlsPoppedOut || Model.IsOnStandby)
         {
             controls.ClosePopups();
             controlsHost.Children.Clear();
             controlsBuiltFrom = "";
             return;
         }
-        if (Model.IsOnStandby) return;
         string state = controls.ControlsState();
         if (state == controlsBuiltFrom) return;
         controlsBuiltFrom = state;
@@ -1153,7 +1153,9 @@ internal sealed class StagePresenterWindow : Window
     {
         this.stage = stage;
         controller = store.Stage;
-        controls = new StageControls(store, new StageMenus(store, () => this), () => this, presenter: true);
+        var menus = new StageMenus(store, () => this);
+        menus.BindStandbyShortcut(this);
+        controls = new StageControls(store, menus, () => this, presenter: true);
         Title = "Presenter View";
         Topmost = true;
         ShowActivated = false;

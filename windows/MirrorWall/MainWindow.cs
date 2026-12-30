@@ -124,7 +124,7 @@ internal sealed class MainWindow : Window
         Content = root;
         // View › Show Stage, as ⌘1 is on the Mac.
         InputBindings.Add(new KeyBinding(new RelayCommand(store.ShowStage), Key.D1, ModifierKeys.Control));
-        InputBindings.Add(new KeyBinding(new RelayCommand(store.ToggleStageStandby), Key.D1, ModifierKeys.Control | ModifierKeys.Shift));
+        stageMenus.BindStandbyShortcut(this);
 
         foreach (var slot in store.Slots) AddTile(slot);
         WatchSlots();

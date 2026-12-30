@@ -786,16 +786,15 @@ final class StageController: ObservableObject {
                 return .phone(slotExists: slot != nil, hasPicture: slot?.showsPicture == true)
             case .window:
                 let hasAccess = presenterWindows?.hasAccess ?? MacWindowCatalog.hasAccess
-                let source = windowSources[item.key]
-                // macOS's own picker gives a capture without Screen Recording access.
-                if let source, source.windowID == nil || !hasAccess {
+                let status = presenterWindows?.scenes[scene.id]?[item.key]
+                if let source = windowSources[item.key] {
                     if case .stopped = source.status { return .window(hasAccess: true, .notOpen) }
-                    return .window(hasAccess: true, source.onScreen == false ? .minimized : .drawn)
+                    // macOS's own picker gives a capture without Screen Recording access.
+                    if source.windowID == nil || !hasAccess || status == nil {
+                        return .window(hasAccess: true, source.onScreen == false ? .minimized : .drawn)
+                    }
                 }
-                if let status = presenterWindows?.scenes[scene.id]?[item.key] {
-                    return .window(hasAccess: hasAccess, status)
-                }
-                return .window(hasAccess: hasAccess, source == nil && windowMemory[item.key] == nil ? .notChosen : .notOpen)
+                return .window(hasAccess: hasAccess, status ?? (windowMemory[item.key] == nil ? .notChosen : .notOpen))
             case .camera:
                 let status = scene.id == currentLayoutID ? cameraSources[item.key]?.status : nil
                 return .camera(

@@ -645,7 +645,6 @@ internal sealed class SlotStore : Observable
 
     public void SetStageStandby(bool on)
     {
-        if (Stage.Model.IsOnStandby == on) return;
         Stage.Model.SetStandby(on);
         if (on) ShowStageForStreamDeck();
     }
