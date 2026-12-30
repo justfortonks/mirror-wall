@@ -115,6 +115,42 @@ final class CameraNamesTests: XCTestCase {
         XCTAssertEqual(names.name(for: "right"), "Side")
     }
 
+    func testClearingAParkedNameStillLetsTheCameraReturnAfterReloading() throws {
+        var names = CameraNames()
+        names.rename("left", to: "Front", connected: [("left", front)])
+        let parked = "missing-camera:\(front)"
+        XCTAssertEqual(names.follow(connected: [("left", side)]), ["left": parked])
+        names.rename(parked, to: " \n")
+        XCTAssertNil(names.name(for: parked))
+
+        let data = try JSONEncoder().encode(names)
+        var loaded = try JSONDecoder().decode(CameraNames.self, from: data)
+        XCTAssertEqual(loaded, names)
+        XCTAssertTrue(loaded.hasIdentities)
+        XCTAssertNil(loaded.name(for: parked))
+
+        var arrangement = StageArrangement(items: [camera(parked)])
+        let moves = loaded.follow(connected: [("right", front)])
+        loaded.apply(moves, to: &arrangement)
+        XCTAssertEqual(moves, [parked: "right"])
+        XCTAssertEqual(arrangement.items[0].key, "right")
+        XCTAssertNil(arrangement.items[0].name)
+        XCTAssertEqual(loaded, CameraNames())
+    }
+
+    func testAParkedCameraWaitsUntilItsSerialIsUniqueAgain() {
+        var names = CameraNames()
+        names.rename("left", to: "Front", connected: [("left", front)])
+        let parked = "missing-camera:\(front)"
+        XCTAssertEqual(names.follow(connected: [("left", side)]), ["left": parked])
+
+        XCTAssertTrue(names.follow(connected: [("right", front), ("new port", front)]).isEmpty)
+        XCTAssertTrue(names.hasIdentities)
+        XCTAssertEqual(names.name(for: parked), "Front")
+        XCTAssertEqual(names.follow(connected: [("right", front)]), [parked: "right"])
+        XCTAssertEqual(names.name(for: "right"), "Front")
+    }
+
     func testANameWithoutASerialStaysAtItsPortUntilASerialFollowsThere() {
         var names = CameraNames()
         names.rename("right", to: "Port name", connected: [("right", nil)])
