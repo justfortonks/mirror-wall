@@ -39,6 +39,51 @@ final class ScenePresetTests: XCTestCase {
         XCTAssertEqual(Set(items[0].keys), ["source"])
     }
 
+    func testExplicitDefaultsAreAbsentInBuiltScenesAndEncodedFiles() throws {
+        let data = Data("""
+            {"format":"mirror-wall-scenes","version":1,"phones":[],"windows":[],"images":[],
+             "cameras":[{"id":"c","name":"Camera"}],
+             "scenes":[{"name":"Demo","layout":"grid","locked":false,"items":[
+               {"source":"c","turns":0,"hidden":false}, {"source":"c","turns":4,"hidden":false},
+               {"source":"c","turns":-4,"hidden":false}
+             ]}]}
+            """.utf8)
+        let preset = try ScenePreset.decode(data)
+        let built = preset.buildScenes(phones: [:], slotNames: [:], windows: [:], cameras: [:],
+                                       images: [:], hostHasDefaultBackground: false)
+        let scene = try XCTUnwrap(built.first)
+        XCTAssertNil(scene.locked)
+        XCTAssertEqual(scene.arrangement.items.count, 3)
+        for item in scene.arrangement.items {
+            XCTAssertNil(item.turns)
+            XCTAssertNil(item.hidden)
+        }
+
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: preset.encode()) as? [String: Any])
+        let scenes = try XCTUnwrap(json["scenes"] as? [[String: Any]])
+        XCTAssertNil(scenes[0]["locked"])
+        let items = try XCTUnwrap(scenes[0]["items"] as? [[String: Any]])
+        XCTAssertEqual(items.map { Set($0.keys) }, Array(repeating: ["source"], count: 3))
+    }
+
+    func testDropsUnreferencedImagesAfterValidation() throws {
+        var preset = try ScenePreset.decode(fixtureData())
+        let referenced = try XCTUnwrap(preset.images.first)
+        preset.images.append(.init(id: "unused", data: referenced.data))
+
+        let data = try JSONEncoder().encode(preset)
+        XCTAssertEqual(try ScenePreset.decode(data).images, [referenced])
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: preset.encode()) as? [String: Any])
+        let images = try XCTUnwrap(json["images"] as? [[String: Any]])
+        XCTAssertEqual(images.compactMap { $0["id"] as? String }, [referenced.id])
+        XCTAssertThrowsError(try ScenePreset.decode(data, validateImage: { $0.id != "unused" })) {
+            XCTAssertEqual($0 as? ScenePreset.ReadError, .damaged)
+        }
+
+        preset.images[1].data = Data("not a PNG or JPEG".utf8)
+        try assertDamaged(preset)
+    }
+
     func testExportUsesPortableSourcesAndBakesInTheDefaultPicture() throws {
         let phone = StageItem(kind: .phone, key: "1", label: "SECRET_PHONE_LABEL")
         let missingSlot = StageItem(kind: .phone, key: "SECRET_SLOT_KEY", label: "SECRET_PHONE_NAME")

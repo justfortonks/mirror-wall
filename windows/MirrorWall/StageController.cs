@@ -597,7 +597,7 @@ internal sealed class StageController : IStageHost
                 AttachWindow(key, new StageWindowSource(item, key, picked));
             }
             windowMemory[key] = picked.ToRemembered();
-            choices.Add(window.Id, new ScenePreset.ResolvedSource(key, picked.DisplayName));
+            choices.Add(window.Id, new ScenePreset.ResolvedSource(key, key));
             used.Add(key);
         }
 

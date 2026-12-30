@@ -341,9 +341,7 @@ internal sealed class ScenePresetWindow : Window
         // A BOM is optional for UTF-8 files.
         var utf8 = data.AsSpan();
         if (utf8.StartsWith(new byte[] { 0xEF, 0xBB, 0xBF })) utf8 = utf8[3..];
-        var preset = ScenePreset.Decode(utf8);
-        foreach (var picture in preset.Images) ValidatePicture(picture);
-        return preset;
+        return ScenePreset.Decode(utf8, ValidatePicture);
     }
 
     private static BitmapDecoder DecodePicture(Stream stream) => BitmapDecoder.Create(stream,

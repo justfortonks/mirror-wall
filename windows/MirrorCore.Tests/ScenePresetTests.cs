@@ -44,6 +44,57 @@ public sealed class ScenePresetTests
     }
 
     [Fact]
+    public void ExplicitDefaultsAreAbsentInBuiltScenesAndEncodedFiles()
+    {
+        var preset = ScenePreset.Decode("""
+            {"format":"mirror-wall-scenes","version":1,"phones":[],"windows":[],"images":[],
+             "cameras":[{"id":"c","name":"Camera"}],
+             "scenes":[{"name":"Demo","layout":"grid","locked":false,"items":[
+               {"source":"c","turns":0,"hidden":false}, {"source":"c","turns":4,"hidden":false},
+               {"source":"c","turns":-4,"hidden":false}
+             ]}]}
+            """u8);
+        var scene = Assert.Single(preset.BuildScenes(new Dictionary<string, int>(), new Dictionary<int, string>(),
+            new Dictionary<string, ScenePreset.ResolvedSource>(), new Dictionary<string, ScenePreset.ResolvedSource>(),
+            new Dictionary<string, string>(), hostHasDefaultBackground: false));
+        Assert.Null(scene.Locked);
+        Assert.Equal(3, scene.Arrangement.Items.Count);
+        Assert.All(scene.Arrangement.Items, item =>
+        {
+            Assert.Null(item.Turns);
+            Assert.Null(item.Hidden);
+        });
+
+        var encoded = JsonNode.Parse(preset.Encode())!["scenes"]![0]!.AsObject();
+        Assert.False(encoded.ContainsKey("locked"));
+        Assert.All(encoded["items"]!.AsArray(), item => Assert.Equal(["source"], item!.AsObject().Select(property => property.Key)));
+    }
+
+    [Fact]
+    public void DropsUnreferencedImagesAfterValidation()
+    {
+        var raw = JsonNode.Parse(FixtureData())!;
+        var images = raw["images"]!.AsArray();
+        var unused = images[0]!.DeepClone();
+        unused["id"] = "unused";
+        images.Add(unused);
+
+        byte[] data = Encoding.UTF8.GetBytes(raw.ToJsonString());
+        Assert.Equal("image-1", Assert.Single(ScenePreset.Decode(data).Images).Id);
+        var preset = Fixture();
+        var withUnused = preset with { Images = [.. preset.Images, new("unused", preset.Images[0].Data)] };
+        var encoded = JsonNode.Parse(withUnused.Encode())!["images"]!.AsArray();
+        Assert.Equal("image-1", Assert.Single(encoded)!["id"]!.GetValue<string>());
+        Assert.False(Assert.Throws<ScenePreset.ReadException>(() => ScenePreset.Decode(data, image =>
+        {
+            if (image.Id == "unused") throw new ScenePreset.ReadException();
+        })).NewerVersion);
+
+        unused["data"] = Convert.ToBase64String("not a PNG or JPEG"u8);
+        AssertDamaged(raw);
+    }
+
+    [Fact]
     public void ExportUsesPortableSourcesAndBakesInTheDefaultPicture()
     {
         var phone = Item(StageSourceKind.Phone, "1", "SECRET_PHONE_LABEL");

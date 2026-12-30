@@ -149,6 +149,10 @@ public struct ScenePreset: Codable, Equatable {
     }
 
     public static func decode(_ data: Data) throws -> ScenePreset {
+        try decode(data, validateImage: { _ in true })
+    }
+
+    public static func decode(_ data: Data, validateImage: (Image) -> Bool) throws -> ScenePreset {
         let decoder = JSONDecoder()
         decoder.nonConformingFloatDecodingStrategy = .convertFromString(
             positiveInfinity: "Infinity", negativeInfinity: "-Infinity", nan: "NaN"
@@ -159,7 +163,7 @@ public struct ScenePreset: Codable, Equatable {
             if header.version > currentVersion { throw ReadError.newerVersion }
             guard header.version == currentVersion else { throw ReadError.damaged }
             let preset = try decoder.decode(Self.self, from: data)
-            return try preset.validated()
+            return try preset.validated(validateImage: validateImage)
         } catch let error as ReadError {
             throw error
         } catch {
@@ -173,7 +177,7 @@ public struct ScenePreset: Codable, Equatable {
         return try encoder.encode(validated())
     }
 
-    private func validated() throws -> ScenePreset {
+    private func validated(validateImage: (Image) -> Bool = { _ in true }) throws -> ScenePreset {
         guard format == Self.formatIdentifier, version == Self.currentVersion, !scenes.isEmpty,
               [scenes.count, phones.count, windows.count, cameras.count, images.count].allSatisfy({ $0 <= Self.entryLimit }) else {
             throw ReadError.damaged
@@ -204,6 +208,7 @@ public struct ScenePreset: Codable, Equatable {
             guard scene.items.count <= Self.entryLimit else { throw ReadError.damaged }
             var checked = scene
             checked.name = Self.tidy(scene.name) ?? "Scene \(index + 1)"
+            checked.locked = scene.locked == true ? true : nil
             if let background = scene.background {
                 if let image = background.image, !pictures.contains(image), !Self.isBuiltinImage(image) { throw ReadError.damaged }
                 checked.background = Self.background(color: background.color, image: background.image)
@@ -216,6 +221,9 @@ public struct ScenePreset: Codable, Equatable {
             }
             return checked
         }
+        guard images.allSatisfy(validateImage) else { throw ReadError.damaged }
+        let referencedPictures = Set(clean.scenes.compactMap { $0.background?.image })
+        clean.images = images.filter { referencedPictures.contains($0.id) }
         return clean
     }
 
@@ -253,7 +261,9 @@ public struct ScenePreset: Codable, Equatable {
     private static func tidyItem(_ item: Item) -> Item {
         var clean = item
         clean.name = tidy(item.name)
-        clean.turns = item.turns.map { (($0 % 4) + 4) % 4 }
+        let turns = ((item.turns ?? 0) % 4 + 4) % 4
+        clean.turns = turns == 0 ? nil : turns
+        clean.hidden = item.hidden == true ? true : nil
         clean.frame = item.frame.flatMap { frame in
             guard [frame.x, frame.y, frame.width, frame.height].allSatisfy(\.isFinite),
                   frame.width > 0, frame.height > 0 else { return nil }

@@ -67,7 +67,9 @@ public sealed record ScenePreset
         WriteIndented = true,
     };
 
-    public static ScenePreset Decode(ReadOnlySpan<byte> data)
+    public static ScenePreset Decode(ReadOnlySpan<byte> data) => Decode(data, validateImage: null);
+
+    public static ScenePreset Decode(ReadOnlySpan<byte> data, Action<Image>? validateImage)
     {
         try
         {
@@ -75,7 +77,7 @@ public sealed record ScenePreset
             if (header?.Format != FormatIdentifier) throw new ReadException();
             if (header.Version > CurrentVersion) throw new ReadException(newerVersion: true);
             if (header.Version != CurrentVersion) throw new ReadException();
-            return (JsonSerializer.Deserialize<ScenePreset>(data, Json) ?? throw new ReadException()).Validated();
+            return (JsonSerializer.Deserialize<ScenePreset>(data, Json) ?? throw new ReadException()).Validated(validateImage);
         }
         catch (JsonException)
         {
@@ -87,7 +89,7 @@ public sealed record ScenePreset
 
     public void Encode(Stream destination) => JsonSerializer.Serialize(destination, Validated(), Json);
 
-    private ScenePreset Validated()
+    private ScenePreset Validated(Action<Image>? validateImage = null)
     {
         if (Format != FormatIdentifier || Version != CurrentVersion || Scenes.Count == 0 ||
             new[] { Scenes.Count, Phones.Count, Windows.Count, Cameras.Count, Images.Count }.Any(count => count > EntryLimit))
@@ -124,14 +126,24 @@ public sealed record ScenePreset
                     throw new ReadException();
                 return CleanItem(item);
             }).ToArray();
-            return scene with { Name = Tidy(scene.Name) ?? $"Scene {index + 1}", Background = CleanBackground(scene.Background?.Color, image), Items = items };
+            return scene with
+            {
+                Name = Tidy(scene.Name) ?? $"Scene {index + 1}",
+                Locked = scene.Locked == true ? true : null,
+                Background = CleanBackground(scene.Background?.Color, image),
+                Items = items,
+            };
         }).ToArray();
 
+        if (validateImage != null)
+            foreach (var image in Images) validateImage(image);
+        var referencedPictures = scenes.Select(scene => scene.Background?.Image).OfType<string>().ToHashSet(StringComparer.Ordinal);
         return this with
         {
             Phones = Phones.Select((phone, index) => phone with { Name = Tidy(phone.Name) ?? $"Phone {index + 1}" }).ToArray(),
             Windows = Windows.Select(window => window with { App = Tidy(window.App) ?? "Window", Program = ProgramComponent(window.Program) }).ToArray(),
             Cameras = Cameras.Select(camera => camera with { Name = Tidy(camera.Name) ?? "Camera" }).ToArray(),
+            Images = Images.Where(image => referencedPictures.Contains(image.Id)).ToArray(),
             Scenes = scenes,
         };
     }
@@ -179,8 +191,8 @@ public sealed record ScenePreset
                 ? Frame.From(new StageRect(x, y, Math.Clamp(width, 0.02, 1), Math.Clamp(height, 0.02, 1)).Clamped(new StageRect(0, 0, 1, 1)))
                 : null;
         }
-        int? turns = item.Turns is { } count ? (count % 4 + 4) % 4 : null;
-        return item with { Name = Tidy(item.Name), Turns = turns, Frame = frame };
+        int turns = ((item.Turns ?? 0) % 4 + 4) % 4;
+        return item with { Name = Tidy(item.Name), Turns = turns == 0 ? null : turns, Hidden = item.Hidden == true ? true : null, Frame = frame };
     }
 
     // MARK: Export
