@@ -111,13 +111,35 @@ public struct SavedStageLayout: Codable, Equatable, Identifiable {
 public struct StageBackground: Codable, Equatable {
     /// "#RRGGBB".
     public var color: String?
-    /// A picture's file name in Mirror Wall's Stage backgrounds folder; drawn filling the Stage
+    /// A copied picture's file name or a "builtin:" identifier; drawn filling the Stage
     /// (cropped to its shape), over `color` if both are set.
     public var image: String?
 
     public init(color: String? = nil, image: String? = nil) {
         self.color = color
         self.image = image
+    }
+}
+
+/// Bundled pictures shared by the Stage and its standby screen.
+public enum StageBuiltInBackgrounds {
+    private static let prefix = "builtin:"
+
+    public static let choices: [(name: String, image: String)] = [
+        ("Deep Slate", "builtin:deep-slate"),
+        ("Deep Pine", "builtin:deep-pine"),
+        ("Warm Umber", "builtin:warm-umber"),
+        ("Deep Cobalt", "builtin:deep-cobalt"),
+        ("Deep Plum", "builtin:deep-plum"),
+    ]
+
+    public static func slug(for image: String) -> String? {
+        guard let match = choices.first(where: { $0.image == image }) else { return nil }
+        return String(match.image.dropFirst(prefix.count))
+    }
+
+    public static func isBuiltIn(_ image: String?) -> Bool {
+        image?.utf8.starts(with: prefix.utf8) ?? false
     }
 }
 

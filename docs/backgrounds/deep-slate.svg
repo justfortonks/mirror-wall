@@ -1,0 +1,92 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="sl-base" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1C212A"/>
+      <stop offset="50%" stop-color="#181C23"/>
+      <stop offset="100%" stop-color="#14181E"/>
+    </linearGradient>
+    <radialGradient id="sl-center-calm" cx="50%" cy="50%" r="48%">
+      <stop offset="0%" stop-color="#1E232C" stop-opacity="0.45"/>
+      <stop offset="65%" stop-color="#181C23" stop-opacity="0.15"/>
+      <stop offset="100%" stop-color="#12151B" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="sl-tl-shadow-1" x1="20%" y1="15%" x2="80%" y2="85%">
+      <stop offset="0%" stop-color="#090B0F" stop-opacity="0.58"/>
+      <stop offset="45%" stop-color="#090B0F" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#090B0F" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sl-tl-plane-1" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#2B3240"/>
+      <stop offset="55%" stop-color="#232934"/>
+      <stop offset="100%" stop-color="#1D222C"/>
+    </linearGradient>
+    <linearGradient id="sl-tl-plane-2" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#374051"/>
+      <stop offset="60%" stop-color="#2C3341"/>
+      <stop offset="100%" stop-color="#242A36"/>
+    </linearGradient>
+    <linearGradient id="sl-tl-rim-1" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#8A99B3" stop-opacity="0"/>
+      <stop offset="35%" stop-color="#8A99B3" stop-opacity="0.24"/>
+      <stop offset="70%" stop-color="#8A99B3" stop-opacity="0.16"/>
+      <stop offset="100%" stop-color="#8A99B3" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sl-tl-rim-2" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A6B4CC" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#A6B4CC" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#A6B4CC" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="sl-br-shadow-1" x1="80%" y1="85%" x2="20%" y2="15%">
+      <stop offset="0%" stop-color="#07090C" stop-opacity="0.62"/>
+      <stop offset="45%" stop-color="#07090C" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#07090C" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sl-br-plane-1" x1="100%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#282F3C"/>
+      <stop offset="55%" stop-color="#202631"/>
+      <stop offset="100%" stop-color="#1A1F28"/>
+    </linearGradient>
+    <linearGradient id="sl-br-plane-2" x1="100%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#343D4D"/>
+      <stop offset="60%" stop-color="#29303E"/>
+      <stop offset="100%" stop-color="#212732"/>
+    </linearGradient>
+    <linearGradient id="sl-br-rim-1" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#7E8DA6" stop-opacity="0"/>
+      <stop offset="40%" stop-color="#7E8DA6" stop-opacity="0.22"/>
+      <stop offset="75%" stop-color="#7E8DA6" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#7E8DA6" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="sl-br-rim-2" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#9BAAC2" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#9BAAC2" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#9BAAC2" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#sl-base)"/>
+
+  <!-- Top-left architectural bevelled planes -->
+  <g>
+    <polygon points="0,0 1380,0 780,920 0,1240" fill="url(#sl-tl-shadow-1)"/>
+    <polygon points="0,0 1220,0 670,790 0,1080" fill="url(#sl-tl-plane-1)"/>
+    <polyline points="1220,0 670,790 0,1080" fill="none" stroke="url(#sl-tl-rim-1)" stroke-width="3"/>
+
+    <polygon points="0,0 890,0 480,620 0,830" fill="url(#sl-tl-shadow-1)"/>
+    <polygon points="0,0 760,0 390,520 0,690" fill="url(#sl-tl-plane-2)"/>
+    <polyline points="760,0 390,520 0,690" fill="none" stroke="url(#sl-tl-rim-2)" stroke-width="2.5"/>
+  </g>
+
+  <!-- Bottom-right architectural bevelled planes -->
+  <g>
+    <polygon points="3840,2160 2440,2160 3040,1240 3840,920" fill="url(#sl-br-shadow-1)"/>
+    <polygon points="3840,2160 2620,2160 3170,1360 3840,1070" fill="url(#sl-br-plane-1)"/>
+    <polyline points="2620,2160 3170,1360 3840,1070" fill="none" stroke="url(#sl-br-rim-1)" stroke-width="3"/>
+
+    <polygon points="3840,2160 2930,2160 3350,1520 3840,1310" fill="url(#sl-br-shadow-1)"/>
+    <polygon points="3840,2160 3080,2160 3450,1630 3840,1450" fill="url(#sl-br-plane-2)"/>
+    <polyline points="3080,2160 3450,1630 3840,1450" fill="none" stroke="url(#sl-br-rim-2)" stroke-width="2.5"/>
+  </g>
+</svg>
