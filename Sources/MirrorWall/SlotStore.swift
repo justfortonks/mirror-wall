@@ -821,6 +821,17 @@ final class SlotStore: ObservableObject {
 
     var isStageOpen: Bool { stageWindow != nil }
 
+    func setStageStandby(_ on: Bool) {
+        guard stage.isOnStandby != on else { return }
+        stage.setStandby(on)
+        if on, !isStageOpen { showStage() }
+    }
+
+    func setPresenterView(_ on: Bool) {
+        stage.setControlsPoppedOut(on)
+        if on, !isStageOpen { showStage() }
+    }
+
     func showStage() {
         if stageWindow == nil {
             let window = StageWindow(store: self)

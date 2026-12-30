@@ -28,6 +28,8 @@ final class StageController: ObservableObject {
     /// The control bar is in a floating window of its own instead of on the Stage, so people
     /// watching the Stage don't see it.
     @Published private(set) var controlsPoppedOut: Bool
+    @Published private(set) var isOnStandby: Bool
+    @Published private(set) var standbyPicture: String?
     /// The Stage's background, for scenes that don't have their own. Nil for plain black.
     @Published private(set) var defaultBackground: StageBackground?
 
@@ -41,6 +43,8 @@ final class StageController: ObservableObject {
     private var windowMemory: [String: RememberedWindow] = [:]
     private var searchTimer: Timer?
     private var isSearching = false
+    private var presenterLookup: Task<Void, Never>?
+    @Published private var presenterWindows: StagePresenterWindows.Snapshot?
     private var memorySavePending = false
     private var cameraSources: [String: StageCameraSource] = [:]
     private var slotsWatcher: AnyCancellable?
@@ -58,6 +62,8 @@ final class StageController: ObservableObject {
     private static let savedLayoutsKey = "stageSavedLayouts"
     private static let currentLayoutKey = "stageCurrentLayout"
     private static let controlsPoppedOutKey = "stageControlsPoppedOut"
+    private static let standbyKey = "stageOnStandby"
+    private static let standbyPictureKey = "stageStandbyPicture"
     private static let backgroundKey = "stageBackground"
     private static let windowMemoryKey = "stageWindowMemory"
     private var backgroundImages: [String: NSImage] = [:]
@@ -74,6 +80,8 @@ final class StageController: ObservableObject {
         savedLayouts = defaults.data(forKey: Self.savedLayoutsKey).flatMap { try? JSONDecoder().decode([SavedStageLayout].self, from: $0) } ?? []
         currentLayoutID = defaults.string(forKey: Self.currentLayoutKey).flatMap(UUID.init(uuidString:))
         controlsPoppedOut = defaults.bool(forKey: Self.controlsPoppedOutKey)
+        isOnStandby = defaults.bool(forKey: Self.standbyKey)
+        standbyPicture = defaults.string(forKey: Self.standbyPictureKey)
         defaultBackground = defaults.data(forKey: Self.backgroundKey).flatMap { try? JSONDecoder().decode(StageBackground.self, from: $0) }
         windowMemory = defaults.data(forKey: Self.windowMemoryKey).flatMap { try? JSONDecoder().decode([String: RememberedWindow].self, from: $0) } ?? [:]
         // Back from System Settings, where Screen Recording access may have been given.
@@ -310,6 +318,7 @@ final class StageController: ObservableObject {
     /// Edit and Done, the Stage's one way to arrange it. Done also locks the scene showing, which
     /// keeps its arrangement as it is now; Edit on a locked scene unlocks it, and starts editing.
     func toggleEditing() {
+        guard !isOnStandby else { return }
         if isEditing {
             if let current = currentLayout, !current.isLocked {
                 setLocked(true)
@@ -717,41 +726,85 @@ final class StageController: ObservableObject {
     /// Gives each open window to the remembered window it fits best.
     private func assignWindows(from open: [MacOpenWindow]) {
         guard isVisible else { return }
-        var pending = windowsToFind()
         let taken = Set(windowSources.values.compactMap(\.windowID))
-        var free = open.filter { !taken.contains($0.id) }
-        var found = false
-        while !pending.isEmpty, !free.isEmpty {
-            let candidates = free.map(\.candidate)
-            var best: (key: String, match: WindowMatch)?
-            for key in pending {
-                guard let memory = windowMemory[key] else { continue }
-                // An app's only window is taken whatever its title says, but only when the Stage remembers just one
-                // window from that app: with two or more, a leftover window may be an unrelated one.
-                let onlyOne = windowMemory.values.filter { $0.program.caseInsensitiveCompare(memory.program) == .orderedSame }.count == 1
-                if let match = WindowMatcher.match(memory, in: candidates, allowOnlyWindow: onlyOne), match.score > (best?.match.score ?? -1) {
-                    best = (key, match)
-                }
-            }
-            guard let best, let window = free.first(where: { String($0.id) == best.match.candidate.id }) else { break }
-            free.removeAll { $0.id == window.id }
-            pending.removeAll { $0 == best.key }
-            WindowFeedLog.shared.write("stage: found \"\(best.key)\" again as \"\(window.title)\" (\(window.program))")
-            windowMemory[best.key] = windowMemory[best.key]?.withTitle(window.title)
+        let free = open.filter { !taken.contains($0.id) }
+        let matches = WindowMatcher.matches(for: windowsToFind(), memory: windowMemory, candidates: free.map(\.candidate))
+        guard !matches.isEmpty else { return }
+        for (key, candidate) in matches {
+            guard let window = free.first(where: { String($0.id) == candidate.id }) else { continue }
+            WindowFeedLog.shared.write("stage: found \"\(key)\" again as \"\(window.title)\" (\(window.program))")
+            windowMemory[key] = windowMemory[key]?.withTitle(window.title)
             let source = StageWindowSource(
                 filter: SCContentFilter(desktopIndependentWindow: window.window),
-                key: best.key,
+                key: key,
                 appName: window.appName,
                 windowID: window.id,
                 title: window.title
             )
-            attach(source: source, key: best.key)
-            found = true
+            attach(source: source, key: key)
         }
-        guard found else { return }
         saveWindowMemory()
         reconcileSources()
         objectWillChange.send()
+    }
+
+    func setPresenterVisible(_ visible: Bool) {
+        if visible {
+            guard presenterLookup == nil else { return }
+            presenterLookup = Task { [weak self] in
+                while !Task.isCancelled, self != nil {
+                    await self?.refreshPresenterWindows()
+                    try? await Task.sleep(for: .seconds(2))
+                }
+            }
+        } else {
+            presenterLookup?.cancel()
+            presenterLookup = nil
+        }
+    }
+
+    private func refreshPresenterWindows() async {
+        let scenes = savedLayouts.map { scene in
+            let items = (scene.id == currentLayoutID ? arrangement : scene.arrangement).items
+            return (scene.id, items.filter { $0.kind == .window && !$0.isHidden }.map(\.key))
+        }
+        let lookup = StagePresenterWindows(
+            scenes: Dictionary(scenes, uniquingKeysWith: { first, _ in first }),
+            attached: windowSources.compactMapValues(\.windowID),
+            memory: windowMemory
+        )
+        let snapshot = await lookup.read()
+        guard !Task.isCancelled, snapshot != presenterWindows else { return }
+        presenterWindows = snapshot
+    }
+
+    func readiness(for scene: SavedStageLayout) -> StageReadiness {
+        StageReadiness.summarize(scene: scene, currentID: currentLayoutID, current: arrangement) { item in
+            switch item.kind {
+            case .phone:
+                let slot = slot(for: item)
+                return .phone(slotExists: slot != nil, hasPicture: slot?.showsPicture == true)
+            case .window:
+                let hasAccess = presenterWindows?.hasAccess ?? MacWindowCatalog.hasAccess
+                let source = windowSources[item.key]
+                // macOS's own picker gives a capture without Screen Recording access.
+                if let source, source.windowID == nil || !hasAccess {
+                    if case .stopped = source.status { return .window(hasAccess: true, .notOpen) }
+                    return .window(hasAccess: true, source.onScreen == false ? .minimized : .drawn)
+                }
+                if let status = presenterWindows?.scenes[scene.id]?[item.key] {
+                    return .window(hasAccess: hasAccess, status)
+                }
+                return .window(hasAccess: hasAccess, source == nil && windowMemory[item.key] == nil ? .notChosen : .notOpen)
+            case .camera:
+                let status = scene.id == currentLayoutID ? cameraSources[item.key]?.status : nil
+                return .camera(
+                    isConnected: AVCaptureDevice(uniqueID: item.key)?.isConnected == true,
+                    hasAccess: AVCaptureDevice.authorizationStatus(for: .video) == .authorized && status != .noPermission,
+                    hasFailed: status == .notFound
+                )
+            }
+        }
     }
 
     /// The Stage window opened: cameras and windows start.
@@ -869,6 +922,19 @@ final class StageController: ObservableObject {
         defaults.set(out, forKey: Self.controlsPoppedOutKey)
     }
 
+    func setStandby(_ on: Bool) {
+        guard isOnStandby != on else { return }
+        isOnStandby = on
+        defaults.set(on, forKey: Self.standbyKey)
+    }
+
+    func setStandbyPicture(_ name: String?) {
+        guard standbyPicture != name else { return }
+        standbyPicture = name
+        defaults.set(name, forKey: Self.standbyPictureKey)
+        forgetUnusedBackgroundImages()
+    }
+
     // MARK: - Background
 
     /// What's behind the pictures now: the scene's own background, else the Stage's.
@@ -908,11 +974,11 @@ final class StageController: ObservableObject {
 
     /// Asks for a picture and copies it into Mirror Wall's Stage backgrounds folder, so it stays
     /// even if the original moves. Nil if none was chosen or it couldn't be copied.
-    func chooseBackgroundPicture() -> StageBackground? {
+    func chooseBackgroundPicture(message: String = "Choose a picture for behind the Stage") -> StageBackground? {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         panel.allowsMultipleSelection = false
-        panel.message = "Choose a picture for behind the Stage"
+        panel.message = message
         panel.prompt = "Use Picture"
         NSApp.activate(ignoringOtherApps: true)
         guard panel.runModal() == .OK, let url = panel.url, NSImage(contentsOf: url) != nil, let folder = Self.backgroundsFolder() else { return nil }
@@ -940,9 +1006,9 @@ final class StageController: ObservableObject {
         return folder
     }
 
-    /// Deletes copied pictures no scene and no Stage background uses any more.
+    /// Deletes copied pictures the Stage no longer uses.
     private func forgetUnusedBackgroundImages() {
-        var used = Set([defaultBackground?.image, arrangement.background?.image].compactMap { $0 })
+        var used = Set([defaultBackground?.image, arrangement.background?.image, standbyPicture].compactMap { $0 })
         for layout in savedLayouts { if let name = layout.arrangement.background?.image { used.insert(name) } }
         backgroundImages = backgroundImages.filter { used.contains($0.key) }
         guard let folder = Self.backgroundsFolder(),

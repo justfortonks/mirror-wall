@@ -35,12 +35,14 @@ public enum StreamDeckProtocol {
         public let scenes: [Scene]
         public let current: UUID?
         public let stageOpen: Bool
+        public let standby: Bool
         public let slots: [Slot]
 
-        public init(scenes: [Scene], current: UUID?, stageOpen: Bool, slots: [Slot] = []) {
+        public init(scenes: [Scene], current: UUID?, stageOpen: Bool, standby: Bool = false, slots: [Slot] = []) {
             self.scenes = scenes
             self.current = current
             self.stageOpen = stageOpen
+            self.standby = standby
             self.slots = slots
         }
     }
@@ -52,6 +54,7 @@ public enum StreamDeckProtocol {
 
     public enum Command: Equatable, Sendable {
         case switchScene(UUID)
+        case standby(on: Bool)
         case record(SlotTarget, on: Bool)
         case screenshot(SlotTarget)
     }
@@ -121,7 +124,7 @@ public enum StreamDeckProtocol {
             return .hello
         }
 
-        guard ["switch", "record", "screenshot"].contains(type) else { return .ignored }
+        guard ["switch", "standby", "record", "screenshot"].contains(type) else { return .ignored }
         guard let rawRequest = fields["request"], isWholeNumber(rawRequest),
               let request = Int32(rawRequest), request >= 0 else {
             return .refused(.badMessage)
@@ -129,6 +132,10 @@ public enum StreamDeckProtocol {
         if type == "switch" {
             guard let id = field("scene", as: UUID.self) else { return .refused(.badMessage) }
             return .command(request: request, .switchScene(id))
+        }
+        if type == "standby" {
+            guard let on = field("on", as: Bool.self) else { return .refused(.badMessage) }
+            return .command(request: request, .standby(on: on))
         }
 
         let on = type == "record" ? field("on", as: Bool.self) : nil
@@ -191,6 +198,7 @@ public enum StreamDeckProtocol {
             "scenes": state.scenes.map { ["id": $0.id.uuidString.lowercased(), "name": $0.name] },
             "current": state.current.map { $0.uuidString.lowercased() as Any } ?? NSNull(),
             "stageOpen": state.stageOpen,
+            "standby": state.standby,
             "slots": state.slots.map {
                 ["id": $0.id, "name": $0.name, "showing": $0.showing, "recording": $0.recording, "problem": $0.problem]
             }
