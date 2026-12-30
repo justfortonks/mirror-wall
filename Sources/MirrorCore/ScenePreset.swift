@@ -8,6 +8,7 @@ public struct ScenePreset: Codable, Equatable {
     public static let unassignedSourcePrefix = "unassigned-"
     private static let entryLimit = 100
     private static let nameLimit = 100
+    private static let builtinImagePrefix = "builtin:"
 
     public enum ReadError: Error, Equatable {
         case newerVersion
@@ -188,7 +189,9 @@ public struct ScenePreset: Codable, Equatable {
         let phoneIDs = Set(phones.map(\.id))
         let pictures = Set(imageIDs)
         guard Set(ids).count == ids.count, ids.allSatisfy({ !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }),
-              images.allSatisfy({ $0.fileExtension != nil }) else { throw ReadError.damaged }
+              images.allSatisfy({ $0.fileExtension != nil && !$0.id.utf8.starts(with: Self.builtinImagePrefix.utf8) }) else {
+            throw ReadError.damaged
+        }
 
         var clean = self
         for index in clean.phones.indices {
@@ -207,7 +210,7 @@ public struct ScenePreset: Codable, Equatable {
             checked.name = Self.tidy(scene.name) ?? "Scene \(index + 1)"
             checked.locked = scene.locked == true ? true : nil
             if let background = scene.background {
-                if let image = background.image, !pictures.contains(image) { throw ReadError.damaged }
+                if let image = background.image, !pictures.contains(image), !Self.isBuiltinImage(image) { throw ReadError.damaged }
                 checked.background = Self.background(color: background.color, image: background.image)
             }
             var seenPhones = Set<String>()
@@ -236,6 +239,10 @@ public struct ScenePreset: Codable, Equatable {
 
     private static func programComponent(_ program: String?) -> String? {
         tidy(program?.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last.map(String.init))
+    }
+
+    private static func isBuiltinImage(_ image: String) -> Bool {
+        image.range(of: #"\A\#(builtinImagePrefix)[a-z0-9-]{1,64}\z"#, options: .regularExpression) != nil
     }
 
     private static func background(color: String?, image: String?) -> Background? {
@@ -311,6 +318,7 @@ public extension ScenePreset {
         }
 
         func imageID(for name: String) -> String? {
+            if name.utf8.starts(with: builtinImagePrefix.utf8) { return isBuiltinImage(name) ? name : nil }
             if let id = imageIDs[name] { return id }
             guard !missingImages.contains(name) else { return nil }
             let id = "image-\(preset.images.count + 1)"
@@ -525,7 +533,7 @@ public extension ScenePreset {
                 item.hidden = entry.hidden
                 items.append(item)
             }
-            let image = scene.background?.image.flatMap { imageNames[$0] }
+            let image = scene.background?.image.flatMap { Self.isBuiltinImage($0) ? $0 : imageNames[$0] }
             let color = scene.background?.color ?? (image == nil && hostHasDefaultBackground ? "#000000" : nil)
             let background = Self.background(color: color, image: image).map {
                 StageBackground(color: $0.color, image: $0.image)

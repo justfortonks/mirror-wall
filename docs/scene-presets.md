@@ -35,6 +35,9 @@ The file is UTF-8 JSON:
 - `locked`, `background`, `frame`, `turns`, `hidden`, `name` and `program` are left out when there's
   nothing to say. Unknown fields are ignored. A `version` above 1 is refused.
 - A scene that uses the Stage's shared background is written with that background as its own.
+- A built-in background is stored as `background.image` with `builtin:` followed by 1 to 64 lowercase
+  ASCII letters, digits or hyphens. The `images` list is reserved for embedded pictures. If the app
+  doesn't know the built-in name, it shows the background colour or black.
 
 ## What is left out
 
