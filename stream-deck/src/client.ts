@@ -15,7 +15,7 @@ const decoder = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 export type Scene = { id: string; name: string };
 export type Slot = { id: number; name: string; showing: boolean; recording: boolean; problem: boolean };
-export type MirrorWallState = { scenes: Scene[]; current: string | null; stageOpen: boolean; slots?: Slot[] };
+export type MirrorWallState = { scenes: Scene[]; current: string | null; stageOpen: boolean; slots?: Slot[]; standby?: boolean };
 export type ConnectionStatus = "disconnected" | "connected" | "update";
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -27,9 +27,9 @@ function isId(value: unknown): value is string {
 }
 
 function parseState(message: Record<string, unknown>): MirrorWallState | undefined {
-  const { scenes, current, stageOpen, slots } = message;
+  const { scenes, current, stageOpen, slots, standby } = message;
   if (!Array.isArray(scenes) || !(current === null || isId(current)) ||
-      typeof stageOpen !== "boolean") return;
+      typeof stageOpen !== "boolean" || (standby !== undefined && typeof standby !== "boolean")) return;
 
   const list: Scene[] = [];
   const ids = new Set<string>();
@@ -40,6 +40,7 @@ function parseState(message: Record<string, unknown>): MirrorWallState | undefin
     list.push({ id: scene.id, name: scene.name });
   }
   const state: MirrorWallState = { scenes: list, current, stageOpen };
+  if (standby !== undefined) state.standby = standby;
   if (slots === undefined) return state;
   if (!Array.isArray(slots)) return;
 
@@ -75,6 +76,7 @@ type Connection = {
 
 type RequestMessage =
   | { type: "switch"; scene: string }
+  | { type: "standby"; on: boolean }
   | { type: "record"; slot: number | null; on: boolean }
   | { type: "screenshot"; slot: number | null };
 
@@ -130,6 +132,10 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     return isId(id.toLowerCase()) && this.sendRequest({ type: "switch", scene: id });
   }
 
+  async standby(on: boolean): Promise<boolean> {
+    return typeof on === "boolean" && this.sendRequest({ type: "standby", on });
+  }
+
   async record(slot: number | null, on: boolean): Promise<boolean> {
     return (slot === null || Number.isSafeInteger(slot)) && typeof on === "boolean" &&
       this.sendRequest({ type: "record", slot, on });
@@ -145,7 +151,8 @@ export class MirrorWallClient extends EventEmitter<{ change: [] }> {
     const deadline = performance.now() + (message.type === "screenshot" ? screenshotTimeout : timeout);
     const connection = this.connection ?? this.connect();
     if (!await connection.ready || this.connection !== connection) return false;
-    if (message.type !== "switch" && !this.snapshot?.slots) return false;
+    if (message.type === "standby" && this.snapshot?.standby === undefined) return false;
+    if ((message.type === "record" || message.type === "screenshot") && !this.snapshot?.slots) return false;
 
     const socket = connection.socket;
     if (!socket || socket.destroyed || performance.now() >= deadline) return false;

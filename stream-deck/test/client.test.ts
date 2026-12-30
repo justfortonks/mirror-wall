@@ -44,6 +44,7 @@ async function fixture(t: TestContext) {
     hello?: (socket: Socket) => void;
     switch?: (socket: Socket, request: number, scene: string) => void;
     phone?: (socket: Socket, request: number, type: "record" | "screenshot") => void;
+    standby?: (socket: Socket, request: number) => void;
   } = {}) {
     const listenToken = options.token ?? token;
     const sockets = new Set<Socket>();
@@ -80,6 +81,8 @@ async function fixture(t: TestContext) {
           }
         } else if (message.type === "record" || message.type === "screenshot") {
           options.phone?.(socket, message.request, message.type);
+        } else if (message.type === "standby") {
+          options.standby?.(socket, message.request);
         }
       });
     });
@@ -264,6 +267,54 @@ describe("MirrorWallClient", { concurrency: true }, () => {
     client.start();
     await until(() => client.state?.slots?.length === 0);
     assert.deepEqual(changes, [next, empty]);
+  });
+
+  test("accepts boolean standby updates and rejects state with malformed standby", async (t) => {
+    const { client, server } = await fixture(t);
+    const off = { ...state, standby: false };
+    const on = { ...state, standby: true, slots: [slot] };
+    const service = await server({
+      hello: (socket) => socket.write(stateLine(off) +
+        [null, 0, "false", {}].map((standby) => line({ type: "state", protocol: 1, ...state, standby })).join("") +
+        stateLine(on)),
+    });
+    await service.publish();
+    const changes: (MirrorWallState | undefined)[] = [];
+    client.on("change", () => changes.push(client.state));
+    client.start();
+    await until(() => client.state?.standby === true);
+    assert.deepEqual(changes, [off, on]);
+  });
+
+  test("sends explicit standby commands without slots and handles failed results", async (t) => {
+    const { client, server } = await fixture(t);
+    const service = await server({
+      hello: (socket) => socket.write(stateLine({ ...state, standby: false })),
+      standby: (socket, request) => socket.write(line(request === 1
+        ? { type: "result", request, ok: true }
+        : { type: "result", request, ok: false, error: "failed" })),
+    });
+    await service.publish();
+    client.start();
+    assert.equal(await client.standby(true), true);
+    assert.equal(await client.standby(false), false);
+    assert.deepEqual(service.requests, [
+      { type: "standby", request: 1, on: true },
+      { type: "standby", request: 2, on: false },
+    ]);
+  });
+
+  test("does not send standby to an older app that supports phone commands", async (t) => {
+    const { client, server } = await fixture(t);
+    const service = await server({
+      hello: (socket) => socket.write(stateLine({ ...state, slots: [slot] })),
+      phone: (socket, request) => socket.write(line({ type: "result", request, ok: true })),
+    });
+    await service.publish();
+    client.start();
+    assert.equal(await client.standby(true), false);
+    assert.equal(await client.record(1, true), true);
+    assert.deepEqual(service.requests, [{ type: "record", request: 1, slot: 1, on: true }]);
   });
 
   test("sends explicit phone commands and matches results with known or new errors", async (t) => {

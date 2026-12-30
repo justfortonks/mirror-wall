@@ -2,7 +2,7 @@
   "$schema": "https://schemas.elgato.com/streamdeck/plugins/manifest.json",
   "Name": "Mirror Wall",
   "Author": "justfortonks",
-  "Description": "Switch Mirror Wall Stage scenes, record phones, and take screenshots.",
+  "Description": "Switch Mirror Wall Stage scenes, toggle standby, record phones, and take screenshots.",
   "Version": "0.0.0.0",
   "UUID": "com.justfortonks.mirrorwall",
   "URL": "https://github.com/justfortonks/mirror-wall",
@@ -79,6 +79,33 @@
           "Name": "On",
           "Image": "imgs/record-on",
           "Title": "All phones",
+          "TitleAlignment": "bottom",
+          "FontSize": 10
+        }
+      ]
+    },
+    {
+      "Name": "Standby",
+      "UUID": "com.justfortonks.mirrorwall.standby",
+      "Icon": "imgs/standby-action",
+      "Tooltip": "Hide Mirror Wall's Stage behind a standby screen.",
+      "Controllers": [
+        "Keypad"
+      ],
+      "SupportedInMultiActions": true,
+      "DisableAutomaticStates": true,
+      "States": [
+        {
+          "Name": "Off",
+          "Image": "imgs/standby-off",
+          "Title": "Standby",
+          "TitleAlignment": "bottom",
+          "FontSize": 10
+        },
+        {
+          "Name": "On",
+          "Image": "imgs/standby-on",
+          "Title": "Standby",
           "TitleAlignment": "bottom",
           "FontSize": 10
         }
