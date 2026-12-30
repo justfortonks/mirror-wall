@@ -32,12 +32,13 @@ internal sealed class StageMenus
 
     public MenuItem StandbyScreen() => Menus.Submenu("Standby Screen",
     [
-        Menus.Item("Mirror Wall", () => Stage.SetStandbyPicture(null), isChecked: Model.StandbyPicture == null),
+        Menus.Item("Plain Black", () => Stage.SetStandbyPicture(null), isChecked: Model.StandbyPicture == null),
+        BuiltInBackgrounds(Model.StandbyPicture, picture => Stage.SetStandbyPicture(picture)),
         Menus.Item("Picture…", () =>
         {
             if (Stage.ChooseBackgroundPicture(owner(), "Choose a picture for the standby screen")?.Image is { } picture)
                 Stage.SetStandbyPicture(picture);
-        }, isChecked: Model.StandbyPicture != null),
+        }, isChecked: Model.StandbyPicture != null && !StageBuiltInBackgrounds.IsBuiltIn(Model.StandbyPicture)),
     ]);
 
     /// <summary>What can be added to the Stage: a window, a camera, or a phone's slot.</summary>
@@ -147,11 +148,16 @@ internal sealed class StageMenus
             if (StageController.ChooseBackgroundColor(owner(), current?.Color) is { } hex) choose(new StageBackground(hex));
         }));
         yield return Menus.Submenu("Color", colors);
+        yield return BuiltInBackgrounds(current?.Image, picture => choose(new StageBackground(Image: picture)));
         yield return Menus.Item("Picture…", () =>
         {
             if (Stage.ChooseBackgroundPicture(owner()) is { } picture) choose(picture);
-        }, isChecked: current?.Image != null);
+        }, isChecked: current?.Image != null && !StageBuiltInBackgrounds.IsBuiltIn(current.Image));
     }
+
+    private static MenuItem BuiltInBackgrounds(string? current, Action<string> choose) =>
+        Menus.Submenu("Built-In", StageBuiltInBackgrounds.Choices.Select(choice =>
+            Menus.Item(choice.Name, () => choose(choice.Image), isChecked: current == choice.Image)));
 
     /// <summary>The options for one picture on the Stage, for its chip and its right-click menu.</summary>
     public IEnumerable<object> Item(StageItem item)

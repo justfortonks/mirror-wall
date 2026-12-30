@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="pl-base" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1E1428"/>
+      <stop offset="50%" stop-color="#1A1123"/>
+      <stop offset="100%" stop-color="#150E1C"/>
+    </linearGradient>
+    <radialGradient id="pl-center-calm" cx="50%" cy="50%" r="44%">
+      <stop offset="0%" stop-color="#22172E" stop-opacity="0.38"/>
+      <stop offset="100%" stop-color="#160F1E" stop-opacity="0"/>
+    </radialGradient>
+
+    <!-- Frosted lens fill gradients (stronger near rim, subtle inside) -->
+    <radialGradient id="pl-lens-tr-1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2F1E3D" stop-opacity="0.10"/>
+      <stop offset="68%" stop-color="#3B264C" stop-opacity="0.28"/>
+      <stop offset="92%" stop-color="#523561" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#6B4675" stop-opacity="0.56"/>
+    </radialGradient>
+    <radialGradient id="pl-lens-tr-2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2A1A36" stop-opacity="0.08"/>
+      <stop offset="72%" stop-color="#452B52" stop-opacity="0.26"/>
+      <stop offset="94%" stop-color="#633D66" stop-opacity="0.42"/>
+      <stop offset="100%" stop-color="#7D4F7A" stop-opacity="0.50"/>
+    </radialGradient>
+    <radialGradient id="pl-lens-shadow" cx="50%" cy="50%" r="50%">
+      <stop offset="78%" stop-color="#0B0610" stop-opacity="0"/>
+      <stop offset="91%" stop-color="#0B0610" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#0B0610" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="pl-lens-bl-1" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#2D1D3B" stop-opacity="0.10"/>
+      <stop offset="68%" stop-color="#39244A" stop-opacity="0.26"/>
+      <stop offset="92%" stop-color="#4F325E" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#694473" stop-opacity="0.54"/>
+    </radialGradient>
+    <radialGradient id="pl-lens-bl-2" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#291935" stop-opacity="0.08"/>
+      <stop offset="72%" stop-color="#42294F" stop-opacity="0.24"/>
+      <stop offset="94%" stop-color="#5E3A63" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#784C78" stop-opacity="0.48"/>
+    </radialGradient>
+
+    <linearGradient id="pl-ring-stroke-tr" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#B082A8" stop-opacity="0"/>
+      <stop offset="40%" stop-color="#B082A8" stop-opacity="0.28"/>
+      <stop offset="75%" stop-color="#C99AC0" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#B082A8" stop-opacity="0.05"/>
+    </linearGradient>
+    <linearGradient id="pl-ring-stroke-bl" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#A87CA0" stop-opacity="0"/>
+      <stop offset="42%" stop-color="#A87CA0" stop-opacity="0.26"/>
+      <stop offset="76%" stop-color="#C294BA" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#A87CA0" stop-opacity="0.05"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#pl-base)"/>
+
+  <!-- Top-right overlapping frosted circular arcs -->
+  <g>
+    <circle cx="3740" cy="140" r="1090" fill="url(#pl-lens-shadow)"/>
+    <circle cx="3740" cy="140" r="1010" fill="url(#pl-lens-tr-1)"/>
+    <circle cx="3740" cy="140" r="1010" fill="none" stroke="url(#pl-ring-stroke-tr)" stroke-width="2.5"/>
+
+    <circle cx="3260" cy="-220" r="950" fill="url(#pl-lens-shadow)"/>
+    <circle cx="3260" cy="-220" r="880" fill="url(#pl-lens-tr-2)"/>
+    <circle cx="3260" cy="-220" r="880" fill="none" stroke="url(#pl-ring-stroke-tr)" stroke-width="2"/>
+
+    <circle cx="3740" cy="140" r="760" fill="none" stroke="url(#pl-ring-stroke-tr)" stroke-width="1.5" opacity="0.55"/>
+  </g>
+
+  <!-- Bottom-left overlapping frosted circular arcs -->
+  <g>
+    <circle cx="100" cy="2020" r="1090" fill="url(#pl-lens-shadow)"/>
+    <circle cx="100" cy="2020" r="1010" fill="url(#pl-lens-bl-1)"/>
+    <circle cx="100" cy="2020" r="1010" fill="none" stroke="url(#pl-ring-stroke-bl)" stroke-width="2.5"/>
+
+    <circle cx="580" cy="2380" r="950" fill="url(#pl-lens-shadow)"/>
+    <circle cx="580" cy="2380" r="880" fill="url(#pl-lens-bl-2)"/>
+    <circle cx="580" cy="2380" r="880" fill="none" stroke="url(#pl-ring-stroke-bl)" stroke-width="2"/>
+
+    <circle cx="100" cy="2020" r="760" fill="none" stroke="url(#pl-ring-stroke-bl)" stroke-width="1.5" opacity="0.55"/>
+  </g>
+</svg>

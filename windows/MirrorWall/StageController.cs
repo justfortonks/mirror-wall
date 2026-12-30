@@ -651,12 +651,22 @@ internal sealed class StageController : IStageHost
         if (backgroundImages.TryGetValue(name, out var cached)) return cached;
         try
         {
-            string path = Path.Combine(BackgroundsFolder, name);
-            if (!File.Exists(path)) return null;
+            Uri uri;
+            if (StageBuiltInBackgrounds.IsBuiltIn(name))
+            {
+                if (StageBuiltInBackgrounds.Slug(name) is not { } slug) return null;
+                uri = new Uri($"pack://application:,,,/Backgrounds/{slug}.png");
+            }
+            else
+            {
+                string path = Path.Combine(BackgroundsFolder, name);
+                if (!File.Exists(path)) return null;
+                uri = new Uri(path);
+            }
             var image = new BitmapImage();
             image.BeginInit();
             image.CacheOption = BitmapCacheOption.OnLoad;
-            image.UriSource = new Uri(path);
+            image.UriSource = uri;
             image.EndInit();
             image.Freeze();
             backgroundImages[name] = image;

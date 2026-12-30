@@ -1,0 +1,80 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="cb-base" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#13213D"/>
+      <stop offset="22%" stop-color="#111C34"/>
+      <stop offset="50%" stop-color="#13203A"/>
+      <stop offset="78%" stop-color="#0F192E"/>
+      <stop offset="100%" stop-color="#0B1324"/>
+    </linearGradient>
+
+    <!-- Soft top canopy recess lighting -->
+    <radialGradient id="cb-top-canopy" cx="50%" cy="0%" r="58%" fx="50%" fy="0%">
+      <stop offset="0%" stop-color="#355694" stop-opacity="0.52"/>
+      <stop offset="42%" stop-color="#223966" stop-opacity="0.30"/>
+      <stop offset="78%" stop-color="#162647" stop-opacity="0.10"/>
+      <stop offset="100%" stop-color="#111C34" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cb-top-shadow" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#070C18" stop-opacity="0.58"/>
+      <stop offset="45%" stop-color="#091020" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#111C34" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cb-top-rim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#6B91D6" stop-opacity="0"/>
+      <stop offset="22%" stop-color="#6B91D6" stop-opacity="0.20"/>
+      <stop offset="50%" stop-color="#8AB0F0" stop-opacity="0.34"/>
+      <stop offset="78%" stop-color="#6B91D6" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#6B91D6" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Soft bottom sill recess lighting -->
+    <radialGradient id="cb-bot-sill" cx="50%" cy="100%" r="56%" fx="50%" fy="100%">
+      <stop offset="0%" stop-color="#2F4D87" stop-opacity="0.48"/>
+      <stop offset="46%" stop-color="#1E335C" stop-opacity="0.26"/>
+      <stop offset="82%" stop-color="#13213D" stop-opacity="0.08"/>
+      <stop offset="100%" stop-color="#0F192E" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="cb-bot-shadow" x1="0%" y1="100%" x2="0%" y2="0%">
+      <stop offset="0%" stop-color="#060A14" stop-opacity="0.64"/>
+      <stop offset="48%" stop-color="#080E1C" stop-opacity="0.24"/>
+      <stop offset="100%" stop-color="#0F192E" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="cb-bot-rim" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#5B80C4" stop-opacity="0"/>
+      <stop offset="25%" stop-color="#5B80C4" stop-opacity="0.18"/>
+      <stop offset="50%" stop-color="#7BA0E0" stop-opacity="0.30"/>
+      <stop offset="75%" stop-color="#5B80C4" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#5B80C4" stop-opacity="0"/>
+    </linearGradient>
+
+    <!-- Subtle lateral curvature vignette -->
+    <linearGradient id="cb-side-vignette" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#070C17" stop-opacity="0.52"/>
+      <stop offset="18%" stop-color="#0A1121" stop-opacity="0.12"/>
+      <stop offset="50%" stop-color="#13203A" stop-opacity="0"/>
+      <stop offset="82%" stop-color="#0A1121" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#070C17" stop-opacity="0.52"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#cb-base)"/>
+
+  <!-- Top concave architectural recess -->
+  <g>
+    <path d="M 0,210 Q 1920,410 3840,210 L 3840,560 Q 1920,660 0,560 Z" fill="url(#cb-top-shadow)"/>
+    <path d="M 0,0 L 3840,0 L 3840,220 Q 1920,410 0,220 Z" fill="url(#cb-top-canopy)"/>
+    <path d="M 0,220 Q 1920,410 3840,220" fill="none" stroke="url(#cb-top-rim)" stroke-width="2.5"/>
+    <path d="M 0,115 Q 1920,255 3840,115" fill="none" stroke="url(#cb-top-rim)" stroke-width="1.5" opacity="0.55"/>
+  </g>
+
+  <!-- Bottom concave architectural recess -->
+  <g>
+    <path d="M 0,1950 Q 1920,1750 3840,1950 L 3840,1600 Q 1920,1500 0,1600 Z" fill="url(#cb-bot-shadow)"/>
+    <path d="M 0,2160 L 3840,2160 L 3840,1940 Q 1920,1750 0,1940 Z" fill="url(#cb-bot-sill)"/>
+    <path d="M 0,1940 Q 1920,1750 3840,1940" fill="none" stroke="url(#cb-bot-rim)" stroke-width="2.5"/>
+    <path d="M 0,2045 Q 1920,1905 3840,2045" fill="none" stroke="url(#cb-bot-rim)" stroke-width="1.5" opacity="0.55"/>
+  </g>
+
+  <rect width="3840" height="2160" fill="url(#cb-side-vignette)"/>
+</svg>

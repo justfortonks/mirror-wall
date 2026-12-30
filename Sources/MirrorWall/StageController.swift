@@ -994,7 +994,17 @@ final class StageController: ObservableObject {
     /// A background picture, loaded once.
     func backgroundImage(named name: String) -> NSImage? {
         if let image = backgroundImages[name] { return image }
-        guard let url = Self.backgroundsFolder()?.appendingPathComponent(name), let image = NSImage(contentsOf: url) else { return nil }
+        var url: URL?
+        if StageBuiltInBackgrounds.isBuiltIn(name) {
+            guard let slug = StageBuiltInBackgrounds.slug(for: name) else { return nil }
+            url = Bundle.main.url(forResource: slug, withExtension: "png", subdirectory: "Backgrounds")
+            if url == nil, Bundle.main.bundleURL.pathExtension != "app" {
+                url = Bundle.module.url(forResource: slug, withExtension: "png", subdirectory: "Backgrounds")
+            }
+        } else {
+            url = Self.backgroundsFolder()?.appendingPathComponent(name)
+        }
+        guard let url, let image = NSImage(contentsOf: url) else { return nil }
         backgroundImages[name] = image
         return image
     }

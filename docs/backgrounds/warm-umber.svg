@@ -1,0 +1,97 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="um-base" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#221914"/>
+      <stop offset="50%" stop-color="#1C1511"/>
+      <stop offset="100%" stop-color="#18120E"/>
+    </linearGradient>
+    <radialGradient id="um-center" cx="50%" cy="50%" r="45%">
+      <stop offset="0%" stop-color="#231A15" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#17110D" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="um-sh-bl" x1="25%" y1="75%" x2="80%" y2="20%">
+      <stop offset="0%" stop-color="#0B0705" stop-opacity="0.62"/>
+      <stop offset="55%" stop-color="#0B0705" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0B0705" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="um-bl-1" x1="0%" y1="100%" x2="85%" y2="15%">
+      <stop offset="0%" stop-color="#2E211A"/>
+      <stop offset="100%" stop-color="#231A15"/>
+    </linearGradient>
+    <linearGradient id="um-bl-2" x1="0%" y1="100%" x2="85%" y2="15%">
+      <stop offset="0%" stop-color="#3E2B21"/>
+      <stop offset="100%" stop-color="#2E211A"/>
+    </linearGradient>
+    <linearGradient id="um-bl-3" x1="0%" y1="100%" x2="85%" y2="15%">
+      <stop offset="0%" stop-color="#513729"/>
+      <stop offset="100%" stop-color="#3C2A20"/>
+    </linearGradient>
+    <linearGradient id="um-bl-4" x1="0%" y1="100%" x2="90%" y2="10%">
+      <stop offset="0%" stop-color="#664533"/>
+      <stop offset="100%" stop-color="#4D3528"/>
+    </linearGradient>
+    <linearGradient id="um-rim-bl" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#B08163" stop-opacity="0"/>
+      <stop offset="45%" stop-color="#B08163" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#B08163" stop-opacity="0"/>
+    </linearGradient>
+
+    <linearGradient id="um-sh-tr" x1="75%" y1="25%" x2="20%" y2="80%">
+      <stop offset="0%" stop-color="#090604" stop-opacity="0.60"/>
+      <stop offset="55%" stop-color="#090604" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#090604" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="um-tr-1" x1="100%" y1="0%" x2="15%" y2="85%">
+      <stop offset="0%" stop-color="#2C2019"/>
+      <stop offset="100%" stop-color="#211813"/>
+    </linearGradient>
+    <linearGradient id="um-tr-2" x1="100%" y1="0%" x2="15%" y2="85%">
+      <stop offset="0%" stop-color="#3D2B21"/>
+      <stop offset="100%" stop-color="#2C2019"/>
+    </linearGradient>
+    <linearGradient id="um-tr-3" x1="100%" y1="0%" x2="10%" y2="90%">
+      <stop offset="0%" stop-color="#52382A"/>
+      <stop offset="100%" stop-color="#3A281F"/>
+    </linearGradient>
+    <linearGradient id="um-rim-tr" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#A87A5D" stop-opacity="0"/>
+      <stop offset="50%" stop-color="#A87A5D" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#A87A5D" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="3840" height="2160" fill="url(#um-base)"/>
+
+  <!-- Bottom-left terraced contour layers -->
+  <g>
+    <path d="M 0,1040 C 380,1090 560,1320 820,1560 C 1070,1790 1320,1920 1660,2160 L 0,2160 Z" fill="url(#um-sh-bl)"/>
+    <path d="M 0,1130 C 340,1180 510,1390 750,1620 C 980,1840 1230,1960 1540,2160 L 0,2160 Z" fill="url(#um-bl-1)"/>
+    <path d="M 0,1130 C 340,1180 510,1390 750,1620 C 980,1840 1230,1960 1540,2160" fill="none" stroke="url(#um-rim-bl)" stroke-width="2.5"/>
+
+    <path d="M 0,1310 C 290,1350 440,1530 630,1730 C 820,1920 1020,2020 1270,2160 L 0,2160 Z" fill="url(#um-sh-bl)"/>
+    <path d="M 0,1390 C 260,1430 390,1590 570,1780 C 740,1960 930,2050 1160,2160 L 0,2160 Z" fill="url(#um-bl-2)"/>
+    <path d="M 0,1390 C 260,1430 390,1590 570,1780 C 740,1960 930,2050 1160,2160" fill="none" stroke="url(#um-rim-bl)" stroke-width="2.5"/>
+
+    <path d="M 0,1580 C 210,1620 320,1760 460,1910 C 590,2040 730,2100 910,2160 L 0,2160 Z" fill="url(#um-sh-bl)"/>
+    <path d="M 0,1650 C 180,1690 280,1810 410,1950 C 530,2070 650,2120 810,2160 L 0,2160 Z" fill="url(#um-bl-3)"/>
+    <path d="M 0,1650 C 180,1690 280,1810 410,1950 C 530,2070 650,2120 810,2160" fill="none" stroke="url(#um-rim-bl)" stroke-width="2"/>
+
+    <path d="M 0,1860 C 130,1890 210,1980 300,2060 C 370,2120 450,2145 530,2160 L 0,2160 Z" fill="url(#um-bl-4)"/>
+    <path d="M 0,1860 C 130,1890 210,1980 300,2060 C 370,2120 450,2145 530,2160" fill="none" stroke="url(#um-rim-bl)" stroke-width="2"/>
+  </g>
+
+  <!-- Top-right terraced contour layers -->
+  <g>
+    <path d="M 2220,0 C 2540,220 2780,340 3040,580 C 3280,800 3470,1010 3840,1080 L 3840,0 Z" fill="url(#um-sh-tr)"/>
+    <path d="M 2340,0 C 2640,190 2870,310 3110,530 C 3330,730 3510,930 3840,990 L 3840,0 Z" fill="url(#um-tr-1)"/>
+    <path d="M 2340,0 C 2640,190 2870,310 3110,530 C 3330,730 3510,930 3840,990" fill="none" stroke="url(#um-rim-tr)" stroke-width="2.5"/>
+
+    <path d="M 2680,0 C 2920,150 3100,260 3290,440 C 3460,600 3600,740 3840,800 L 3840,0 Z" fill="url(#um-sh-tr)"/>
+    <path d="M 2790,0 C 3000,130 3170,230 3350,390 C 3500,530 3630,660 3840,710 L 3840,0 Z" fill="url(#um-tr-2)"/>
+    <path d="M 2790,0 C 3000,130 3170,230 3350,390 C 3500,530 3630,660 3840,710" fill="none" stroke="url(#um-rim-tr)" stroke-width="2"/>
+
+    <path d="M 3180,0 C 3320,90 3440,165 3560,280 C 3660,375 3740,440 3840,470 L 3840,0 Z" fill="url(#um-tr-3)"/>
+    <path d="M 3180,0 C 3320,90 3440,165 3560,280 C 3660,375 3740,440 3840,470" fill="none" stroke="url(#um-rim-tr)" stroke-width="2"/>
+  </g>
+</svg>

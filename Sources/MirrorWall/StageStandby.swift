@@ -1,4 +1,4 @@
-import AppKit
+import MirrorCore
 import SwiftUI
 
 struct StageStandby: View {
@@ -28,28 +28,21 @@ struct StageStandby: View {
 
     private func screen(size: CGSize) -> some View {
         let scale = min(size.width, size.height)
-        let iconSize = min(220, scale * 0.36)
+        let name = stage.standbyPicture
+        let picture = name.flatMap { stage.backgroundImage(named: $0) }
         return ZStack {
-            Color(white: 0.045)
-            if let name = stage.standbyPicture, let image = stage.backgroundImage(named: name) {
+            Color.black
+            if let image = picture {
                 Image(nsImage: image)
                     .resizable()
                     .scaledToFill()
                     .frame(width: size.width, height: size.height)
                     .clipped()
-            } else {
-                VStack(spacing: iconSize * 0.15) {
-                    if let icon = NSApp.applicationIconImage {
-                        Image(nsImage: icon)
-                            .resizable()
-                            .scaledToFit()
-                            .frame(width: iconSize, height: iconSize)
-                            .accessibilityHidden(true)
-                    }
-                    Text("We'll be right back")
-                        .font(.system(size: min(46, max(16, scale * 0.065)), weight: .semibold))
-                        .foregroundStyle(.white)
-                }
+            }
+            if picture == nil || StageBuiltInBackgrounds.isBuiltIn(name) {
+                Text("We'll be right back")
+                    .font(.system(size: min(46, max(16, scale * 0.065)), weight: .semibold))
+                    .foregroundStyle(.white)
             }
         }
         .frame(width: size.width, height: size.height)
@@ -90,12 +83,13 @@ struct StageStandbyScreenMenu: View {
 
     var body: some View {
         Menu("Standby Screen") {
-            Toggle("Mirror Wall", isOn: Binding(
+            Toggle("Plain Black", isOn: Binding(
                 get: { stage.standbyPicture == nil },
                 set: { _ in stage.setStandbyPicture(nil) }
             ))
+            StageBuiltInBackgroundMenu(current: stage.standbyPicture) { stage.setStandbyPicture($0) }
             Toggle("Picture…", isOn: Binding(
-                get: { stage.standbyPicture != nil },
+                get: { stage.standbyPicture != nil && !StageBuiltInBackgrounds.isBuiltIn(stage.standbyPicture) },
                 set: { _ in
                     if let picture = stage.chooseBackgroundPicture(message: "Choose a picture for the standby screen")?.image {
                         stage.setStandbyPicture(picture)

@@ -9,7 +9,9 @@ if it hasn't been released yet.
 
 - **Standby** covers the whole Stage with a standby screen, from the Stage's controls, the View menu or a
   Stream Deck key. **End Standby** brings back exactly what was there. Switching scenes during standby
-  picks what comes back. **Standby Screen** in the gear menu uses your own picture.
+  picks what comes back. Under **Standby Screen** in the gear menu, **Plain Black** and **Built-In**
+  show “We'll be right back.” **Picture…** shows your own picture by itself.
+- Choose from five built-in pictures for the Stage background, for all scenes or just one, and for standby.
 - The Stage's controls window is now the **Presenter View**. It shows the scene that's on, the next one, and
   whether each scene's phones, windows and cameras are ready.
 - Add a **Standby** key to your Stream Deck. Mirror Wall offers the plugin update at launch.
