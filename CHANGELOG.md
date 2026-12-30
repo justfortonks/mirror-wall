@@ -5,6 +5,15 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: take your scenes to another computer (Mac and Windows)
+
+- **Scenes › Export Scenes…** saves every Stage scene to one file: phones by role, places for windows
+  and cameras, sizes, layouts and backgrounds. **Scenes › Import Scenes…** adds them to another Mirror
+  Wall, on a Mac or a PC, and asks which slot, window and camera to use for each.
+- The file leaves out window titles, phone and device IDs, PINs, recordings and folder paths.
+- Importing adds scenes without changing what the Stage is showing. A window or camera you leave for
+  later is filled in for every imported scene once you choose it.
+
 ## December 29, 2026: name your cameras (Mac and Windows)
 
 - Name a camera from its Stage chip or Add › Camera › Rename. Its name appears in camera menus and across all scenes, including locked scenes.

@@ -76,6 +76,10 @@ internal sealed class StageMenus
             yield return Menus.Item($"Move “{current.Name}” Right", () => Model.MoveCurrentScene(1), enabled: Model.Scenes[^1].Id != current.Id);
             yield return Menus.Item($"Delete “{current.Name}”…", () => Stage.PromptDelete(owner()));
         }
+        yield return new Separator();
+        yield return Menus.Item("Import Scenes…", () => Stage.ImportScenes(owner()));
+        yield return Menus.Item("Export Scenes…", () => Stage.ExportScenes(owner()),
+            enabled: Model.Scenes.Count > 0 || Model.Arrangement.Items.Count > 0);
     }
 
     /// <summary>Switches to a scene by its ID, as it is when the click lands.</summary>

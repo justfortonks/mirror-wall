@@ -60,6 +60,25 @@ final class CameraNamesTests: XCTestCase {
         XCTAssertTrue(names.follow(connected: [("right", front)]).isEmpty)
     }
 
+    func testUnassignedCameraNamesStayOnItemsThroughMigrationAndRename() {
+        let key = ScenePreset.unassignedSourcePrefix + UUID().uuidString
+        var names = CameraNames()
+        var arrangement = StageArrangement(items: [camera(key, name: "From file")])
+        var scenes = [SavedStageLayout(name: "Locked", arrangement: .init(items: [camera(key)]), locked: true)]
+
+        names.migrate(arrangement: &arrangement, scenes: &scenes)
+        XCTAssertNil(names.name(for: key))
+        XCTAssertEqual(arrangement.items[0].name, "From file")
+        XCTAssertNil(scenes[0].arrangement.items[0].name)
+
+        let renamed = names.rename(key, to: "  Later angle  ")
+        arrangement.nameCamera(key, to: renamed)
+        scenes[0].arrangement.nameCamera(key, to: renamed)
+        XCTAssertEqual(arrangement.items[0].name, "Later angle")
+        XCTAssertEqual(scenes[0].arrangement.items[0].name, "Later angle")
+        XCTAssertEqual(names, CameraNames())
+    }
+
     func testSwappingCamerasAlsoSwapsItemKeysOnce() {
         let connected: [CameraNames.ConnectedCamera] = [("left", front), ("right", side)]
         var names = CameraNames()

@@ -1,0 +1,107 @@
+{
+  "format": "mirror-wall-scenes",
+  "version": 1,
+  "phones": [
+    {
+      "id": "phone-1",
+      "name": "Presenter"
+    },
+    {
+      "id": "phone-2",
+      "name": "Phone 2"
+    }
+  ],
+  "windows": [
+    {
+      "id": "window-1",
+      "app": "Google Chrome",
+      "program": "com.google.Chrome"
+    },
+    {
+      "id": "window-2",
+      "app": "Screen",
+      "program": "<screen>"
+    }
+  ],
+  "cameras": [
+    {
+      "id": "camera-1",
+      "name": "Logitech Brio"
+    }
+  ],
+  "images": [
+    {
+      "id": "image-1",
+      "data": "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAEElEQVR4nGPglrcCIgYIBQAKQgGRzSxecQAAAABJRU5ErkJggg=="
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Opening",
+      "layout": "sideBySide",
+      "items": [
+        {
+          "source": "phone-1"
+        },
+        {
+          "source": "camera-1",
+          "turns": 1
+        }
+      ]
+    },
+    {
+      "name": "Démo – free",
+      "locked": true,
+      "layout": "free",
+      "background": {
+        "image": "image-1"
+      },
+      "items": [
+        {
+          "source": "window-1",
+          "name": "Slides",
+          "frame": {
+            "x": 0.05,
+            "y": 0.1,
+            "width": 0.6,
+            "height": 0.8
+          }
+        },
+        {
+          "source": "phone-2",
+          "frame": {
+            "x": 0.7,
+            "y": 0.1,
+            "width": 0.25,
+            "height": 0.8
+          }
+        },
+        {
+          "source": "window-2",
+          "hidden": true,
+          "frame": {
+            "x": 0.2,
+            "y": 0.12,
+            "width": 0.3,
+            "height": 0.6
+          }
+        }
+      ]
+    },
+    {
+      "name": "Grid",
+      "layout": "grid",
+      "background": {
+        "color": "#0B1F3A"
+      },
+      "items": [
+        {
+          "source": "phone-1"
+        },
+        {
+          "source": "phone-2"
+        }
+      ]
+    }
+  ]
+}

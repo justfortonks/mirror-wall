@@ -15,6 +15,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MirrorCore\MirrorCore.csproj" />
+    <None Include="..\..\Tests\Fixtures\demo.mirrorwallscenes" Link="demo.mirrorwallscenes" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

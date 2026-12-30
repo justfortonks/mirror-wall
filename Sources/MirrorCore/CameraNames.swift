@@ -21,26 +21,31 @@ public struct CameraNames: Codable, Equatable {
         return name
     }
 
-    public mutating func rename(_ id: String, to name: String?, connected: [ConnectedCamera] = []) {
+    /// Returns the name to put on the Stage items. An unassigned source keeps its name on those items only.
+    @discardableResult
+    public mutating func rename(_ id: String, to name: String?, connected: [ConnectedCamera] = []) -> String? {
+        let name = Self.cleaned(name)
+        guard !id.hasPrefix(ScenePreset.unassignedSourcePrefix) else { return name }
         let previous = records.first { $0.id == id }
         records.removeAll { $0.id == id }
-        let name = Self.cleaned(name)
         let parked = id.hasPrefix(Self.missingIDPrefix)
         var identity = previous?.identity
         // Keep a parked camera's identity until its items can return to a real device ID.
-        guard name != nil || (parked && identity != nil) else { return }
+        guard name != nil || (parked && identity != nil) else { return nil }
         if !parked, let device = connected.first(where: { $0.id == id }) {
             identity = device.identity.flatMap { serial in
                 connected.filter { $0.identity == serial }.count == 1 ? serial : nil
             }
         }
         records.append(Record(id: id, name: name ?? "", identity: identity))
+        return name
     }
 
     /// An older item can supply a name. The Stage has first choice, then the scenes in their order.
     public mutating func migrate(arrangement: inout StageArrangement, scenes: inout [SavedStageLayout]) {
         for item in arrangement.items + scenes.flatMap(\.arrangement.items) where item.kind == .camera {
-            if !records.contains(where: { $0.id == item.key }), let name = Self.cleaned(item.name) {
+            if !item.key.hasPrefix(ScenePreset.unassignedSourcePrefix),
+               !records.contains(where: { $0.id == item.key }), let name = Self.cleaned(item.name) {
                 records.append(Record(id: item.key, name: name, identity: nil))
             }
         }
@@ -120,7 +125,8 @@ public struct CameraNames: Codable, Equatable {
         records = saved.compactMap { record in
             let name = Self.cleaned(record.name)
             let identity = Self.cleaned(record.identity)?.lowercased()
-            guard !record.id.isEmpty, name != nil || (record.id.hasPrefix(Self.missingIDPrefix) && identity != nil),
+            guard !record.id.isEmpty, !record.id.hasPrefix(ScenePreset.unassignedSourcePrefix),
+                  name != nil || (record.id.hasPrefix(Self.missingIDPrefix) && identity != nil),
                   used.insert(record.id).inserted else { return nil }
             return Record(id: record.id, name: name ?? "", identity: identity)
         }

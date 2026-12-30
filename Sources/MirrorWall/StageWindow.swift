@@ -1215,6 +1215,10 @@ struct StageSceneItems: View {
                 .disabled(stage.savedLayouts.last?.id == current.id)
             Button("Delete “\(current.name)”…") { stage.promptDelete() }
         }
+        Divider()
+        Button("Import Scenes…") { stage.importScenes() }
+        Button("Export Scenes…") { stage.exportScenes() }
+            .disabled(stage.savedLayouts.isEmpty && stage.arrangement.items.isEmpty)
     }
 }
 
