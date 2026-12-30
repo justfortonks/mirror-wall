@@ -32,10 +32,55 @@ public class StreamDeckTests
         Assert.Equal(1, state.GetProperty("protocol").GetInt32());
         Assert.Equal(JsonValueKind.Null, state.GetProperty("current").ValueKind);
         Assert.False(state.GetProperty("stageOpen").GetBoolean());
+        Assert.False(state.GetProperty("standby").GetBoolean());
         var entry = Assert.Single(state.GetProperty("scenes").EnumerateArray());
         Assert.Equal(scene.Id.ToString("D"), entry.GetProperty("id").GetString());
         Assert.Equal(scene.Name, entry.GetProperty("name").GetString());
         Assert.Empty(state.GetProperty("slots").EnumerateArray());
+    }
+
+    [Fact]
+    public async Task StandbyRepliesAndPushesChangedState()
+    {
+        var model = new StageModel(new StageArrangement(), null, null, null);
+        using var service = new Service(command =>
+        {
+            model.SetStandby(Assert.IsType<StreamDeckCommand.Standby>(command).On);
+            return Task.FromResult<string?>(null);
+        });
+        model.StateChanged += () => service.Server.Update(new([], null, true, [], model.IsOnStandby));
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        Assert.False((await client.Read()).GetProperty("standby").GetBoolean());
+
+        await client.Send("{\"type\":\"standby\",\"request\":10,\"on\":true}\n");
+        var state = await client.Read();
+        Assert.Equal("state", state.GetProperty("type").GetString());
+        Assert.True(state.GetProperty("standby").GetBoolean());
+        AssertResult(await client.Read(), "10", true);
+
+        await client.Send("{\"type\":\"standby\",\"request\":11,\"on\":true}\n");
+        AssertResult(await client.Read(), "11", true);
+        await client.Send("{\"type\":\"standby\",\"request\":12,\"on\":false}\n");
+        Assert.False((await client.Read()).GetProperty("standby").GetBoolean());
+        AssertResult(await client.Read(), "12", true);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData(",\"on\":1")]
+    [InlineData(",\"on\":\"true\"")]
+    [InlineData(",\"on\":null")]
+    public async Task StandbyRequiresABoolean(string field)
+    {
+        using var service = new Service();
+        var discovery = await service.Start();
+        using var client = await Peer.Connect(discovery);
+        await client.Send(Hello(discovery));
+        await client.Read();
+        await client.Send("{\"type\":\"standby\",\"request\":10" + field + "}\n");
+        await AssertRefusal(client, "bad-message");
     }
 
     [Theory]

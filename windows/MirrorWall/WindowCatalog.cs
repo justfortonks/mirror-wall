@@ -24,7 +24,7 @@ internal sealed record OpenWindow(IntPtr Handle, string Title, string Program, s
         Titles = Title.Trim().Length == 0 ? [] : [Title.Trim()],
     };
 
-    public WindowCandidate ToCandidate() => new(Handle.ToString(), Program, Title);
+    public WindowCandidate ToCandidate() => new(IsScreen ? $"screen:{Handle}" : Handle.ToString(), Program, Title);
 
     /// <summary>The name the Stage and OBS call it by ("Docs - Microsoft Edge", "Screen 2").</summary>
     public string DisplayName => Title.Trim().Length > 0 ? Title.Trim() : ProgramName;
@@ -142,6 +142,18 @@ internal static class WindowCatalog
     }
 
     public static bool IsMinimized(IntPtr handle) => IsIconic(handle);
+
+    /// <summary>Whether a chosen window is being drawn, even when nothing is capturing it.</summary>
+    public static StageWindowReadiness Readiness(IntPtr handle, bool isScreen)
+    {
+        if (isScreen) return ScreenExists(handle) ? StageWindowReadiness.Drawn : StageWindowReadiness.NotOpen;
+        if (!Exists(handle)) return StageWindowReadiness.NotOpen;
+        if (IsIconic(handle) || !IsWindowVisible(handle) ||
+            (DwmGetWindowAttribute(handle, DwmwaCloaked, out int cloaked, sizeof(int)) == 0 && cloaked != 0))
+            return StageWindowReadiness.Minimized;
+        return GetWindowRect(handle, out var bounds) && bounds.Right > bounds.Left && bounds.Bottom > bounds.Top
+            ? StageWindowReadiness.Drawn : StageWindowReadiness.Minimized;
+    }
 
     public static string TitleOf(IntPtr handle)
     {

@@ -641,6 +641,21 @@ internal sealed class SlotStore : Observable
         else stageWindow.RestoreWithoutActivating();
     }
 
+    public void ToggleStageStandby() => SetStageStandby(!Stage.Model.IsOnStandby);
+
+    public void SetStageStandby(bool on)
+    {
+        if (Stage.Model.IsOnStandby == on) return;
+        Stage.Model.SetStandby(on);
+        if (on) ShowStageForStreamDeck();
+    }
+
+    public void SetPresenterView(bool on)
+    {
+        Stage.SetControlsPoppedOut(on);
+        if (on && stageWindow == null) ShowStage();
+    }
+
     public void SetShowsOnStage(Slot slot, bool on)
     {
         slot.SetShowsOnStage(on);

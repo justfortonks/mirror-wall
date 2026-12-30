@@ -76,6 +76,33 @@ public static class WindowMatcher
     public static WindowCandidate? Find(RememberedWindow memory, IEnumerable<WindowCandidate> candidates, bool allowOnlyWindow) =>
         Match(memory, candidates, allowOnlyWindow)?.Candidate;
 
+    /// <summary>Gives each open window to the remembered window it fits best.</summary>
+    public static IEnumerable<(string Key, WindowCandidate Candidate)> Matches(IEnumerable<string> keys,
+        IReadOnlyDictionary<string, RememberedWindow> memory, IEnumerable<WindowCandidate> candidates)
+    {
+        var pending = keys.Distinct().ToList();
+        var free = candidates.ToList();
+        while (pending.Count > 0 && free.Count > 0)
+        {
+            string? bestKey = null;
+            WindowMatch? best = null;
+            foreach (string key in pending)
+            {
+                if (!memory.TryGetValue(key, out var remembered)) continue;
+                // A leftover window may be unrelated when we remember several from the same program.
+                bool onlyOne = memory.Values.Count(other => string.Equals(other.Program, remembered.Program, StringComparison.OrdinalIgnoreCase)) == 1;
+                var match = Match(remembered, free, onlyOne);
+                if (match == null || (best != null && match.Score <= best.Score)) continue;
+                best = match;
+                bestKey = key;
+            }
+            if (best == null || bestKey == null) yield break;
+            yield return (bestKey, best.Candidate);
+            pending.Remove(bestKey);
+            free.RemoveAll(candidate => candidate.Id == best.Candidate.Id);
+        }
+    }
+
     /// <summary>The same, with how well it fits, so several remembered windows looking at once can give
     /// each open window to the one it fits best.</summary>
     public static WindowMatch? Match(RememberedWindow memory, IEnumerable<WindowCandidate> candidates, bool allowOnlyWindow)

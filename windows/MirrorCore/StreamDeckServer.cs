@@ -218,7 +218,7 @@ public sealed class StreamDeckServer(
                 }
                 var body = message.RootElement;
                 string type = StreamDeckProtocol.String(body, "type") ?? throw new InvalidDataException();
-                if (type is not ("switch" or "record" or "screenshot"))
+                if (type is not ("switch" or "standby" or "record" or "screenshot"))
                 {
                     client.CommandSlots.Release();
                     continue;

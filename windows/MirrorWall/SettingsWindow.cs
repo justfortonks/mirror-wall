@@ -24,10 +24,16 @@ internal sealed class SettingsWindow : Window
     {
         if (open != null)
         {
+            if (open.Owner != owner && (owner is StagePresenterWindow || open.Owner is StagePresenterWindow))
+            {
+                open.Owner = owner;
+                StagePresenterWindow.SetDialogCaptureExclusion(open);
+            }
             open.Activate();
             return;
         }
         open = new SettingsWindow(store) { Owner = owner };
+        if (owner is StagePresenterWindow) StagePresenterWindow.SetDialogCaptureExclusion(open);
         open.Closed += (_, _) => open = null;
         open.Show();
     }

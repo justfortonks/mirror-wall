@@ -66,7 +66,8 @@ internal sealed class StreamDeckControl
         server.Update(new(model.Scenes.Select(scene => new StreamDeckScene(scene.Id, scene.Name)).ToArray(),
             model.CurrentSceneId, store.StageIsOpen,
             store.Slots.Select(slot => new StreamDeckSlot(slot.Id, slot.Name, slot.ShowsPicture,
-                slot.RecordingSince != null, slot.RecordingSince != null && slot.RecordingError != null)).ToArray()));
+                slot.RecordingSince != null, slot.RecordingSince != null && slot.RecordingError != null)).ToArray(),
+            model.IsOnStandby));
     }
 
     private void WatchSlots()
@@ -106,10 +107,17 @@ internal sealed class StreamDeckControl
     private Task<string?> Run(StreamDeckCommand command) => command switch
     {
         StreamDeckCommand.Switch change => Task.FromResult(Switch(change.Scene) ? null : "unknown-scene"),
+        StreamDeckCommand.Standby standby => Task.FromResult(Standby(standby.On)),
         StreamDeckCommand.Record record => Task.FromResult(Record(record.Slot, record.On)),
         StreamDeckCommand.Screenshot screenshot => Screenshot(screenshot.Slot),
         _ => Task.FromResult<string?>("failed"),
     };
+
+    private string? Standby(bool on)
+    {
+        store.SetStageStandby(on);
+        return null;
+    }
 
     private string? Record(int? id, bool on)
     {

@@ -5,6 +5,15 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: standby screen and Presenter View (Mac and Windows)
+
+- **Standby** covers the whole Stage with a standby screen, from the Stage's controls, the View menu or a
+  Stream Deck key. **End Standby** brings back exactly what was there. Switching scenes during standby
+  picks what comes back. **Standby Screen** in the gear menu uses your own picture.
+- The Stage's controls window is now the **Presenter View**. It shows the scene that's on, the next one, and
+  whether each scene's phones, windows and cameras are ready.
+- Add a **Standby** key to your Stream Deck. Mirror Wall offers the plugin update at launch.
+
 ## December 29, 2026: control Mirror Wall from a Stream Deck (Mac and Windows)
 
 - Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck and Mirror Wall

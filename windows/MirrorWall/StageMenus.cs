@@ -24,6 +24,22 @@ internal sealed class StageMenus
     private StageController Stage => store.Stage;
     private StageModel Model => store.Stage.Model;
 
+    public MenuItem Standby(string? shortcut = null) =>
+        Menus.Item("Standby", store.ToggleStageStandby, isChecked: Model.IsOnStandby, shortcut: shortcut);
+
+    public MenuItem PresenterView() =>
+        Menus.Item("Presenter View", () => store.SetPresenterView(!Stage.ControlsPoppedOut), isChecked: Stage.ControlsPoppedOut);
+
+    public MenuItem StandbyScreen() => Menus.Submenu("Standby Screen",
+    [
+        Menus.Item("Mirror Wall", () => Stage.SetStandbyPicture(null), isChecked: Model.StandbyPicture == null),
+        Menus.Item("Picture…", () =>
+        {
+            if (Stage.ChooseBackgroundPicture(owner(), "Choose a picture for the standby screen")?.Image is { } picture)
+                Stage.SetStandbyPicture(picture);
+        }, isChecked: Model.StandbyPicture != null),
+    ]);
+
     /// <summary>What can be added to the Stage: a window, a camera, or a phone's slot.</summary>
     public IEnumerable<object> Add()
     {
@@ -62,7 +78,13 @@ internal sealed class StageMenus
             yield return Menus.Item(scene.Name, () => ApplyScene(id), isChecked: Model.CurrentSceneId == id);
         }
         if (Model.Scenes.Count > 0) yield return new Separator();
-        yield return Menus.Item(Model.Scenes.Count == 0 ? "Make a Scene of This Setup…" : "New Scene…", () => Stage.PromptNewScene(owner()));
+        foreach (var item in SceneManagement(Model.Scenes.Count == 0 ? "Make a Scene of This Setup…" : "New Scene…"))
+            yield return item;
+    }
+
+    public IEnumerable<object> SceneManagement(string newTitle = "New Scene…")
+    {
+        yield return Menus.Item(newTitle, () => Stage.PromptNewScene(owner()));
         if (Model.CurrentScene is { } current)
         {
             yield return Menus.Item($"Rename “{current.Name}”…", () => Stage.PromptRename(owner()));
@@ -122,7 +144,7 @@ internal sealed class StageMenus
         colors.Add(new Separator());
         colors.Add(Menus.Item("Other Color…", () =>
         {
-            if (StageController.ChooseBackgroundColor(current?.Color) is { } hex) choose(new StageBackground(hex));
+            if (StageController.ChooseBackgroundColor(owner(), current?.Color) is { } hex) choose(new StageBackground(hex));
         }));
         yield return Menus.Submenu("Color", colors);
         yield return Menus.Item("Picture…", () =>

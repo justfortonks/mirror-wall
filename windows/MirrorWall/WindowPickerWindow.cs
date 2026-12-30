@@ -66,6 +66,7 @@ internal sealed class WindowPickerWindow : Window
     {
         Title = "Choose a Window";
         Owner = owner;
+        if (owner is StagePresenterWindow) StagePresenterWindow.SetDialogCaptureExclusion(this);
         Icon = Application.Current.MainWindow?.Icon;
         WindowStartupLocation = owner != null ? WindowStartupLocation.CenterOwner : WindowStartupLocation.CenterScreen;
         Width = 900;
