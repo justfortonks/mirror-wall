@@ -163,6 +163,19 @@ public sealed class ScenePresetTests
     }
 
     [Fact]
+    public void EveryBuiltInBackgroundSurvivesExportAndImport()
+    {
+        var images = StageBuiltInBackgrounds.Choices.Select(choice => choice.Image).ToArray();
+        var preset = ScenePreset.Export(images.Select(image => Layout(image, [], new StageBackground(Image: image))).ToArray(), null, [],
+            new Dictionary<string, RememberedWindow>(), _ => null);
+        var scenes = ScenePreset.Decode(preset.Encode()).BuildScenes(new Dictionary<string, int>(), new Dictionary<int, string>(),
+            new Dictionary<string, ScenePreset.ResolvedSource>(), new Dictionary<string, ScenePreset.ResolvedSource>(),
+            new Dictionary<string, string>(), hostHasDefaultBackground: false);
+        Assert.Equal(images, scenes.Select(scene => scene.Arrangement.Background?.Image));
+        Assert.All(images, image => Assert.NotNull(StageBuiltInBackgrounds.Slug(image)));
+    }
+
+    [Fact]
     public void MalformedBuiltInBackgroundsAreOmittedOnExportAndRejectedOnRead()
     {
         string[] names = ["builtin:", "builtin:../x", "builtin:Slate", "builtin:é", "builtin:\u0301", "builtin:slate\n",

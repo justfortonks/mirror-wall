@@ -143,6 +143,16 @@ final class ScenePresetTests: XCTestCase {
         XCTAssertEqual(scenes.map(\.arrangement.background), [own, shared])
     }
 
+    func testEveryBuiltInBackgroundSurvivesExportAndImport() throws {
+        let images = StageBuiltInBackgrounds.choices.map(\.image)
+        let preset = ScenePreset.export(scenes: images.map { .init(name: $0, arrangement: .init(background: .init(image: $0))) },
+                                        defaultBackground: nil, slots: [], windowMemory: [:]) { _ in nil }
+        let scenes = try ScenePreset.decode(preset.encode()).buildScenes(phones: [:], slotNames: [:], windows: [:], cameras: [:],
+                                                                       images: [:], hostHasDefaultBackground: false)
+        XCTAssertEqual(scenes.map { $0.arrangement.background?.image }, images)
+        XCTAssertTrue(images.allSatisfy { StageBuiltInBackgrounds.slug(for: $0) != nil })
+    }
+
     func testMalformedBuiltInBackgroundsAreOmittedOnExportAndRejectedOnRead() throws {
         let names = ["builtin:", "builtin:../x", "builtin:Slate", "builtin:é", "builtin:\u{0301}", "builtin:slate\n",
                      "builtin:" + String(repeating: "a", count: 65)]
