@@ -42,6 +42,7 @@
 
   <ItemGroup>
     <Resource Include="AppIcon.ico" />
+    <EmbeddedResource Include="..\..\BETA_NOTES.md" LogicalName="BETA_NOTES.md" />
     <Resource Include="..\..\Sources\MirrorWall\Resources\Backgrounds\*.png" Link="Backgrounds\%(Filename)%(Extension)" />
     <!-- Photos of Android phones' fronts, for their frames (PhoneBezelFrame.cs, BezelPhotos). -->
     <EmbeddedResource Include="..\..\Sources\MirrorWall\Resources\Bezels\*.png" LogicalName="Bezels.%(Filename)%(Extension)" />

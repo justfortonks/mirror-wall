@@ -110,6 +110,8 @@ internal sealed class Settings
     public string? ScreenshotsFolder { get; set; }
     /// <summary>Check for Update also offers test builds (the Beta channel). Off by default.</summary>
     public bool BetaUpdates { get; set; }
+    /// <summary>The most recent beta checklist shown at startup, stored as joined item text.</summary>
+    public string? LastShownBetaNotes { get; set; }
     /// <summary>Open the Stage instead of the wall when Mirror Wall starts. Off by default.</summary>
     public bool OpenToStage { get; set; }
     /// <summary>Show a QR code for Android phones on empty slots (Settings › Phones › Android phones).</summary>

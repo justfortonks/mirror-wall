@@ -51,6 +51,7 @@ public partial class App : Application
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
             AskAboutPhoneNames();
+            BetaNotesWindow.ShowIfNeeded(window);
             if (streamDeckEnabled) Store.StreamDeckSetup.OfferLaunchUpdate();
         });
     }

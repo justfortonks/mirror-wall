@@ -149,8 +149,8 @@ cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 # Phone frames drawn from photos of Android phones' fronts (PhoneBezelDrawing.swift).
 cp -R Sources/MirrorWall/Resources/Bezels "$APP/Contents/Resources/"
 cp -R Sources/MirrorWall/Resources/Backgrounds "$APP/Contents/Resources/"
-# What's new, shown in About Mirror Wall.
-cp CHANGELOG.md "$APP/Contents/Resources/"
+# What's new for About Mirror Wall, and the beta checklist for first launch.
+cp CHANGELOG.md BETA_NOTES.md "$APP/Contents/Resources/"
 if [ -n "$SYPHON" ] && [ -f build/Syphon-Framework/License.txt ]; then
     mkdir -p "$APP/Contents/Resources/licenses/syphon"
     cp build/Syphon-Framework/License.txt "$APP/Contents/Resources/licenses/syphon/"

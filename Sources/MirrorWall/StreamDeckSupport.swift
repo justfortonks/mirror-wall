@@ -43,7 +43,7 @@ final class StreamDeckSupport: ObservableObject {
     }
 
     private var canShowDialog: Bool {
-        NSApp.isActive && !hasModalDialog
+        NSApp.isActive && !hasModalDialog && !BetaNotesWindow.isOpen
             && NSWorkspace.shared.frontmostApplication?.processIdentifier == ProcessInfo.processInfo.processIdentifier
             && !NSApp.windows.contains { window in
                 window.isVisible && (window.delegate is MacWindowPickerController ||
