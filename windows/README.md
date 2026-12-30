@@ -101,6 +101,8 @@ restarts). The Stage's rules (layouts, scenes, free placement) are in
 `StageSources`, `StageWindow` and `StageControls` are the Windows parts, and `WindowFeeds` is
 Send a Window to OBS.
 
+Name a Stage camera from its chip or **Add › Camera › Rename**. Its name appears in every scene and in the camera menus.
+
 ## How it's built
 
 Releases come from `.github/workflows/release.yml` (Actions › **Release** › Run workflow, with
