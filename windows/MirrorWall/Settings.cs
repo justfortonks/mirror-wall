@@ -100,8 +100,6 @@ internal sealed class Settings
     public bool ShowStats { get; set; }
     public string? RecordingsFolder { get; set; }
     public string? ScreenshotsFolder { get; set; }
-    /// <summary>Whether the first launch's check for OBS's Spout2 plugin has run.</summary>
-    public bool CheckedObsSpoutPlugin { get; set; }
     /// <summary>Check for Update also offers test builds (the Beta channel). Off by default.</summary>
     public bool BetaUpdates { get; set; }
     /// <summary>Open the Stage instead of the wall when Mirror Wall starts. Off by default.</summary>
@@ -113,6 +111,9 @@ internal sealed class Settings
     public bool EmptySlotsInWall { get; set; }
     /// <summary>Which phones the Stage shows (Settings › Wall &amp; Stage › Stage). None at launch by default.</summary>
     public StagePhones StagePhones { get; set; } = StagePhones.None;
+    /// <summary>Lets a Stream Deck plugin on this PC switch scenes. Off by default.</summary>
+    public bool StreamDeckControl { get; set; }
+    public string? StreamDeckDeclinedUpdate { get; set; }
     /// <summary>Whether the Stage shows its "Live demo" caption bar. Off until changed.</summary>
     public bool StageCaptionStandard { get; set; }
     /// <summary>A random number made once per PC that goes into every slot's AirPlay device ID (see

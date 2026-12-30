@@ -61,11 +61,6 @@ internal sealed class MainWindow : Window
         Width = 900;
         Height = 700;
         RestoreSavedBounds();
-        if (SpoutFeed.IsAvailable)
-        {
-            // Once the wall is on screen, so the notice has something to sit over.
-            ContentRendered += (_, _) => Dispatcher.BeginInvoke(() => ObsSpoutPlugin.CheckOnFirstLaunch(this));
-        }
 
         addButton.Content = WallStrip.Labeled(Glyphs.Add, "Add Slot");
         addButton.Padding = new Thickness(10, 4, 10, 4);

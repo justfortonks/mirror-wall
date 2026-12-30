@@ -55,7 +55,8 @@ internal sealed class SettingsWindow : Window
             or nameof(SlotStore.ObsFeedForAllSlots) or nameof(SlotStore.ReopensOwnWindows)
             or nameof(SlotStore.BezelsForAllSlots) or nameof(SlotStore.KeepsAwake) or nameof(SlotStore.ShowsTrayIcon)
             or nameof(SlotStore.OpensToStage) or nameof(SlotStore.ShowsAndroidQr) or nameof(SlotStore.StagePhones) or nameof(SlotStore.LooksUpPhoneModels)
-            or nameof(SlotStore.RequireCastPairing) or nameof(SlotStore.PairedPhones))
+            or nameof(SlotStore.RequireCastPairing) or nameof(SlotStore.PairedPhones)
+            or nameof(SlotStore.StreamDeckEnabled) or nameof(SlotStore.StreamDeckFailed) or nameof(SlotStore.StreamDeckSetup))
         {
             Build();
         }
@@ -137,6 +138,34 @@ internal sealed class SettingsWindow : Window
         };
         content.Children.Add(stagePhones);
         Note("Which phones the Stage shows without a scene.", "Put a phone on the Stage with its chip in the Stage's controls, its ⋯ menu › Show on Stage, or View › Phones on Stage. With every phone, one taken off the Stage stays off until it reconnects. To open to the Stage at launch, see General › When Mirror Wall starts.");
+
+        Header("Stream Deck");
+        var setup = store.StreamDeckSetup;
+        var streamDeck = new CheckBox { Content = "Enable Stream Deck Support", IsChecked = store.StreamDeckEnabled || setup.Waiting };
+        streamDeck.Click += (_, _) =>
+        {
+            bool on = streamDeck.IsChecked == true;
+            streamDeck.IsChecked = store.StreamDeckEnabled || setup.Waiting; // Not on until the pop-up is answered.
+            setup.SetEnabled(this, on);
+            streamDeck.IsChecked = store.StreamDeckEnabled || setup.Waiting;
+        };
+        content.Children.Add(streamDeck);
+        if (setup.StatusText is { } status)
+        {
+            if (setup.Waiting) Hint(status);
+            else content.Children.Add(new TextBlock
+            {
+                Text = status, FontSize = 11, Foreground = Brushes.DarkOrange,
+                TextWrapping = TextWrapping.Wrap,
+            });
+        }
+        if (store.StreamDeckFailed)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = "Couldn't start. Turn this off and on again.", FontSize = 11, Foreground = Brushes.DarkOrange,
+            });
+        }
 
         Header("Standby picture");
         content.Children.Add(new TextBlock { Text = "Show", Margin = new Thickness(0, 0, 0, 4) });

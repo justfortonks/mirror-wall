@@ -35,6 +35,9 @@ public partial class App : Application
         Tray = new TrayIcon(Store);
         var window = new MainWindow(Store);
         MainWindow = window;
+        ThemeChangeGuard.Install();
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((_, _) => ThemeChangeGuard.Install()), handledEventsToo: true);
         // Settings › General › "Open to the Stage": the wall stays tucked away (it's still in
         // the Stage's menus and the notification area icon's), and the Stage opens instead.
         if (!Store.OpensToStage) window.Show();
@@ -42,8 +45,14 @@ public partial class App : Application
         Store.RestoreOwnWindows();
         if (Store.OpensToStage) Store.ShowStage();
         else window.Activate();
+        Store.StartStreamDeck();
         // After the windows are up, so the question has something behind it.
-        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => AskAboutPhoneNames());
+        bool streamDeckEnabled = Store.StreamDeckEnabled;
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
+        {
+            AskAboutPhoneNames();
+            if (streamDeckEnabled) Store.StreamDeckSetup.OfferLaunchUpdate();
+        });
     }
 
     /// <summary>The one-time question, the first time a copy with phone-name lookups opens (a fresh

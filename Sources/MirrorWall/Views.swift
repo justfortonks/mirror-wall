@@ -688,11 +688,11 @@ struct AndroidQRCode: View {
                 .padding(.bottom, 10)
             }
         }
-        // The address can change (Wi-Fi roaming, VPN), so look again now and then.
+        // Check every two seconds when Wi-Fi roams or a VPN changes. Redraw only for a new link.
         .task(id: slot.name) {
             while !Task.isCancelled {
                 refresh()
-                try? await Task.sleep(for: .seconds(15))
+                try? await Task.sleep(for: .seconds(2))
             }
         }
     }

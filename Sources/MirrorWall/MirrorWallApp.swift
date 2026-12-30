@@ -218,12 +218,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             reason: "Showing live iPhone screens that other apps may be capturing"
         )
         stopReceiversOnSignals()
+        store.streamDeck.attach(store)
         SlotStore.stopLeftoverReceivers()
         store.startAll()
         store.restoreOwnWindows()
         // The one-time question about looking up newer iPhones' names, once the windows are up.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [store, streamDeckEnabled = store.streamDeck.enabled] in
             PhoneNamesPrompt.askIfNeeded()
+            if streamDeckEnabled {
+                store.streamDeckSetup.offerLaunchUpdate { [weak store] in
+                    store?.isStageOpen == false && NSApp.windows.contains { window in
+                        window.isVisible && !window.isMiniaturized && window.canBecomeMain
+                    }
+                }
+            }
         }
         // Settings › General › "Open to the Stage": SwiftUI opens the wall on its own at
         // launch, so tuck it away once it's up; it's still in Window › Show Wall. The Stage opens
@@ -274,6 +282,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Stops the receivers and feeds and gives all pending movie files time to finish.
     private func shutDown() {
+        store.streamDeckSetup.cancel()
+        store.streamDeck.stop()
         store.prepareForTermination()
         store.stopAllRecordings()
         store.stopAll()

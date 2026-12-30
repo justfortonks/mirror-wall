@@ -5,6 +5,37 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: control Mirror Wall from a Stream Deck (Mac and Windows)
+
+- Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck and Mirror Wall
+  offers to install its included plugin. The separate plugin download is still available.
+- With Stream Deck support on, Mirror Wall offers plugin updates at launch when the plugin's contents have changed.
+- Add a **Scene** key to open or switch to a Mirror Wall Stage scene. The key lights up while the
+  scene is showing, and its title follows the scene's name.
+- Add **Record** and **Screenshot** keys for one phone or all phones. Record lights up while
+  recording, and Screenshot shows a check mark when the files are saved.
+
+## December 29, 2026: OBS's Spout2 plugin included (Windows)
+
+- Mirror Wall includes the free Spout2 plugin installer and offers it when you turn on a Spout feed
+  if the plugin is missing. It no longer asks when you first open the app.
+- Mirror Wall now recognizes Spout2 plugin versions 1.14 and later. The included plugin needs OBS
+  33 or later.
+
+## December 29, 2026: slots follow a change of network (Mac and Windows)
+
+- On Windows, free slots notice a new IP address and refresh together, so iPhones and Android
+  phones can connect without resetting the slots. A phone that's still connected can carry on,
+  and its slot refreshes once it disconnects.
+- On Windows, a slot whose receiver failed to start because there was no network starts again
+  when the network comes back.
+- QR codes and addresses shown on screen update within a couple of seconds on Mac and Windows.
+
+## December 29, 2026: no more errors when Windows settings change (Windows)
+
+- Changing display scaling, or other Windows settings, while Mirror Wall is open should no longer bring up
+  error boxes.
+
 ## December 24, 2026: Windows fixes for frozen pictures, the Stage and OBS feeds
 
 - If the graphics card stops decoding a phone's video and the picture can't carry on, the slot now says

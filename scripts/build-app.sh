@@ -111,6 +111,19 @@ else
     echo "         The app will look for a uxplay on the Mac it runs on instead." >&2
 fi
 
+STREAM_DECK=stream-deck/dist/MirrorWall.streamDeckPlugin
+if [ -f "$STREAM_DECK" ]; then
+    STREAM_DECK_RESOURCES="$APP/Contents/Resources/stream-deck"
+    mkdir -p "$STREAM_DECK_RESOURCES"
+    cp "$STREAM_DECK" "$STREAM_DECK_RESOURCES/"
+    unzip -p "$STREAM_DECK" com.justfortonks.mirrorwall.sdPlugin/manifest.json > "$STREAM_DECK_RESOURCES/manifest.json"
+    test -s "$STREAM_DECK_RESOURCES/manifest.json"
+    unzip -p "$STREAM_DECK" com.justfortonks.mirrorwall.sdPlugin/content.txt > "$STREAM_DECK_RESOURCES/content.txt"
+    test -s "$STREAM_DECK_RESOURCES/content.txt"
+else
+    echo "note: no $STREAM_DECK, so this app has no bundled Stream Deck plugin." >&2
+fi
+
 # The OBS feed's Syphon framework, if the app was built with it (scripts/build-syphon.sh).
 # Without Vendor/Syphon.xcframework the app is built without the OBS feed; with it, the app links
 # the framework, so one that's missing from it would stop the app opening: say so and stop here.

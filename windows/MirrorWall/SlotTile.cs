@@ -222,9 +222,22 @@ internal sealed class SlotTile : UserControl
         slot.PropertyChanged += SlotChanged;
         slot.Renderer.PropertyChanged += SlotChanged;
         store.PropertyChanged += SlotChanged;
-        timer.Tick += (_, _) => UpdateTimes();
-        Loaded += (_, _) => timer.Start();
-        Unloaded += (_, _) => timer.Stop();
+        timer.Tick += (_, _) =>
+        {
+            UpdateTimes();
+            if (DateTime.UtcNow - androidQrChecked >= TimeSpan.FromSeconds(15)) UpdateAndroidQr(androidQrWanted);
+        };
+        Loaded += (_, _) =>
+        {
+            store.Network.AddressesChanged += NetworkAddressesChanged;
+            NetworkAddressesChanged();
+            timer.Start();
+        };
+        Unloaded += (_, _) =>
+        {
+            store.Network.AddressesChanged -= NetworkAddressesChanged;
+            timer.Stop();
+        };
         Update();
     }
 
@@ -232,6 +245,7 @@ internal sealed class SlotTile : UserControl
     public void Detach()
     {
         timer.Stop();
+        store.Network.AddressesChanged -= NetworkAddressesChanged;
         slot.PropertyChanged -= SlotChanged;
         slot.Renderer.PropertyChanged -= SlotChanged;
         store.PropertyChanged -= SlotChanged;
@@ -267,6 +281,12 @@ internal sealed class SlotTile : UserControl
 
     private void SlotChanged(object? sender, PropertyChangedEventArgs e) => Update();
 
+    private void NetworkAddressesChanged()
+    {
+        androidQrChecked = DateTime.MinValue;
+        UpdateAndroidQr(androidQrWanted);
+    }
+
     /// <summary>Shows or hides the Android QR code, looking at this PC's addresses at most every 15 seconds
     /// (they rarely change, and this runs on every change to the slot).</summary>
     private void UpdateAndroidQr(bool wanted)
@@ -287,10 +307,10 @@ internal sealed class SlotTile : UserControl
         }
         androidQrContent.Visibility = Visibility.Visible;
         androidQrProblem.Visibility = Visibility.Collapsed;
-        if (DateTime.UtcNow - androidQrChecked > TimeSpan.FromSeconds(15) || androidQrLink.Length == 0)
+        if (DateTime.UtcNow - androidQrChecked >= TimeSpan.FromSeconds(15))
         {
             androidQrChecked = DateTime.UtcNow;
-            var hosts = ComputerAddress.IPv4();
+            var hosts = store.Network.DisplayAddresses;
             int port = slot.Config.CastPort;
             string link = hosts.Count == 0 ? "" : ConnectLink.Url(hosts, port, slot.Name);
             if (link != androidQrLink)

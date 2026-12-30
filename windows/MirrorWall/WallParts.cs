@@ -185,9 +185,22 @@ internal sealed class FreeSlotCard : UserControl
 
         slot.PropertyChanged += SlotChanged;
         store.PropertyChanged += SlotChanged;
-        timer.Tick += (_, _) => statusText.Text = SlotTile.StatusText(slot, DateTime.Now);
-        Loaded += (_, _) => timer.Start();
-        Unloaded += (_, _) => timer.Stop();
+        timer.Tick += (_, _) =>
+        {
+            statusText.Text = SlotTile.StatusText(slot, DateTime.Now);
+            if (DateTime.UtcNow - qrChecked >= TimeSpan.FromSeconds(15)) UpdateAndroidQr();
+        };
+        Loaded += (_, _) =>
+        {
+            store.Network.AddressesChanged += NetworkAddressesChanged;
+            NetworkAddressesChanged();
+            timer.Start();
+        };
+        Unloaded += (_, _) =>
+        {
+            store.Network.AddressesChanged -= NetworkAddressesChanged;
+            timer.Stop();
+        };
         Update();
     }
 
@@ -195,6 +208,7 @@ internal sealed class FreeSlotCard : UserControl
     public void Detach()
     {
         timer.Stop();
+        store.Network.AddressesChanged -= NetworkAddressesChanged;
         slot.PropertyChanged -= SlotChanged;
         store.PropertyChanged -= SlotChanged;
     }
@@ -203,14 +217,24 @@ internal sealed class FreeSlotCard : UserControl
 
     private void SlotChanged(object? sender, PropertyChangedEventArgs e) => Update();
 
+    private void NetworkAddressesChanged()
+    {
+        qrChecked = DateTime.MinValue;
+        UpdateAndroidQr();
+    }
+
     private void Update()
     {
         Themes.PaintStatusDot(dot, slot.State, slot.IsPictureStuck);
         nameText.Text = slot.Name;
         statusText.Text = SlotTile.StatusText(slot, DateTime.Now);
-        bool canTake = slot.State is SlotState.Waiting or SlotState.Disconnected;
-        howTo.Visibility = canTake ? Visibility.Visible : Visibility.Collapsed;
-        bool wantsQr = canTake && store.ShowsAndroidQr;
+        howTo.Visibility = slot.State is SlotState.Waiting or SlotState.Disconnected ? Visibility.Visible : Visibility.Collapsed;
+        UpdateAndroidQr();
+    }
+
+    private void UpdateAndroidQr()
+    {
+        bool wantsQr = store.ShowsAndroidQr && slot.State is SlotState.Waiting or SlotState.Disconnected;
         if (wantsQr && slot.AndroidProblem is { } problem)
         {
             qr.Visibility = address.Visibility = Visibility.Collapsed;
@@ -219,10 +243,10 @@ internal sealed class FreeSlotCard : UserControl
             return;
         }
         androidProblem.Visibility = Visibility.Collapsed;
-        if (wantsQr && (DateTime.UtcNow - qrChecked > TimeSpan.FromSeconds(15) || qrLink.Length == 0))
+        if (wantsQr && DateTime.UtcNow - qrChecked >= TimeSpan.FromSeconds(15))
         {
             qrChecked = DateTime.UtcNow;
-            var hosts = ComputerAddress.IPv4();
+            var hosts = store.Network.DisplayAddresses;
             int port = slot.Config.CastPort;
             string link = hosts.Count == 0 ? "" : ConnectLink.Url(hosts, port, slot.Name);
             if (link != qrLink)
