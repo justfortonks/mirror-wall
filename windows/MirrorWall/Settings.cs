@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using MirrorWall.Core;
 
 namespace MirrorWall;
@@ -72,6 +73,9 @@ internal sealed class Settings
     public StageArrangement? StageArrangement { get; set; }
     /// <summary>The Stage's scenes, in the order of their buttons.</summary>
     public List<SavedStageLayout>? StageScenes { get; set; }
+    /// <summary>Names the person gave their cameras, by device ID.</summary>
+    [JsonConverter(typeof(CameraNamesConverter))]
+    public Dictionary<string, string>? StageCameraNames { get; set; }
     /// <summary>The scene the Stage is showing, if any.</summary>
     public Guid? StageCurrentScene { get; set; }
     /// <summary>What's behind the pictures in scenes that don't have their own background; null for plain black.</summary>
@@ -142,6 +146,25 @@ internal sealed class Settings
     private static readonly JsonSerializerOptions Options = new() { WriteIndented = true };
 
     public static Settings Current { get; } = Load();
+
+    // A damaged camera name shouldn't discard the rest of the settings.
+    private sealed class CameraNamesConverter : JsonConverter<Dictionary<string, string>>
+    {
+        public override Dictionary<string, string>? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            if (document.RootElement.ValueKind != JsonValueKind.Object) return null;
+            var names = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var entry in document.RootElement.EnumerateObject())
+            {
+                if (entry.Value.ValueKind == JsonValueKind.String && entry.Value.GetString() is { } name) names.TryAdd(entry.Name, name);
+            }
+            return names;
+        }
+
+        public override void Write(Utf8JsonWriter writer, Dictionary<string, string> value, JsonSerializerOptions options) =>
+            JsonSerializer.Serialize(writer, value, options);
+    }
 
     private static Settings Load()
     {

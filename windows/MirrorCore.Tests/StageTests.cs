@@ -603,6 +603,93 @@ public class StageModelTests
     }
 
     [Fact]
+    public void CameraRenameAndResetReachEverySceneWithoutChangingTheLockedArrangement()
+    {
+        var model = NewModel(new FakeStageHost());
+        var camera = model.AddItem(StageSourceKind.Camera, "CAM", "Brio");
+        model.AddItem(StageSourceKind.Camera, "cam", "Brio");
+        var window = model.AddItem(StageSourceKind.Window, "CAM", "Window");
+        model.RenameItem(window.Id, "Notes");
+        model.CreateScene("First");
+        model.SetLocked(true);
+        model.CreateScene("Second");
+        model.CreateScene("Third");
+        model.SetLocked(true);
+
+        model.RenameItem(camera.Id, "  Desk camera  ");
+
+        Assert.True(model.IsLocked);
+        Assert.False(model.DiffersFromLockedScene);
+        Assert.Equal("Desk camera", model.CameraNames["cam"]);
+        foreach (var arrangement in model.Scenes.Select(scene => scene.Arrangement).Prepend(model.Arrangement))
+        {
+            Assert.Equal(["Desk camera", "Desk camera", "Notes"], arrangement.Items.Select(item => item.Name));
+            Assert.Equal("Brio", arrangement.Items[0].Label);
+        }
+
+        model.RenameCamera("Cam", " \t ");
+        Assert.Empty(model.CameraNames);
+        Assert.False(model.DiffersFromLockedScene);
+        foreach (var arrangement in model.Scenes.Select(scene => scene.Arrangement).Prepend(model.Arrangement))
+            Assert.Equal([null, null, "Notes"], arrangement.Items.Select(item => item.Name));
+
+        model.RenameCamera("Cam", "Desk");
+        model.RenameCamera("CAM", null);
+        Assert.Empty(model.CameraNames);
+        Assert.Null(model.Arrangement.Items[0].Name);
+    }
+
+    [Fact]
+    public void AddingAndChangingCameraSourcesUsesTheNewDevicesSavedName()
+    {
+        var model = new StageModel(new StageArrangement(), null, null, null,
+            new Dictionary<string, string> { ["CAM1"] = "Desk", ["cam2"] = "Door" });
+        var camera = model.AddItem(StageSourceKind.Camera, "cam1", "Brio");
+        Assert.Equal("Desk", camera.Name);
+        Assert.Equal("Brio", camera.Label);
+
+        Assert.Equal("cam1", model.ChangeSource(camera.Id, "CAM2", "Brio 2"));
+        Assert.Equal("Door", model.Arrangement.Items[0].Name);
+        Assert.Equal("Brio 2", model.Arrangement.Items[0].Label);
+
+        model.ChangeSource(camera.Id, "cam3", "Brio 3");
+        Assert.Null(model.Arrangement.Items[0].Name);
+        Assert.Equal("Brio 3", model.Arrangement.Items[0].DisplayName);
+    }
+
+    [Fact]
+    public void LegacyCameraNamesMigrateInOrderAndOnlyFillUnnamedItems()
+    {
+        var camera = StageItem.Create(StageSourceKind.Camera, "CAM", "Brio");
+        var other = StageItem.Create(StageSourceKind.Camera, "other", "Brio");
+        var saved = StageItem.Create(StageSourceKind.Camera, "saved", "Brio");
+        var window = StageItem.Create(StageSourceKind.Window, "window", "Notes") with { Name = "My notes" };
+        var arrangement = new StageArrangement { Items = [camera with { Name = " From the Stage " }, other, saved, window] };
+        var first = new SavedStageLayout(Guid.NewGuid(), "First", new StageArrangement
+        {
+            Items = [camera with { Key = "cam", Name = "Old scene name" }, other with { Name = "From the first scene" }, saved, window]
+        }, Locked: true);
+        var second = new SavedStageLayout(Guid.NewGuid(), "Second", new StageArrangement
+        {
+            Items = [camera, other with { Name = "From the second scene" }, saved with { Name = "Old saved name" }]
+        });
+        var model = new StageModel(arrangement, [first, second], first.Id, null,
+            new Dictionary<string, string> { ["SAVED"] = "Already saved" });
+        int saves = 0;
+        model.StateChanged += () => saves++;
+        model.Attach(new FakeStageHost());
+
+        Assert.Equal(1, saves);
+        Assert.Equal("From the Stage", model.CameraNames["cam"]);
+        Assert.Equal("From the first scene", model.CameraNames["OTHER"]);
+        Assert.False(model.CameraNames.ContainsKey("window"));
+        Assert.Equal([" From the Stage ", "From the first scene", "Already saved", "My notes"], model.Arrangement.Items.Select(item => item.Name));
+        Assert.Equal(["Old scene name", "From the first scene", "Already saved", "My notes"], model.Scenes[0].Arrangement.Items.Select(item => item.Name));
+        Assert.Equal(["From the Stage", "From the second scene", "Old saved name"], model.Scenes[1].Arrangement.Items.Select(item => item.Name));
+        Assert.False(model.DiffersFromLockedScene);
+    }
+
+    [Fact]
     public void StateChangesAreAnnounced()
     {
         var model = NewModel(new FakeStageHost("1"));

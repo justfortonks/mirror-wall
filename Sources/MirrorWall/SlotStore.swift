@@ -490,17 +490,20 @@ final class SlotStore: ObservableObject {
 
     var canAddSlot: Bool { slots.count < Self.maxSlots }
 
-    func addSlot() {
-        guard canAddSlot else { return }
+    @discardableResult
+    func addSlot(name: String? = nil) -> Slot? {
+        guard canAddSlot else { return nil }
         let used = Set(slots.map(\.id))
-        guard let id = (1...Self.maxSlots).first(where: { !used.contains($0) }) else { return }
-        let slot = Slot(config: SlotConfig(id: id, name: SlotConfig.defaultName(for: id, computerName: Self.computerName)))
+        guard let id = (1...Self.maxSlots).first(where: { !used.contains($0) }) else { return nil }
+        let tidy = name.map(SlotConfig.tidyName) ?? ""
+        let slot = Slot(config: SlotConfig(id: id, name: tidy.isEmpty ? SlotConfig.defaultName(for: id, computerName: Self.computerName) : tidy))
         watch(slot)
         slots.append(slot)
         slots.sort { $0.id < $1.id }
         if let uxplayURL { slot.start(uxplay: uxplayURL) }
         save()
         updateWindowTitles()
+        return slot
     }
 
     func remove(_ slot: Slot) {

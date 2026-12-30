@@ -3,6 +3,7 @@ import AVFoundation
 import Combine
 import CoreMedia
 import CoreVideo
+import IOKit
 import IOSurface
 import MirrorCore
 import ScreenCaptureKit
@@ -476,7 +477,6 @@ final class StageCameraSource: ObservableObject {
     }
 
     let deviceID: String
-    @Published private(set) var name: String
     @Published private(set) var status = Status.starting
     /// The picture's size in pixels, once the camera is running.
     @Published private(set) var pixelSize = CGSize.zero
@@ -487,9 +487,8 @@ final class StageCameraSource: ObservableObject {
     private var startingID: UUID?
     private var failureWatcher: AnyCancellable?
 
-    init(deviceID: String, name: String) {
+    init(deviceID: String) {
         self.deviceID = deviceID
-        self.name = name
         failureWatcher = NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification, object: session)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
@@ -509,9 +508,48 @@ final class StageCameraSource: ObservableObject {
         ).devices
     }
 
+    static func connectedIdentities() -> [CameraNames.ConnectedCamera] {
+        // AVFoundation's USB ID packs the location (port), vendor and product in that order.
+        let ids = devices().map { device in
+            let id = device.uniqueID
+            return (id: id, usbID: id.hasPrefix("0x") ? UInt64(id.dropFirst(2), radix: 16) : nil)
+        }
+        let usbIDs = Set(ids.compactMap(\.usbID))
+        var identities: [UInt64: String] = [:]
+        var iterator: io_iterator_t = 0
+        if !usbIDs.isEmpty,
+           IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS {
+            defer { IOObjectRelease(iterator) }
+            while case let service = IOIteratorNext(iterator), service != 0 {
+                defer { IOObjectRelease(service) }
+                func property(_ key: String) -> Any? {
+                    IORegistryEntryCreateCFProperty(service, key as CFString, kCFAllocatorDefault, 0)?.takeRetainedValue()
+                }
+                guard let location = (property("locationID") as? NSNumber)?.uint32Value,
+                      let vendor = (property("idVendor") as? NSNumber)?.uint16Value,
+                      let product = (property("idProduct") as? NSNumber)?.uint16Value else { continue }
+                let usbID = UInt64(location) << 32 | UInt64(vendor) << 16 | UInt64(product)
+                guard usbIDs.contains(usbID) else { continue }
+                for key in ["USB Serial Number", "kUSBSerialNumberString"] {
+                    if let serial = (property(key) as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !serial.isEmpty {
+                        identities[usbID] = String(format: "%04x:%04x:", UInt32(vendor), UInt32(product)) + serial.lowercased()
+                        break
+                    }
+                }
+            }
+        }
+        return ids.map { device in
+            (id: device.id, identity: device.usbID.flatMap { identities[$0] })
+        }
+    }
+
     func start() {
         if wantsRunning, status == .live || startingID != nil { return }
         wantsRunning = true
+        if deviceID.hasPrefix(CameraNames.missingIDPrefix) {
+            status = .notFound
+            return
+        }
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
             run()
@@ -554,7 +592,6 @@ final class StageCameraSource: ObservableObject {
             status = .notFound
             return
         }
-        name = device.localizedName
         let input: AVCaptureDeviceInput
         do {
             input = try AVCaptureDeviceInput(device: device)

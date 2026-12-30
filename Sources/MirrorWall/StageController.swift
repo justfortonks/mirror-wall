@@ -25,6 +25,7 @@ final class StageController: ObservableObject {
     @Published var selectedID: UUID?
     /// Counts cameras being plugged in and out, so menus that list them are drawn again.
     @Published private(set) var deviceRevision = 0
+    @Published private var cameraNames = CameraNames()
     /// The control bar is in a floating window of its own instead of on the Stage, so people
     /// watching the Stage don't see it.
     @Published private(set) var controlsPoppedOut: Bool
@@ -66,6 +67,7 @@ final class StageController: ObservableObject {
     private static let standbyPictureKey = "stageStandbyPicture"
     private static let backgroundKey = "stageBackground"
     private static let windowMemoryKey = "stageWindowMemory"
+    private static let cameraNamesKey = "stageCameraNames"
     private var backgroundImages: [String: NSImage] = [:]
     /// Where Mirror Wall before layouts kept the automatic layout.
     private static let legacyLayoutKey = "stageLayout"
@@ -84,6 +86,17 @@ final class StageController: ObservableObject {
         standbyPicture = defaults.string(forKey: Self.standbyPictureKey)
         defaultBackground = defaults.data(forKey: Self.backgroundKey).flatMap { try? JSONDecoder().decode(StageBackground.self, from: $0) }
         windowMemory = defaults.data(forKey: Self.windowMemoryKey).flatMap { try? JSONDecoder().decode([String: RememberedWindow].self, from: $0) } ?? [:]
+        let loadedNames = defaults.data(forKey: Self.cameraNamesKey).flatMap { try? JSONDecoder().decode(CameraNames.self, from: $0) } ?? CameraNames()
+        var migratedNames = loadedNames
+        var migratedArrangement = arrangement
+        var migratedLayouts = savedLayouts
+        migratedNames.migrate(arrangement: &migratedArrangement, scenes: &migratedLayouts)
+        cameraNames = migratedNames
+        if migratedNames != loadedNames || migratedArrangement != arrangement || migratedLayouts != savedLayouts {
+            arrangement = migratedArrangement
+            savedLayouts = migratedLayouts
+            persistCameraNames()
+        }
         // Back from System Settings, where Screen Recording access may have been given.
         NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.becameActive() }
@@ -98,6 +111,7 @@ final class StageController: ObservableObject {
     /// Starts following the slots, which decide which phones are on the Stage.
     func attach(_ store: SlotStore) {
         self.store = store
+        followCameraNames()
         // Deferred to the next turn of the main queue, because @Published sends before the
         // property changes.
         slotsWatcher = store.$slots
@@ -168,12 +182,16 @@ final class StageController: ObservableObject {
             if let index = items.firstIndex(where: { $0.kind == .phone && $0.key == key }) {
                 if items[index].label != slot.name {
                     items[index].label = slot.name
+                    items[index].name = nil
                     changed = true
                 }
             } else if let parked = parkedPhones.removeValue(forKey: key) {
                 // Back where it was.
                 var item = parked.item
-                item.label = slot.name
+                if item.label != slot.name {
+                    item.label = slot.name
+                    item.name = nil
+                }
                 if arrangement.isFree, item.frame == nil { item.frame = stageDefaultFrame(index: items.count) }
                 items.insert(item, at: min(parked.index, items.count))
                 changed = true
@@ -357,7 +375,7 @@ final class StageController: ObservableObject {
     /// hidden for now, say), so choosing the scene again puts it back.
     var differsFromLockedScene: Bool {
         guard let current = currentLayout, current.isLocked else { return false }
-        return current.arrangement != arrangement
+        return !current.arrangement.matchesIgnoringCameraNames(arrangement)
     }
 
     func select(_ id: UUID?) {
@@ -443,21 +461,8 @@ final class StageController: ObservableObject {
         let elsewhere = Set(savedLayouts.filter { $0.id != currentLayoutID || $0.isLocked }
             .flatMap(\.arrangement.items).filter { $0.kind == .window }.map(\.key))
         let remembered = picked.remembered
-        let candidate = picked.windowID.flatMap { id in
-            remembered.map { WindowCandidate(id: String(id), program: $0.program, title: picked.title ?? "") }
-        }
-        var needsCatalog = false
-        let key = WindowFeedName.choose(WindowFeedName.make(app: picked.appName, title: picked.title), here: here, elsewhere: elsewhere) { key in
-            if let source = windowSources[key], source.windowExists {
-                return source.windowID != nil && source.windowID == picked.windowID
-            }
-            guard let candidate, let memory = windowMemory[key], WindowMatcher.isStrongMatch(memory, candidate) else { return false }
-            guard let open else {
-                needsCatalog = true
-                return false
-            }
-            return WindowMatcher.isOnlyStrongMatch(memory, picked: candidate, in: open)
-        }
+        let filling = index.map { arrangement.items[$0].key.hasPrefix(ScenePreset.unassignedSourcePrefix) } ?? false
+        let (key, needsCatalog) = windowKey(for: picked, here: here, elsewhere: elsewhere, open: open, reuseCapture: filling)
         if needsCatalog, !elsewhere.contains(key), MacWindowCatalog.hasAccess {
             // The arrangement and its sources may change while macOS lists windows. Choose again
             // against the current state before installing the pick.
@@ -473,23 +478,57 @@ final class StageController: ObservableObject {
         } else if !elsewhere.contains(key) {
             windowMemory[key] = nil
         }
-        let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
         var items = arrangement.items
         let id: UUID
         if let index {
             id = items[index].id
-            items[index].key = key
-            items[index].label = key
+            if let updated = fillUnassignedSource(items[index], key: key, label: key) {
+                items = updated
+            } else {
+                items[index].key = key
+                items[index].label = key
+            }
         } else {
             let item = StageItem(kind: .window, key: key, label: key, frame: newFrame())
             id = item.id
             items.append(item)
         }
-        attach(source: source, key: key)
+        if !filling || !hasWindowCapture(key, for: picked) {
+            let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
+            attach(source: source, key: key)
+        }
         arrangement.items = items
         selectedID = id
         persist()
         reconcileSources()
+    }
+
+    private func hasWindowCapture(_ key: String, for picked: PickedMacWindow) -> Bool {
+        guard let id = picked.windowID, let source = windowSources[key] else { return false }
+        return source.windowID == id && source.windowExists
+    }
+
+    private func windowKey(for picked: PickedMacWindow, here: Set<String>, elsewhere: Set<String>,
+                           open: [WindowCandidate]?, reuseCapture: Bool) -> (key: String, needsCatalog: Bool) {
+        if reuseCapture, let key = windowSources.keys.first(where: { !here.contains($0) && hasWindowCapture($0, for: picked) }) {
+            return (key, false)
+        }
+        let candidate = picked.windowID.flatMap { id in
+            picked.remembered.map { WindowCandidate(id: String(id), program: $0.program, title: picked.title ?? "") }
+        }
+        var needsCatalog = false
+        let key = WindowFeedName.choose(WindowFeedName.make(app: picked.appName, title: picked.title), here: here, elsewhere: elsewhere) { key in
+            if let source = windowSources[key], source.windowExists {
+                return source.windowID != nil && source.windowID == picked.windowID
+            }
+            guard let candidate, let memory = windowMemory[key], WindowMatcher.isStrongMatch(memory, candidate) else { return false }
+            guard let open else {
+                needsCatalog = true
+                return false
+            }
+            return WindowMatcher.isOnlyStrongMatch(memory, picked: candidate, in: open)
+        }
+        return (key, needsCatalog)
     }
 
     /// Takes a window's capture into use for an item, replacing any it had.
@@ -552,7 +591,8 @@ final class StageController: ObservableObject {
 
     /// Puts a camera on the Stage.
     func addCamera(_ device: AVCaptureDevice) {
-        let item = StageItem(kind: .camera, key: device.uniqueID, label: device.localizedName, frame: newFrame())
+        let item = StageItem(kind: .camera, key: device.uniqueID, label: device.localizedName, frame: newFrame(),
+                             name: cameraNames.name(for: device.uniqueID))
         arrangement.items.append(item)
         selectedID = item.id
         reconcileSources()
@@ -561,10 +601,58 @@ final class StageController: ObservableObject {
 
     func chooseCamera(_ device: AVCaptureDevice, for item: StageItem) {
         guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
-        arrangement.items[index].key = device.uniqueID
-        arrangement.items[index].label = device.localizedName
+        let name = cameraName(for: device.uniqueID)
+        if let updated = fillUnassignedSource(arrangement.items[index], key: device.uniqueID, label: device.localizedName, cameraName: name) {
+            arrangement.items = updated
+        } else {
+            arrangement.items[index].key = device.uniqueID
+            arrangement.items[index].label = device.localizedName
+            arrangement.items[index].name = name
+        }
         reconcileSources()
         persist()
+    }
+
+    private func fillUnassignedSource(_ item: StageItem, key: String, label: String, cameraName: String? = nil) -> [StageItem]? {
+        guard let updated = ScenePreset.fillUnassignedSource(kind: item.kind, oldKey: item.key, key: key, label: label,
+                                                             cameraName: cameraName, arrangement: arrangement,
+                                                             scenes: savedLayouts) else { return nil }
+        if updated.scenes != savedLayouts {
+            savedLayouts = updated.scenes
+            persistSavedLayouts()
+        }
+        return updated.arrangement.items
+    }
+
+    func cameraName(for id: String) -> String? {
+        cameraNames.name(for: id)
+    }
+
+    func cameraDisplayName(_ device: AVCaptureDevice) -> String {
+        cameraName(for: device.uniqueID) ?? device.localizedName
+    }
+
+    func promptRenameCamera(_ device: AVCaptureDevice) {
+        guard let name = askCameraName(initial: cameraDisplayName(device)), device.isConnected else { return }
+        renameCamera(device.uniqueID, to: name)
+    }
+
+    private func askCameraName(initial: String) -> String? {
+        StagePrompt.ask(title: "Rename this camera", message: "This name stays with the camera in every scene.",
+                        initial: initial, button: "Rename", allowBlank: true)
+    }
+
+    private func renameCamera(_ key: String, to name: String?, followsItem: Bool = false) {
+        let unassigned = key.hasPrefix(ScenePreset.unassignedSourcePrefix)
+        let connected = unassigned ? [] : StageCameraSource.connectedIdentities()
+        let moves = unassigned ? [:] : followCameraNames(connected: connected)
+        let key = followsItem ? moves[key] ?? key : key
+        let savedName = cameraNames.rename(key, to: name, connected: connected)
+        arrangement.nameCamera(key, to: savedName)
+        for index in savedLayouts.indices {
+            savedLayouts[index].arrangement.nameCamera(key, to: savedName)
+        }
+        persistCameraNames()
     }
 
     /// Shows or hides a picture, keeping its place in the scene (the control bar's chips).
@@ -602,14 +690,20 @@ final class StageController: ObservableObject {
     /// Gives a window or camera on the Stage a name of its own, or (nil) takes it back to its own.
     func rename(_ item: StageItem, to name: String?) {
         guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
+        if item.kind == .camera {
+            renameCamera(arrangement.items[index].key, to: name, followsItem: true)
+            return
+        }
         let given = name?.trimmingCharacters(in: .whitespacesAndNewlines)
         arrangement.items[index].name = (given?.isEmpty ?? true) ? nil : given
         persist()
     }
 
     func promptRename(_ item: StageItem) {
-        let what = item.kind == .camera ? "camera" : "window"
-        guard let name = StagePrompt.ask(title: "Rename this \(what)", message: "A short name for its chip and its place on the Stage.", initial: item.displayName, button: "Rename") else { return }
+        let name = item.kind == .camera
+            ? askCameraName(initial: item.displayName)
+            : StagePrompt.ask(title: "Rename this window", message: "A short name for its chip and its place on the Stage.", initial: item.displayName, button: "Rename")
+        guard let name else { return }
         rename(item, to: name)
     }
 
@@ -651,8 +745,7 @@ final class StageController: ObservableObject {
         // A hidden camera is let go, so its light goes off.
         let cameraKeys = Set(arrangement.items.filter { $0.kind == .camera && !$0.isHidden }.map(\.key))
         for key in cameraKeys where cameraSources[key] == nil {
-            let label = arrangement.items.first { $0.kind == .camera && $0.key == key }?.label ?? "Camera"
-            let source = StageCameraSource(deviceID: key, name: label)
+            let source = StageCameraSource(deviceID: key)
             cameraSources[key] = source
             watch(source: source, as: "camera " + key)
         }
@@ -808,6 +901,7 @@ final class StageController: ObservableObject {
 
     /// The Stage window opened: cameras and windows start.
     func resume() {
+        followCameraNames()
         isVisible = true
         reconcileSources()
     }
@@ -822,6 +916,7 @@ final class StageController: ObservableObject {
     }
 
     private func camerasChanged() {
+        followCameraNames()
         deviceRevision += 1
         for source in cameraSources.values { source.devicesChanged() }
     }
@@ -832,7 +927,74 @@ final class StageController: ObservableObject {
         return StageCameraSource.devices()
     }
 
+    @discardableResult
+    private func followCameraNames(connected: [CameraNames.ConnectedCamera]? = nil) -> [String: String] {
+        guard cameraNames.hasIdentities else { return [:] }
+        var updated = cameraNames
+        let moves = updated.follow(connected: connected ?? StageCameraSource.connectedIdentities())
+        guard updated != cameraNames else { return [:] }
+        cameraNames = updated
+        if !moves.isEmpty {
+            updated.apply(moves, to: &arrangement)
+            for index in savedLayouts.indices { updated.apply(moves, to: &savedLayouts[index].arrangement) }
+            for key in Set(moves.keys).union(moves.values) {
+                cameraSources.removeValue(forKey: key)?.stop()
+                sourceWatchers["camera " + key] = nil
+            }
+        }
+        persistCameraNames()
+        if !moves.isEmpty { reconcileSources() }
+        return moves
+    }
+
     // MARK: - Scenes
+
+    func exportScenes() {
+        ScenePresetPanel.exportScenes { imageData in
+            let scenes = savedLayouts.isEmpty ? [SavedStageLayout(name: "Stage", arrangement: arrangement)] : savedLayouts
+            return ScenePreset.export(scenes: scenes, defaultBackground: defaultBackground, slots: store?.slots.map(\.config) ?? [],
+                                      windowMemory: windowMemory, imageData: imageData)
+        }
+    }
+
+    func importScenes() {
+        guard let store else { return }
+        ScenePresetPanel.importScenes(stage: self, store: store)
+    }
+
+    func appendImportedScenes(_ preset: ScenePreset, phones: [String: Int], slots: [SlotConfig],
+                              windows: [String: MacOpenWindow], open: [WindowCandidate],
+                              cameras: [String: ScenePreset.ResolvedSource], images: [String: String]) {
+        let items = arrangement.items + savedLayouts.flatMap(\.arrangement.items)
+        let taken = Set(items.map(\.key)).union(windowMemory.keys).union(windowSources.keys).union(cameraSources.keys)
+        var used = Set<String>()
+        var choices: [String: ScenePreset.ResolvedSource] = [:]
+        for window in preset.windows {
+            if let picked = windows[window.id]?.picked {
+                let (key, _) = windowKey(for: picked, here: used, elsewhere: taken, open: open, reuseCapture: true)
+                windowMemory[key] = picked.remembered
+                if !hasWindowCapture(key, for: picked) {
+                    let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName,
+                                                   windowID: picked.windowID, title: picked.title)
+                    attach(source: source, key: key)
+                }
+                choices[window.id] = .chosen(key: key, label: key)
+                used.insert(key)
+            }
+        }
+        let slotNames = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0.name) })
+        var imported = preset.buildScenes(phones: phones, slotNames: slotNames, windows: choices, cameras: cameras,
+                                          images: images, hostHasDefaultBackground: defaultBackground != nil)
+        var names = savedLayouts.map(\.name)
+        for index in imported.indices {
+            imported[index].name = WindowFeedName.unique(imported[index].name, among: names)
+            names.append(imported[index].name)
+        }
+        savedLayouts.append(contentsOf: imported)
+        persistSavedLayouts()
+        persist()
+        reconcileSources()
+    }
 
     /// The scene the Stage is showing, which every change is saved into. Nil until a scene has
     /// been made.
@@ -842,9 +1004,10 @@ final class StageController: ObservableObject {
 
     /// Switches the Stage to a scene: its pictures where it put them, and its phones on the
     /// Stage (others off).
-    func apply(_ layout: SavedStageLayout) {
+    func apply(_ scene: SavedStageLayout) {
+        guard let layout = savedLayouts.first(where: { $0.id == scene.id }) else { return }
         // Choosing the scene showing again puts a locked one back as it was kept.
-        guard layout.id != currentLayoutID || (layout.isLocked && layout.arrangement != arrangement) else { return }
+        guard layout.id != currentLayoutID || (layout.isLocked && !layout.arrangement.matchesIgnoringCameraNames(arrangement)) else { return }
         arrangement = layout.arrangement
         currentLayoutID = layout.id
         selectedID = nil
@@ -998,7 +1161,7 @@ final class StageController: ObservableObject {
         return image
     }
 
-    private static func backgroundsFolder() -> URL? {
+    static func backgroundsFolder() -> URL? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let folder = support.appendingPathComponent("Mirror Wall/Stage Backgrounds", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -1030,8 +1193,18 @@ final class StageController: ObservableObject {
         windowMemory = windowMemory.filter { used.contains($0.key) }
         for key in Array(windowSources.keys) where !used.contains(key) { dropWindowSource(key) }
         saveWindowMemory()
+        persistArrangement()
+    }
+
+    private func persistArrangement() {
         if let data = try? JSONEncoder().encode(arrangement) { defaults.set(data, forKey: Self.arrangementKey) }
         if let id = currentLayoutID { defaults.set(id.uuidString, forKey: Self.currentLayoutKey) } else { defaults.removeObject(forKey: Self.currentLayoutKey) }
+    }
+
+    private func persistCameraNames() {
+        if let data = try? JSONEncoder().encode(cameraNames) { defaults.set(data, forKey: Self.cameraNamesKey) }
+        persistSavedLayouts()
+        persistArrangement()
     }
 
     private func persistSavedLayouts() {
@@ -1042,7 +1215,7 @@ final class StageController: ObservableObject {
 /// The small questions the Stage asks: a layout's name, and whether to delete one.
 @MainActor
 enum StagePrompt {
-    static func ask(title: String, message: String, initial: String, button: String) -> String? {
+    static func ask(title: String, message: String, initial: String, button: String, allowBlank: Bool = false) -> String? {
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = message
@@ -1055,7 +1228,7 @@ enum StagePrompt {
         NSApp.activate(ignoringOtherApps: true)
         guard alert.runModal() == .alertFirstButtonReturn else { return nil }
         let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return name.isEmpty ? nil : name
+        return name.isEmpty && !allowBlank ? nil : name
     }
 
     static func confirm(title: String, message: String, button: String) -> Bool {

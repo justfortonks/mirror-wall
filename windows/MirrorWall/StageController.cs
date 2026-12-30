@@ -24,7 +24,7 @@ internal sealed class StageController : IStageHost
     private readonly Settings settings = Settings.Current;
     private readonly Dispatcher dispatcher = Application.Current.Dispatcher;
     private readonly Dictionary<string, StageWindowSource> windowSources = new();
-    private readonly Dictionary<string, StageCameraSource> cameraSources = new();
+    private readonly Dictionary<string, StageCameraSource> cameraSources = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>What each window on the Stage was (program and title), by its key, so it can be found again
     /// after a launch. Kept as long as a scene or the Stage has an item with that key.</summary>
     private readonly Dictionary<string, RememberedWindow> windowMemory;
@@ -36,6 +36,7 @@ internal sealed class StageController : IStageHost
     private CancellationTokenSource? presenterWatch;
     private StagePresenterSources.Snapshot presenterSources = new([], []);
     private bool syncPending;
+    private bool importingScenes;
     /// <summary>Whether the Stage window is open, which is when cameras and window captures run.</summary>
     private bool isVisible;
 
@@ -44,7 +45,7 @@ internal sealed class StageController : IStageHost
         this.store = store;
         var arrangement = settings.StageArrangement ?? new StageArrangement { Automatic = settings.StageLayout };
         Model = new StageModel(arrangement, settings.StageScenes, settings.StageCurrentScene, settings.StageDefaultBackground,
-            settings.StageOnStandby, settings.StageStandbyPicture);
+            settings.StageCameraNames, settings.StageOnStandby, settings.StageStandbyPicture);
         windowMemory = settings.StageWindows != null ? new Dictionary<string, RememberedWindow>(settings.StageWindows) : new();
     }
 
@@ -159,11 +160,17 @@ internal sealed class StageController : IStageHost
     // MARK: Adding and removing
 
     /// <summary>Opens Mirror Wall's window list; the chosen window goes on the Stage.</summary>
-    public async void AddWindow(Window owner) => await PickWindowAsync(owner, null);
+    public void AddWindow(Window owner) => PickWindow(owner, null);
 
     /// <summary>Picks the window again for an item: one that wasn't found at launch, was closed, or is the
     /// wrong one.</summary>
-    public async void ChooseWindow(StageItem item, Window owner) => await PickWindowAsync(owner, item.Id);
+    public void ChooseWindow(StageItem item, Window owner) => PickWindow(owner, item.Id);
+
+    private async void PickWindow(Window owner, Guid? replacing)
+    {
+        try { await PickWindowAsync(owner, replacing); }
+        catch (Exception error) { Debug.WriteLine($"Stage window picker: {error.Message}"); }
+    }
 
     private async Task PickWindowAsync(Window owner, Guid? replacing)
     {
@@ -184,13 +191,41 @@ internal sealed class StageController : IStageHost
         var elsewhere = Model.Scenes.Where(scene => scene.Id != Model.CurrentSceneId || scene.IsLocked)
             .SelectMany(scene => scene.Arrangement.Items).Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
         var pickedWindow = picked.Window;
+        bool filling = items.Any(item => item.Id == replacing && ScenePreset.IsUnassigned(item.Key));
+        string key = ChooseWindowKey(pickedWindow, here, elsewhere, reuseCapture: filling);
+
+        // Remembered first: the model saving what's on the Stage forgets what no item names.
+        windowMemory[key] = pickedWindow.ToRemembered();
+        if (!filling || !HasWindowCapture(key, pickedWindow))
+            AttachWindow(key, new StageWindowSource(picked.Item, key, pickedWindow));
+        if (replacing is { } id)
+            Model.ChangeSource(id, key, key);
+        else
+            Model.AddItem(StageSourceKind.Window, key, key);
+    }
+
+    private static bool SameWindow(StageWindowSource source, OpenWindow window) =>
+        source.Handle != IntPtr.Zero && source.Handle == window.Handle && source.IsScreen == window.IsScreen;
+
+    private bool HasWindowCapture(string key, OpenWindow window) =>
+        windowSources.TryGetValue(key, out var source) && SameWindow(source, window) && source.WindowExists;
+
+    private string ChooseWindowKey(OpenWindow pickedWindow, IReadOnlySet<string> here, IReadOnlySet<string> elsewhere,
+        IReadOnlyList<WindowCandidate>? open = null, bool reuseCapture = false)
+    {
+        if (reuseCapture)
+        {
+            foreach (var (savedKey, source) in windowSources)
+            {
+                if (!here.Contains(savedKey) && SameWindow(source, pickedWindow) && source.WindowExists) return savedKey;
+            }
+        }
         var candidate = pickedWindow.ToCandidate();
         bool needsCatalog = false;
-        List<WindowCandidate>? open = null;
         bool Holds(string key)
         {
             if (windowSources.TryGetValue(key, out var source) && source.WindowExists)
-                return source.Handle != IntPtr.Zero && source.Handle == pickedWindow.Handle && source.IsScreen == pickedWindow.IsScreen;
+                return SameWindow(source, pickedWindow);
             if (!windowMemory.TryGetValue(key, out var memory) || !WindowMatcher.IsStrongMatch(memory, candidate)) return false;
             if (open == null)
             {
@@ -216,13 +251,7 @@ internal sealed class StageController : IStageHost
             }
         }
 
-        // Remembered first: the model saving what's on the Stage forgets what no item names.
-        windowMemory[key] = pickedWindow.ToRemembered();
-        AttachWindow(key, new StageWindowSource(picked.Item, key, pickedWindow));
-        if (replacing is { } id)
-            Model.ChangeSource(id, key, key);
-        else
-            Model.AddItem(StageSourceKind.Window, key, key);
+        return key;
     }
 
     /// <summary>Takes a window's capture into use for an item, replacing any it had.</summary>
@@ -274,6 +303,8 @@ internal sealed class StageController : IStageHost
 
     public void ChooseCamera(CameraDevice device, StageItem item) => Model.ChangeSource(item.Id, device.Id, device.Name);
 
+    public string CameraDisplayName(CameraDevice device) => Model.CameraNames.GetValueOrDefault(device.Id) ?? device.Name;
+
     /// <summary>Takes an item off the Stage. A phone's slot stays; it's just off the Stage.</summary>
     public void Remove(StageItem item) => Model.Remove(item.Id);
 
@@ -284,10 +315,11 @@ internal sealed class StageController : IStageHost
     private void ReconcileSources()
     {
         // A hidden camera is let go, so its light goes off.
-        var cameraKeys = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Camera && !item.IsHidden).Select(item => item.Key).ToHashSet();
+        var cameraKeys = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Camera && !item.IsHidden)
+            .Select(item => item.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (string key in cameraKeys.Where(key => !cameraSources.ContainsKey(key)))
         {
-            string label = Model.Arrangement.Items.First(item => item.Kind == StageSourceKind.Camera && item.Key == key).Label;
+            string label = Model.Arrangement.Items.First(item => item.Kind == StageSourceKind.Camera && string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
             var source = new StageCameraSource(key, label);
             source.PropertyChanged += (_, _) => Changed?.Invoke();
             cameraSources[key] = source;
@@ -557,11 +589,21 @@ internal sealed class StageController : IStageHost
     /// <summary>Asks for a name for a window or camera on the Stage, to show on its chip and its place.</summary>
     public void PromptRenameItem(Window owner, StageItem item)
     {
-        string what = item.Kind == StageSourceKind.Camera ? "camera" : "window";
-        if (StageDialogs.Ask(owner, $"Rename this {what}", "A short name for its chip and its place on the Stage.", item.DisplayName, "Rename") is { } name)
+        if (item.Kind == StageSourceKind.Camera)
+        {
+            PromptRenameCamera(owner, item.Key, item.DisplayName);
+            return;
+        }
+        if (StageDialogs.Ask(owner, "Rename this window", "A short name for its chip and its place on the Stage.", item.DisplayName, "Rename") is { } name)
         {
             Model.RenameItem(item.Id, name);
         }
+    }
+
+    public void PromptRenameCamera(Window owner, string key, string initial)
+    {
+        if (StageDialogs.Ask(owner, "Rename this camera", "This name stays with the camera in every scene.", initial, "Rename", allowBlank: true) is { } name)
+            Model.RenameCamera(key, name);
     }
 
     public void PromptRename(Window owner)
@@ -576,6 +618,50 @@ internal sealed class StageController : IStageHost
         if (!StageDialogs.Confirm(owner, $"Delete the scene “{current.Name}”?", "The Stage keeps showing what's on it now.", "Delete")) return;
         Model.DeleteScene(current.Id);
         ForgetUnusedBackgroundImages();
+    }
+
+    public void ExportScenes(Window owner) => ScenePresetWindow.Export(owner, BackgroundsFolder, imageData =>
+    {
+        var scenes = Model.Scenes.Count > 0 ? Model.Scenes : [new SavedStageLayout(Guid.NewGuid(), "Stage", Model.Arrangement)];
+        return ScenePreset.Export(scenes, Model.DefaultBackground, store.Slots.Select(slot => slot.Config).ToArray(), windowMemory, imageData);
+    });
+
+    public async void ImportScenes(Window owner)
+    {
+        if (importingScenes) return;
+        importingScenes = true;
+        try { await ScenePresetWindow.ImportAsync(owner, this, store, BackgroundsFolder); }
+        catch (Exception error) { ScenePresetWindow.ShowError(owner, "Couldn't import scenes", error.Message); }
+        finally { importingScenes = false; }
+    }
+
+    internal void AppendImportedScenes(ScenePreset preset, IReadOnlyDictionary<string, int> phones,
+        IReadOnlyDictionary<string, OpenWindow> windows, IReadOnlyList<OpenWindow> open,
+        IReadOnlyDictionary<string, ScenePreset.ResolvedSource> cameras, IReadOnlyDictionary<string, string> images)
+    {
+        var taken = Model.Arrangement.Items.Concat(Model.Scenes.SelectMany(scene => scene.Arrangement.Items))
+            .Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
+        taken.UnionWith(windowMemory.Keys);
+        taken.UnionWith(windowSources.Keys);
+        var used = new HashSet<string>();
+        var candidates = open.Select(window => window.ToCandidate()).ToArray();
+        var choices = new Dictionary<string, ScenePreset.ResolvedSource>();
+        foreach (var window in preset.Windows)
+        {
+            if (!windows.TryGetValue(window.Id, out var picked)) continue;
+            string key = ChooseWindowKey(picked, used, taken, candidates, reuseCapture: true);
+            if (!HasWindowCapture(key, picked))
+            {
+                if (WindowCatalog.CreateItem(picked) is not { } item) continue;
+                AttachWindow(key, new StageWindowSource(item, key, picked));
+            }
+            windowMemory[key] = picked.ToRemembered();
+            choices.Add(window.Id, new ScenePreset.ResolvedSource(key, key));
+            used.Add(key);
+        }
+
+        var slotNames = store.Slots.ToDictionary(slot => slot.Id, slot => slot.Name);
+        Model.AppendScenes(preset.BuildScenes(phones, slotNames, choices, cameras, images, Model.DefaultBackground != null));
     }
 
     // MARK: Background
@@ -698,6 +784,7 @@ internal sealed class StageController : IStageHost
             if (windowSources.Remove(key, out var source)) source.Stop();
         }
         settings.StageWindows = new Dictionary<string, RememberedWindow>(windowMemory);
+        settings.StageCameraNames = Model.CameraNames.Count == 0 ? null : new Dictionary<string, string>(Model.CameraNames, StringComparer.OrdinalIgnoreCase);
         settings.StageArrangement = Model.Arrangement;
         settings.StageScenes = Model.Scenes.ToList();
         settings.StageCurrentScene = Model.CurrentSceneId;
@@ -711,7 +798,7 @@ internal sealed class StageController : IStageHost
 /// <summary>The small questions the Stage asks: a scene's name, and whether to delete one.</summary>
 internal static class StageDialogs
 {
-    public static string? Ask(Window owner, string title, string message, string initial, string button)
+    public static string? Ask(Window owner, string title, string message, string initial, string button, bool allowBlank = false)
     {
         string? result = null;
         var window = new Window
@@ -730,7 +817,7 @@ internal static class StageDialogs
         ok.Click += (_, _) =>
         {
             string name = field.Text.Trim();
-            if (name.Length == 0) return;
+            if (name.Length == 0 && !allowBlank) return;
             result = name;
             window.DialogResult = true;
         };
