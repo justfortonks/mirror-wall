@@ -18,6 +18,8 @@ final class StageWindow: NSObject, NSWindowDelegate {
     /// The control bar's own window, while it's popped out of the Stage.
     private let controlsPanel: StageControlsPanel
     private var poppedOutWatcher: AnyCancellable?
+    private var menuTrackingWatcher: AnyCancellable?
+    private var trackedPopupMenus: Set<NSMenu> = []
 
     init(store: SlotStore) {
         stage = store.stage
@@ -50,6 +52,29 @@ final class StageWindow: NSObject, NSWindowDelegate {
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateControlsPanel() }
             }
+        let notifications = NotificationCenter.default
+        menuTrackingWatcher = notifications.publisher(for: NSMenu.didBeginTrackingNotification)
+            .merge(with: notifications.publisher(for: NSMenu.didEndTrackingNotification),
+                   notifications.publisher(for: NSMenu.willSendActionNotification))
+            .sink { [weak self] notification in
+                MainActor.assumeIsolated { self?.trackMenu(notification) }
+            }
+    }
+
+    private func trackMenu(_ notification: Notification) {
+        guard var menu = notification.object as? NSMenu else { return }
+        while let parent = menu.supermenu { menu = parent }
+        guard menu !== NSApp.mainMenu else { return }
+        if notification.name == NSMenu.didBeginTrackingNotification {
+            trackedPopupMenus.insert(menu)
+        } else {
+            // Once a menu sends an action, let AppKit finish dismissing it.
+            trackedPopupMenus.remove(menu)
+        }
+    }
+
+    func dismissPopupMenus() {
+        for menu in trackedPopupMenus { menu.cancelTrackingWithoutAnimation() }
     }
 
     func show() {

@@ -535,12 +535,11 @@ internal sealed class StageController : IStageHost
 
     private StageWindowReadiness WindowReadiness(Guid scene, StageItem item)
     {
+        var window = WindowSource(item);
+        if (window?.State == StageSourceState.Stopped) return StageWindowReadiness.NotOpen;
         if (presenterSources.Windows.TryGetValue((scene, item.Key), out var status)) return status;
-        if (WindowSource(item) is { } window)
-        {
-            if (window.State == StageSourceState.Stopped) return StageWindowReadiness.NotOpen;
+        if (window != null)
             return window.IsMinimized ? StageWindowReadiness.Minimized : StageWindowReadiness.Drawn;
-        }
         return windowMemory.ContainsKey(item.Key) ? StageWindowReadiness.NotOpen : StageWindowReadiness.NotChosen;
     }
 

@@ -582,7 +582,7 @@ final class StageCameraSource: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self, self.startingID == startingID else { return }
                 self.startingID = nil
-                self.status = running ? .live : .notFound
+                self.status = running && self.session.isRunning ? .live : .notFound
             }
         }
     }

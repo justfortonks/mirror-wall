@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using MirrorWall.Core;
 
 namespace MirrorWall;
@@ -27,8 +28,14 @@ internal sealed class StageMenus
     public MenuItem Standby(string? shortcut = null) =>
         Menus.Item("Standby", store.ToggleStageStandby, isChecked: Model.IsOnStandby, shortcut: shortcut);
 
-    public MenuItem PresenterView() =>
-        Menus.Item("Presenter View", () => store.SetPresenterView(!Stage.ControlsPoppedOut), isChecked: Stage.ControlsPoppedOut);
+    public void BindStandbyShortcut(Window window) =>
+        window.InputBindings.Add(new KeyBinding(new RelayCommand(store.ToggleStageStandby), Key.D1, ModifierKeys.Control | ModifierKeys.Shift));
+
+    public MenuItem PresenterView()
+    {
+        bool showing = store.StageIsOpen && Stage.ControlsPoppedOut;
+        return Menus.Item("Presenter View", () => store.SetPresenterView(!showing), isChecked: showing);
+    }
 
     public MenuItem StandbyScreen() => Menus.Submenu("Standby Screen",
     [
