@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Tries the app's video decoder (VideoDecoder.cs, compiled in here) against real FFmpeg libraries:
+  <!-- Tries the app's video decoder against real FFmpeg libraries:
        software decoding, asking for the graphics card on a PC that may have none, and the fall back from a
        card that stops working. Also checks MP4 recording with a real encoder. Needs FFmpeg 9's libraries:
        set MIRRORWALL_FFMPEG_DIR to the folder holding them (the receiver folder in CI).
@@ -14,6 +14,11 @@
     <RootNamespace>MirrorWall.Tests</RootNamespace>
   </PropertyGroup>
 
+  <PropertyGroup Condition="'$(OS)' == 'Windows_NT'">
+    <TargetFramework>net10.0-windows10.0.22000.0</TargetFramework>
+    <UseWPF>true</UseWPF>
+  </PropertyGroup>
+
   <ItemGroup>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageReference Include="xunit" Version="2.9.3" />
@@ -23,11 +28,20 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MirrorCore\MirrorCore.csproj" />
+    <None Include="streams\*" CopyToOutputDirectory="PreserveNewest" LinkBase="streams" />
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(OS)' == 'Windows_NT'">
+    <ProjectReference Include="..\MirrorWall\MirrorWall.csproj" />
+    <Using Include="System.IO" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(OS)' != 'Windows_NT'">
     <Compile Include="..\MirrorWall\VideoDecoder.cs" />
     <Compile Include="..\MirrorWall\Mp4Writer.cs" />
     <Compile Include="..\MirrorWall\GpuAdapter.cs" />
-    <None Include="streams\*" CopyToOutputDirectory="PreserveNewest" LinkBase="streams" />
-    <Using Include="Xunit" />
+    <Compile Remove="PresenterViewTests.cs" />
   </ItemGroup>
 
 </Project>

@@ -38,6 +38,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\MirrorCore\MirrorCore.csproj" />
+    <InternalsVisibleTo Include="MirrorWall.DecoderTests" />
   </ItemGroup>
 
   <ItemGroup>

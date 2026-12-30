@@ -42,7 +42,7 @@ internal sealed class BetaNotesWindow : Window
         }
     }
 
-    private BetaNotesWindow(BuildNumber build, IReadOnlyList<string> items)
+    internal BetaNotesWindow(BuildNumber build, IReadOnlyList<string> items)
     {
         Title = $"What to Test in {build.Version}";
         Width = 420;

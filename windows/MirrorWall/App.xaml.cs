@@ -5,6 +5,12 @@ namespace MirrorWall;
 
 public partial class App : Application
 {
+    private readonly bool startServices;
+
+    public App() : this(startServices: true) { }
+
+    internal App(bool startServices) => this.startServices = startServices;
+
     internal SlotStore? Store { get; private set; }
     internal TrayIcon? Tray { get; private set; }
     /// <summary>Set by <see cref="Quit"/>, so closing the wall then really quits.</summary>
@@ -20,6 +26,7 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        if (!startServices) return;
         if (!BecomeTheOnlyCopy())
         {
             Shutdown();

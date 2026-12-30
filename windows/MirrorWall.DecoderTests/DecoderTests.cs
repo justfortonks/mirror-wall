@@ -13,7 +13,7 @@ public sealed unsafe class DecoderTests
     public DecoderTests(ITestOutputHelper output)
     {
         this.output = output;
-        FFmpegLibraries.Load();
+        FFmpegFolder.Load();
     }
 
     // MARK: Streams
