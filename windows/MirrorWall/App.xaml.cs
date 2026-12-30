@@ -51,7 +51,8 @@ public partial class App : Application
         Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
         {
             AskAboutPhoneNames();
-            BetaNotesWindow.ShowIfNeeded(window);
+            // Quitting from the tray can close the question above; keep the list for the next launch.
+            if (!Quitting) BetaNotesWindow.ShowIfNeeded(window);
             if (streamDeckEnabled) Store.StreamDeckSetup.OfferLaunchUpdate();
         });
     }
