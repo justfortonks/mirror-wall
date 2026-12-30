@@ -15,7 +15,7 @@ public sealed unsafe class Mp4WriterTests
         var picture = new Picture(Side, Side, null);
         try
         {
-            using (var writer = new Mp4Writer(path, Side))
+            using (var writer = OpenWriter(path, Side))
             {
                 Assert.False(string.IsNullOrWhiteSpace(writer.EncoderDescription));
                 for (int i = 0; i < frameCount; i++)
@@ -47,7 +47,7 @@ public sealed unsafe class Mp4WriterTests
         {
             picture.Pixels.AsSpan(0, picture.Length).Clear();
             Mp4Writer.EncoderCandidate first;
-            using (var writer = new Mp4Writer(firstPath, Side))
+            using (var writer = OpenWriter(firstPath, Side))
             {
                 first = writer.Candidate;
                 writer.Write(picture, 0);
@@ -55,7 +55,7 @@ public sealed unsafe class Mp4WriterTests
             }
 
             var skipped = new HashSet<Mp4Writer.EncoderCandidate> { first };
-            using var next = new Mp4Writer(nextPath, Side, skipped);
+            using var next = OpenWriter(nextPath, Side, skipped);
             // If none of the alternatives could encode, the writer clears the list and tries all again.
             if (skipped.Count != 0) Assert.NotEqual(first, next.Candidate);
             next.Write(picture, 0);
@@ -76,13 +76,19 @@ public sealed unsafe class Mp4WriterTests
         string path = NewPath();
         try
         {
-            Assert.Throws<InvalidOperationException>(() => new Mp4Writer(path, side: 0));
+            Assert.Throws<InvalidOperationException>(() => OpenWriter(path, side: 0));
             Assert.False(File.Exists(path));
         }
         finally
         {
             File.Delete(path);
         }
+    }
+
+    private static Mp4Writer OpenWriter(string path, int side, HashSet<Mp4Writer.EncoderCandidate>? failedEncoders = null)
+    {
+        FFmpegFolder.Load();
+        return new Mp4Writer(path, side, failedEncoders);
     }
 
     private static string NewPath() => Path.Combine(Path.GetTempPath(), $"mirror-wall-{Guid.NewGuid():N}.mp4");

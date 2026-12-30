@@ -125,8 +125,11 @@ internal sealed class ReceiverProcess
 /// <summary>Where the app keeps its files.</summary>
 internal static class AppPaths
 {
+    internal static string? DataDirectoryOverride { get; set; }
+
     /// <summary>%APPDATA%\Mirror Wall: settings and standby pictures.</summary>
-    public static string Data => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mirror Wall");
+    public static string Data => DataDirectoryOverride ??
+        Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Mirror Wall");
 
     /// <summary>%LOCALAPPDATA%\Mirror Wall: GStreamer's plugin registry and the slots' logs.</summary>
     public static string Cache => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Mirror Wall");

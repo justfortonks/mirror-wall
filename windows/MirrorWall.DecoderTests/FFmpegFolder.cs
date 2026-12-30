@@ -3,6 +3,27 @@ using FFmpeg.AutoGen;
 
 namespace MirrorWall;
 
+internal static class FFmpegFolder
+{
+    public static void Load()
+    {
+#if WINDOWS
+        FFmpegLibraries.Load(FromEnvironment());
+#else
+        FFmpegLibraries.Load();
+#endif
+    }
+
+    internal static string FromEnvironment()
+    {
+        string? folder = Environment.GetEnvironmentVariable("MIRRORWALL_FFMPEG_DIR");
+        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
+            throw new InvalidOperationException("Set MIRRORWALL_FFMPEG_DIR to the folder with FFmpeg 9's libraries (avcodec-63.dll, or libavcodec.so.63).");
+        return folder;
+    }
+}
+
+#if !WINDOWS
 /// <summary>Stands in for the app's FFmpegLibraries (which reads the app's settings) in the tests.</summary>
 internal static class FFmpegLibraries
 {
@@ -12,9 +33,7 @@ internal static class FFmpegLibraries
     public static void Load()
     {
         if (loaded) return;
-        string? folder = Environment.GetEnvironmentVariable("MIRRORWALL_FFMPEG_DIR");
-        if (string.IsNullOrEmpty(folder) || !Directory.Exists(folder))
-            throw new InvalidOperationException("Set MIRRORWALL_FFMPEG_DIR to the folder with FFmpeg 9's libraries (avcodec-63.dll, or libavcodec.so.63).");
+        string folder = FFmpegFolder.FromEnvironment();
         ffmpeg.RootPath = folder;
         // As the app does, so the libraries FFmpeg's own libraries load are found in the same folder.
         if (OperatingSystem.IsWindows()) SetDllDirectory(folder);
@@ -32,3 +51,4 @@ internal static class FFmpegLibraries
         return Marshal.PtrToStringUTF8((IntPtr)buffer) ?? status.ToString();
     }
 }
+#endif

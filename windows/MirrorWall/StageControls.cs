@@ -367,7 +367,6 @@ internal sealed partial class StageControls
             : "Switch to this scene";
         var button = new Button
         {
-            Content = label,
             Foreground = current ? Brushes.Black : White(217),
             Background = current ? Brushes.White : White(20),
             BorderThickness = new Thickness(0),
@@ -378,6 +377,7 @@ internal sealed partial class StageControls
         };
         if (readiness == null)
         {
+            button.Content = label;
             text.MaxWidth = 180;
             button.ToolTip = Tip(tooltip);
             TipTiming(button);

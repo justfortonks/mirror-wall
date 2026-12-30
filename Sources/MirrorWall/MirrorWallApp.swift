@@ -226,6 +226,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // The one-time question about looking up newer iPhones' names, once the windows are up.
         DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [store, streamDeckEnabled = store.streamDeck.enabled] in
             PhoneNamesPrompt.askIfNeeded()
+            BetaNotesWindow.showIfNeeded()
             if streamDeckEnabled {
                 store.streamDeckSetup.offerLaunchUpdate { [weak store] in
                     store?.isStageOpen == false && NSApp.windows.contains { window in
@@ -362,8 +363,12 @@ enum MainWindow {
     /// SwiftUI's action for reopening the main window if it was closed; set by the menu item.
     static var open: OpenWindowAction?
 
+    static var window: NSWindow? {
+        NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true }
+    }
+
     static func show() {
-        if let window = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) {
+        if let window {
             if window.isMiniaturized { window.deminiaturize(nil) }
             window.makeKeyAndOrderFront(nil)
         } else {
@@ -374,7 +379,7 @@ enum MainWindow {
 
     /// Closes the wall without quitting (the Stage stays open).
     static func hide() {
-        NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true })?.close()
+        window?.close()
     }
 }
 

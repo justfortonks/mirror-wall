@@ -5,6 +5,10 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: what to test in betas (Mac and Windows)
+
+- A beta shows its new test checklist the first time it opens. You can leave it open while you try things.
+
 ## December 29, 2026: standby screen and Presenter View (Mac and Windows)
 
 - **Standby** covers the whole Stage with a standby screen, from the Stage's controls, the View menu or a

@@ -10,17 +10,22 @@ internal static class FFmpegLibraries
 
     /// <summary>Uses the FFmpeg that comes with the receiver (MSYS2's build), or the one beside a
     /// uxplay picked by hand.</summary>
-    public static void Load()
+    public static void Load(string? folder = null)
     {
         if (loaded) return;
-        var folders = new List<string> { Path.Combine(AppPaths.App, "receiver"), Path.Combine(AppPaths.App, "ffmpeg") };
-        if (Path.GetDirectoryName(SlotStore.LocateUxPlay(Settings.Current.UxPlayPath)) is { } uxplayFolder) folders.Add(uxplayFolder);
-        string folder = folders.FirstOrDefault(candidate => Directory.Exists(candidate) && Directory.EnumerateFiles(candidate, "avcodec-*.dll").Any())
-            ?? AppPaths.App;
+        folder ??= FindFolder();
         ffmpeg.RootPath = folder;
         // So the libraries FFmpeg's own libraries load are found in the same folder.
         SetDllDirectory(folder);
         loaded = true;
+    }
+
+    private static string FindFolder()
+    {
+        var folders = new List<string> { Path.Combine(AppPaths.App, "receiver"), Path.Combine(AppPaths.App, "ffmpeg") };
+        if (Path.GetDirectoryName(SlotStore.LocateUxPlay(Settings.Current.UxPlayPath)) is { } uxplayFolder) folders.Add(uxplayFolder);
+        return folders.FirstOrDefault(candidate => Directory.Exists(candidate) && Directory.EnumerateFiles(candidate, "avcodec-*.dll").Any())
+            ?? AppPaths.App;
     }
 
     [DllImport("kernel32", CharSet = CharSet.Unicode, SetLastError = true)]
