@@ -5,6 +5,12 @@ that build includes. When a change people will notice is merged, add a line here
 pull request: under a new `## <date>: <short title>` heading at the top, or under the top one
 if it hasn't been released yet.
 
+## December 29, 2026: name your cameras (Mac and Windows)
+
+- Name a camera from its Stage chip or Add › Camera › Rename. Its name appears in camera menus and across all scenes, including locked scenes.
+- Clear the name or choose **Use the Camera's Own Name** to reset it everywhere.
+- A USB camera with a unique serial number keeps its name when you move it to another port. A camera without a serial number keeps its name by USB port.
+
 ## December 29, 2026: control Mirror Wall from a Stream Deck (Mac and Windows)
 
 - Turn on **Enable Stream Deck Support** in Settings › Wall & Stage › Stream Deck and Mirror Wall

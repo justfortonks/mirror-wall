@@ -24,7 +24,7 @@ internal sealed class StageController : IStageHost
     private readonly Settings settings = Settings.Current;
     private readonly Dispatcher dispatcher = Application.Current.Dispatcher;
     private readonly Dictionary<string, StageWindowSource> windowSources = new();
-    private readonly Dictionary<string, StageCameraSource> cameraSources = new();
+    private readonly Dictionary<string, StageCameraSource> cameraSources = new(StringComparer.OrdinalIgnoreCase);
     /// <summary>What each window on the Stage was (program and title), by its key, so it can be found again
     /// after a launch. Kept as long as a scene or the Stage has an item with that key.</summary>
     private readonly Dictionary<string, RememberedWindow> windowMemory;
@@ -41,7 +41,7 @@ internal sealed class StageController : IStageHost
     {
         this.store = store;
         var arrangement = settings.StageArrangement ?? new StageArrangement { Automatic = settings.StageLayout };
-        Model = new StageModel(arrangement, settings.StageScenes, settings.StageCurrentScene, settings.StageDefaultBackground);
+        Model = new StageModel(arrangement, settings.StageScenes, settings.StageCurrentScene, settings.StageDefaultBackground, settings.StageCameraNames);
         windowMemory = settings.StageWindows != null ? new Dictionary<string, RememberedWindow>(settings.StageWindows) : new();
     }
 
@@ -271,6 +271,8 @@ internal sealed class StageController : IStageHost
 
     public void ChooseCamera(CameraDevice device, StageItem item) => Model.ChangeSource(item.Id, device.Id, device.Name);
 
+    public string CameraDisplayName(CameraDevice device) => Model.CameraNames.GetValueOrDefault(device.Id) ?? device.Name;
+
     /// <summary>Takes an item off the Stage. A phone's slot stays; it's just off the Stage.</summary>
     public void Remove(StageItem item) => Model.Remove(item.Id);
 
@@ -281,10 +283,11 @@ internal sealed class StageController : IStageHost
     private void ReconcileSources()
     {
         // A hidden camera is let go, so its light goes off.
-        var cameraKeys = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Camera && !item.IsHidden).Select(item => item.Key).ToHashSet();
+        var cameraKeys = Model.Arrangement.Items.Where(item => item.Kind == StageSourceKind.Camera && !item.IsHidden)
+            .Select(item => item.Key).ToHashSet(StringComparer.OrdinalIgnoreCase);
         foreach (string key in cameraKeys.Where(key => !cameraSources.ContainsKey(key)))
         {
-            string label = Model.Arrangement.Items.First(item => item.Kind == StageSourceKind.Camera && item.Key == key).Label;
+            string label = Model.Arrangement.Items.First(item => item.Kind == StageSourceKind.Camera && string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase)).Label;
             var source = new StageCameraSource(key, label);
             source.PropertyChanged += (_, _) => Changed?.Invoke();
             cameraSources[key] = source;
@@ -498,11 +501,21 @@ internal sealed class StageController : IStageHost
     /// <summary>Asks for a name for a window or camera on the Stage, to show on its chip and its place.</summary>
     public void PromptRenameItem(Window owner, StageItem item)
     {
-        string what = item.Kind == StageSourceKind.Camera ? "camera" : "window";
-        if (StageDialogs.Ask(owner, $"Rename this {what}", "A short name for its chip and its place on the Stage.", item.DisplayName, "Rename") is { } name)
+        if (item.Kind == StageSourceKind.Camera)
+        {
+            PromptRenameCamera(owner, item.Key, item.DisplayName);
+            return;
+        }
+        if (StageDialogs.Ask(owner, "Rename this window", "A short name for its chip and its place on the Stage.", item.DisplayName, "Rename") is { } name)
         {
             Model.RenameItem(item.Id, name);
         }
+    }
+
+    public void PromptRenameCamera(Window owner, string key, string initial)
+    {
+        if (StageDialogs.Ask(owner, "Rename this camera", "This name stays with the camera in every scene.", initial, "Rename", allowBlank: true) is { } name)
+            Model.RenameCamera(key, name);
     }
 
     public void PromptRename(Window owner)
@@ -631,6 +644,7 @@ internal sealed class StageController : IStageHost
             if (windowSources.Remove(key, out var source)) source.Stop();
         }
         settings.StageWindows = new Dictionary<string, RememberedWindow>(windowMemory);
+        settings.StageCameraNames = Model.CameraNames.Count == 0 ? null : new Dictionary<string, string>(Model.CameraNames, StringComparer.OrdinalIgnoreCase);
         settings.StageArrangement = Model.Arrangement;
         settings.StageScenes = Model.Scenes.ToList();
         settings.StageCurrentScene = Model.CurrentSceneId;
@@ -642,7 +656,7 @@ internal sealed class StageController : IStageHost
 /// <summary>The small questions the Stage asks: a scene's name, and whether to delete one.</summary>
 internal static class StageDialogs
 {
-    public static string? Ask(Window owner, string title, string message, string initial, string button)
+    public static string? Ask(Window owner, string title, string message, string initial, string button, bool allowBlank = false)
     {
         string? result = null;
         var window = new Window
@@ -661,7 +675,7 @@ internal static class StageDialogs
         ok.Click += (_, _) =>
         {
             string name = field.Text.Trim();
-            if (name.Length == 0) return;
+            if (name.Length == 0 && !allowBlank) return;
             result = name;
             window.DialogResult = true;
         };
