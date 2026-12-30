@@ -39,7 +39,7 @@ internal sealed class ScenePresetWindow : Window
     private bool refreshing;
 
     private ScenePresetWindow(Window owner, ScenePreset preset, IReadOnlyList<Slot> slots, int capacity,
-        IReadOnlyList<OpenWindow> windows, IReadOnlyList<CameraDevice> cameras)
+        IReadOnlyList<OpenWindow> windows, IReadOnlyList<CameraDevice> cameras, IReadOnlyDictionary<string, string> cameraNames)
     {
         this.capacity = capacity;
         Title = "Import scenes";
@@ -50,9 +50,9 @@ internal sealed class ScenePresetWindow : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
 
+        var devices = cameras.Select(camera => new ScenePreset.CameraOption(camera.Id, camera.Name, cameraNames.GetValueOrDefault(camera.Id))).ToArray();
         var suggestions = preset.Suggest(slots.Select(slot => slot.Config).ToArray(), capacity,
-            windows.Select(window => (window.ToCandidate(), window.ProgramName)).ToArray(),
-            cameras.Select(camera => (camera.Id, camera.Name)).ToArray());
+            windows.Select(window => (window.ToCandidate(), window.ProgramName)).ToArray(), devices);
 
         if (preset.Phones.Count > 0)
         {
@@ -85,7 +85,7 @@ internal sealed class ScenePresetWindow : Window
         if (rowNames.Cameras.Count > 0)
         {
             var options = new List<Choice> { Later };
-            options.AddRange(cameras.Select(camera => new Choice(camera.Name, Camera: camera)));
+            options.AddRange(cameras.Zip(ScenePreset.CameraChoiceNames(devices), (camera, name) => new Choice(name, Camera: camera)));
             AddHeading("Cameras");
             foreach (var row in rowNames.Cameras)
             {
@@ -253,7 +253,7 @@ internal sealed class ScenePresetWindow : Window
         {
             var slots = store.Slots.ToArray();
             int capacity = store.CanAddSlot ? SlotStore.MaxSlots - slots.Length : 0;
-            var remap = new ScenePresetWindow(owner, preset, slots, capacity, open, cameras);
+            var remap = new ScenePresetWindow(owner, preset, slots, capacity, open, cameras, stage.Model.CameraNames);
             if (remap.ShowDialog() != true) return;
             choices = remap.rows.ToDictionary(row => row.Id, row => row.Selected);
         }
@@ -277,7 +277,8 @@ internal sealed class ScenePresetWindow : Window
             {
                 if (choice.Camera is not { } original) continue;
                 var camera = currentCameras.FirstOrDefault(camera => camera.Id == original.Id);
-                if (camera != null) pickedCameras.Add(id, new ScenePreset.ResolvedSource(camera.Id, camera.Name));
+                if (camera != null)
+                    pickedCameras.Add(id, new ScenePreset.ResolvedSource(camera.Id, camera.Name, stage.Model.CameraNames.GetValueOrDefault(camera.Id)));
             }
         }
 

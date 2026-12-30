@@ -352,21 +352,48 @@ public extension ScenePreset {
     }
 
     func remapRowNames() -> (windows: [RemapRowName], cameras: [RemapRowName]) {
-        var firstNames: [String: String] = [:]
-        for item in scenes.lazy.flatMap(\.items) where firstNames[item.source] == nil {
-            firstNames[item.source] = Self.tidy(item.name)
-        }
-
+        let firstNames = firstItemNames()
         func rows(for sources: [(id: String, name: String)]) -> [RemapRowName] {
-            var taken: [String] = []
-            return sources.map { source in
-                let title = WindowFeedName.unique(firstNames[source.id] ?? source.name, among: taken)
-                taken.append(title)
+            let titles = Self.numberedNames(sources.map { firstNames[$0.id] ?? $0.name })
+            return zip(sources, titles).map { source, title in
                 return RemapRowName(id: source.id, title: title, toolTip: source.name)
             }
         }
 
         return (rows(for: windows.map { ($0.id, $0.app) }), rows(for: cameras.map { ($0.id, $0.name) }))
+    }
+
+    private func firstItemNames() -> [String: String] {
+        var names: [String: String] = [:]
+        for item in scenes.lazy.flatMap(\.items) where names[item.source] == nil {
+            names[item.source] = Self.tidy(item.name)
+        }
+        return names
+    }
+
+    struct CameraOption {
+        public let id: String
+        public let name: String
+        public let savedName: String?
+
+        public init(id: String, name: String, savedName: String? = nil) {
+            self.id = id
+            self.name = name
+            self.savedName = savedName
+        }
+    }
+
+    static func cameraChoiceNames(_ cameras: [CameraOption]) -> [String] {
+        numberedNames(cameras.map { $0.savedName ?? $0.name })
+    }
+
+    private static func numberedNames(_ names: [String]) -> [String] {
+        var taken: [String] = []
+        return names.map { name in
+            let title = WindowFeedName.unique(name, among: taken)
+            taken.append(title)
+            return title
+        }
     }
 
     enum PhoneChoice: Equatable {
@@ -382,7 +409,7 @@ public extension ScenePreset {
     }
 
     func suggestions(slots: [SlotConfig], newSlotCapacity: Int, windows open: [(candidate: WindowCandidate, app: String)],
-                     cameras devices: [(id: String, name: String)]) -> Suggestions {
+                     cameras devices: [CameraOption]) -> Suggestions {
         var free = slots.sorted { $0.id < $1.id }
         var phoneChoices: [String: PhoneChoice] = [:]
         for phone in phones {
@@ -425,15 +452,29 @@ public extension ScenePreset {
         }
 
         var cameraChoices: [String: String] = [:]
+        var usedCameras = Set<String>()
+        func suggestCamera(_ id: String, matching matches: [CameraOption]) {
+            guard let device = matches.first(where: { !usedCameras.contains($0.id) }) ?? matches.first else { return }
+            cameraChoices[id] = device.id
+            usedCameras.insert(device.id)
+        }
+
+        let firstNames = firstItemNames()
         for camera in cameras {
+            guard let name = firstNames[camera.id] else { continue }
+            suggestCamera(camera.id, matching: devices.filter { device in
+                device.savedName.map { Self.sameName($0, name) } ?? false
+            })
+        }
+        for camera in cameras where cameraChoices[camera.id] == nil {
             let name = SlotConfig.withoutOwner(camera.name)
-            cameraChoices[camera.id] = devices.first { Self.sameName(SlotConfig.withoutOwner($0.name), name) }?.id
+            suggestCamera(camera.id, matching: devices.filter { Self.sameName(SlotConfig.withoutOwner($0.name), name) })
         }
         return Suggestions(phones: phoneChoices, windows: windowChoices, cameras: cameraChoices)
     }
 
     enum ResolvedSource {
-        case chosen(key: String, label: String)
+        case chosen(key: String, label: String, cameraName: String? = nil)
         case later(key: String)
     }
 
@@ -449,8 +490,8 @@ public extension ScenePreset {
         func add(_ id: String, kind: StageSourceKind, name: String, choice: ResolvedSource?) {
             let resolved = choice ?? .later(key: Self.unassignedSourcePrefix + UUID().uuidString)
             switch resolved {
-            case let .chosen(key, label):
-                sources[id] = StageItem(kind: kind, key: key, label: label)
+            case let .chosen(key, label, cameraName):
+                sources[id] = StageItem(kind: kind, key: key, label: label, name: cameraName)
             case let .later(key):
                 sources[id] = StageItem(kind: kind, key: key, label: name)
             }
@@ -466,7 +507,9 @@ public extension ScenePreset {
                 guard var item = sources[entry.source],
                       item.kind != .phone || usedSlots.insert(item.key).inserted else { continue }
                 item.id = UUID()
-                if item.kind != .phone, let name = entry.name { item.name = name }
+                if item.kind == .window || (item.kind == .camera && item.key.hasPrefix(Self.unassignedSourcePrefix)) {
+                    item.name = entry.name
+                }
                 item.frame = entry.frame ?? (scene.layout == .free ? stageDefaultFrame(index: items.count) : nil)
                 item.turns = entry.turns
                 item.hidden = entry.hidden
@@ -483,7 +526,7 @@ public extension ScenePreset {
         }
     }
 
-    static func fillUnassignedSource(kind: StageSourceKind, oldKey: String, key: String, label: String,
+    static func fillUnassignedSource(kind: StageSourceKind, oldKey: String, key: String, label: String, cameraName: String? = nil,
                                      arrangement: StageArrangement, scenes: [SavedStageLayout])
         -> (arrangement: StageArrangement, scenes: [SavedStageLayout])? {
         guard kind != .phone, oldKey.hasPrefix(unassignedSourcePrefix) else { return nil }
@@ -496,6 +539,7 @@ public extension ScenePreset {
             for index in updated.items.indices where updated.items[index].kind == kind && updated.items[index].key == oldKey {
                 updated.items[index].key = key
                 updated.items[index].label = label
+                if kind == .camera { updated.items[index].name = cameraName }
             }
             return updated
         }

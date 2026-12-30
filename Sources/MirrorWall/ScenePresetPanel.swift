@@ -77,7 +77,9 @@ enum ScenePresetPanel {
 
     private static func remapSources(_ preset: ScenePreset, stage: StageController, store: SlotStore, open: [MacOpenWindow]) {
         let slots = store.slots
-        let devices = stage.cameraDevices.map { (id: $0.uniqueID, name: $0.localizedName) }
+        let devices = stage.cameraDevices.map {
+            ScenePreset.CameraOption(id: $0.uniqueID, name: $0.localizedName, savedName: stage.cameraName(for: $0.uniqueID))
+        }
         let capacity = max(0, SlotStore.maxSlots - slots.count)
         let suggestions = preset.suggestions(slots: slots.map(\.config), newSlotCapacity: capacity,
                                              windows: open.map { ($0.candidate, $0.appName) }, cameras: devices)
@@ -104,7 +106,7 @@ enum ScenePresetPanel {
         var cameras: [String: ScenePreset.ResolvedSource] = [:]
         for camera in preset.cameras {
             if let id = cameraChoices[camera.id], let device = currentCameras.first(where: { $0.uniqueID == id }) {
-                cameras[camera.id] = .chosen(key: id, label: device.localizedName)
+                cameras[camera.id] = .chosen(key: id, label: device.localizedName, cameraName: stage.cameraName(for: id))
             }
         }
 
@@ -235,7 +237,7 @@ private final class ScenePresetRemap: NSObject {
     private var rows: [Row] = []
 
     init(preset: ScenePreset, slots: [Slot], capacity: Int, windows: [MacOpenWindow],
-         cameras: [(id: String, name: String)], suggestions: ScenePreset.Suggestions) {
+         cameras: [ScenePreset.CameraOption], suggestions: ScenePreset.Suggestions) {
         self.capacity = capacity
         super.init()
         stack.orientation = .vertical
@@ -268,7 +270,8 @@ private final class ScenePresetRemap: NSObject {
         }
 
         if !names.cameras.isEmpty {
-            let options: [(String, Choice)] = [("Choose Later", .camera(nil))] + cameras.map { ($0.name, .camera($0.id)) }
+            let options: [(String, Choice)] = [("Choose Later", .camera(nil))] + zip(cameras, ScenePreset.cameraChoiceNames(cameras))
+                .map { ($1, .camera($0.id)) }
             addHeading("Cameras")
             for camera in names.cameras {
                 addRow(camera.id, name: camera.title, toolTip: camera.toolTip, options: options,

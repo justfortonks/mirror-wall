@@ -72,6 +72,8 @@ covers building, and the [Windows guide](../windows/README.md) covers what is pa
   on its picture and a warning on its chip. A window's picture has no mouse pointer unless Show Mouse
   Pointer is ticked in its menu on the Stage (it resets when Mirror Wall restarts). The Windows app is
   the same: `WindowPickerWindow.cs`.
+- **Scene files:** Scenes › Export Scenes… and Import Scenes… move a set of scenes between computers, Mac or Windows. What the file holds and leaves out is in [scene-presets.md](scene-presets.md).
+- **Stage camera names:** use a camera chip's Rename… or Add › Camera › Rename to give a camera a name across scenes. On Mac, a unique USB serial number lets the name follow the camera between ports.
 - **Slot names:** new slots are named "Mirror Wall 1 · MacBook Air": the Mac's name without its
   owner, shortened to 14 characters at a word, so two Macs' slots can be told apart on the phone
   while staying distinct from the Mac's own AirPlay receiver (which uses the Mac's full name).

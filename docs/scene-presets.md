@@ -59,7 +59,9 @@ showing. Before that, each phone, window and camera in the file is matched to on
   slot takes the phone's name. One slot can stand for only one phone.
 - Windows: the app's window if it has exactly one open, else chosen later on the Stage. A whole
   screen is never chosen for you.
-- Cameras: the camera with the same name, else chosen later on the Stage.
+- Cameras: match the item's name to a saved camera name first, then match the camera's own name,
+  preferring an unused match. A matched item uses the device's saved name if it has one, and an item
+  left for later keeps its name from the file.
 
 A window or camera left for later has a key starting "unassigned-". Choosing it on the Stage in one
 scene fills it in every scene that came with it, locked ones too.

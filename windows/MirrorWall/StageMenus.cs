@@ -30,7 +30,13 @@ internal sealed class StageMenus
         yield return Menus.Item("Window…", () => Stage.AddWindow(owner()), enabled: StageWindowSource.IsSupported);
         var cameras = new List<object>();
         if (Stage.Cameras.Count == 0) cameras.Add(Menus.Item("No cameras found", () => { }, enabled: false));
-        foreach (var device in Stage.Cameras) cameras.Add(Menus.Item(device.Name, () => Stage.AddCamera(device)));
+        foreach (var device in Stage.Cameras) cameras.Add(Menus.Item(Stage.CameraDisplayName(device), () => Stage.AddCamera(device)));
+        if (Stage.Cameras.Count > 0)
+        {
+            cameras.Add(new Separator());
+            cameras.Add(Menus.Submenu("Rename", Stage.Cameras.Select(device =>
+                Menus.Item(Stage.CameraDisplayName(device), () => Stage.PromptRenameCamera(owner(), device.Id, Stage.CameraDisplayName(device))))));
+        }
         yield return Menus.Submenu("Camera", cameras);
         var offStage = store.Slots.Where(slot => !slot.ShowsOnStage).ToList();
         if (offStage.Count > 0)
@@ -72,7 +78,8 @@ internal sealed class StageMenus
         }
         yield return new Separator();
         yield return Menus.Item("Import Scenes…", () => Stage.ImportScenes(owner()));
-        yield return Menus.Item("Export Scenes…", () => Stage.ExportScenes(owner()));
+        yield return Menus.Item("Export Scenes…", () => Stage.ExportScenes(owner()),
+            enabled: Model.Scenes.Count > 0 || Model.Arrangement.Items.Count > 0);
     }
 
     /// <summary>Switches to a scene by its ID, as it is when the click lands.</summary>
@@ -151,11 +158,14 @@ internal sealed class StageMenus
                 yield return new Separator();
                 break;
             case StageSourceKind.Camera:
-                var cameras = Stage.Cameras.Select(device => (object)Menus.Item(device.Name, () => Stage.ChooseCamera(device, item), isChecked: device.Id == item.Key)).ToList();
+                // The chip may have kept its caption even though the camera's saved name changed.
+                if (Model.Arrangement.Items.FirstOrDefault(current => current.Id == item.Id) is not { } camera) yield break;
+                var cameras = Stage.Cameras.Select(device => (object)Menus.Item(Stage.CameraDisplayName(device), () => Stage.ChooseCamera(device, camera),
+                    isChecked: string.Equals(device.Id, camera.Key, StringComparison.OrdinalIgnoreCase))).ToList();
                 if (cameras.Count == 0) cameras.Add(Menus.Item("No cameras found", () => { }, enabled: false));
                 yield return Menus.Submenu("Choose Another Camera", cameras);
-                yield return Menus.Item("Rename…", () => Stage.PromptRenameItem(owner(), item), enabled: !Model.IsLocked);
-                if (item.Name != null) yield return Menus.Item("Use the Camera's Own Name", () => Model.RenameItem(item.Id, null), enabled: !Model.IsLocked);
+                yield return Menus.Item("Rename…", () => Stage.PromptRenameItem(owner(), camera));
+                if (camera.Name != null) yield return Menus.Item("Use the Camera's Own Name", () => Model.RenameCamera(camera.Key, null));
                 yield return new Separator();
                 break;
         }

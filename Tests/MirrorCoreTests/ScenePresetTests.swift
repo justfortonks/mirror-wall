@@ -44,6 +44,7 @@ final class ScenePresetTests: XCTestCase {
         let missingSlot = StageItem(kind: .phone, key: "SECRET_SLOT_KEY", label: "SECRET_PHONE_NAME")
         let window = StageItem(kind: .window, key: "SECRET_WINDOW_KEY", label: "SECRET_WINDOW_LABEL", name: "Slides")
         let camera = StageItem(kind: .camera, key: "SECRET_CAMERA_DEVICE_ID", label: "SECRET_OWNER’s iPhone Camera", name: "Overhead")
+        let parkedCamera = StageItem(kind: .camera, key: "missing-camera:046d:085e:SERIAL123", label: "Logitech Brio", name: "Desk")
         let slots = [SlotConfig(id: 1, name: "Mirror Wall 1 · SECRET_COMPUTER", lastPhoneName: "SECRET_LAST_PHONE")]
         let memory = ["SECRET_WINDOW_KEY": RememberedWindow(program: #"C:\SECRET_PATH\slides.exe"#,
                                                             programName: "Slides App", titles: ["SECRET_WINDOW_TITLE"])]
@@ -51,7 +52,7 @@ final class ScenePresetTests: XCTestCase {
         let defaultBackground = StageBackground(color: "#0B1F3A", image: "SECRET_IMAGE_FILE")
         let scenes = [
             SavedStageLayout(name: "Intro", arrangement: StageArrangement(items: [phone, window, camera, missingSlot])),
-            SavedStageLayout(name: "Demo", arrangement: StageArrangement(items: [camera, phone, window], background: defaultBackground)),
+            SavedStageLayout(name: "Demo", arrangement: StageArrangement(items: [camera, phone, window, parkedCamera], background: defaultBackground)),
             SavedStageLayout(name: "Close", arrangement: StageArrangement(background: StageBackground(color: "#334455", image: "unreadable")))
         ]
         var requestedPictures: [String] = []
@@ -60,12 +61,15 @@ final class ScenePresetTests: XCTestCase {
             return $0 == "SECRET_IMAGE_FILE" ? image.data : nil
         }
         let data = try preset.encode()
-        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("SECRET_"))
+        let json = String(decoding: data, as: UTF8.self)
+        XCTAssertFalse(json.contains("SECRET_"))
+        XCTAssertFalse(json.contains("SERIAL123"))
         XCTAssertEqual(preset.phones.map(\.name), ["Phone 1", "Phone 2"])
         XCTAssertEqual(preset.windows, [.init(id: "window-1", app: "Slides App", program: "slides.exe")])
-        XCTAssertEqual(preset.cameras.map(\.name), ["iPhone Camera"])
+        XCTAssertEqual(preset.cameras.map(\.name), ["iPhone Camera", "Logitech Brio"])
         XCTAssertEqual(preset.scenes[0].items.map(\.name), [nil, "Slides", "Overhead", nil])
-        XCTAssertEqual(Array(preset.scenes[1].items.map(\.source)), ["camera-1", "phone-1", "window-1"])
+        XCTAssertEqual(preset.scenes[1].items.last?.name, "Desk")
+        XCTAssertEqual(Array(preset.scenes[1].items.map(\.source)), ["camera-1", "phone-1", "window-1", "camera-2"])
         XCTAssertEqual(Array(preset.scenes[0].items.prefix(3).map(\.source)), ["phone-1", "window-1", "camera-1"])
         XCTAssertEqual(requestedPictures, ["SECRET_IMAGE_FILE", "unreadable"])
         XCTAssertEqual(preset.images.count, 1)
@@ -237,9 +241,43 @@ final class ScenePresetTests: XCTestCase {
             (.init(id: "display", program: "<screen>", title: "Display"), "Screen")
         ]
         let suggestions = preset.suggestions(slots: [], newSlotCapacity: 0, windows: open,
-                                             cameras: [("device-id", "Alex’s IPHONE CAMERA")])
+                                             cameras: [.init(id: "device-id", name: "Alex’s IPHONE CAMERA")])
         XCTAssertEqual(suggestions.windows, ["byProgram": "c", "byApp": "s"])
         XCTAssertEqual(suggestions.cameras, ["camera": "device-id", "shared": "device-id"])
+    }
+
+    func testCameraSuggestionsReserveSavedNamesThenUseUnusedOwnNameMatches() {
+        let preset = ScenePreset(cameras: [
+            .init(id: "first", name: "Logitech Brio"), .init(id: "second", name: "Logitech Brio"),
+            .init(id: "named", name: "Other brand"), .init(id: "shared", name: "Logitech Brio"),
+            .init(id: "unmatched", name: "Desk")
+        ], scenes: [.init(name: "Demo", layout: .grid, items: [.init(source: "named", name: "dEsK")])])
+        let devices: [ScenePreset.CameraOption] = [
+            .init(id: "left", name: "Logitech Brio", savedName: "Desk"),
+            .init(id: "right", name: "Logitech Brio"), .init(id: "extra", name: "Logitech Brio")
+        ]
+
+        let suggestions = preset.suggestions(slots: [], newSlotCapacity: 0, windows: [], cameras: devices)
+        XCTAssertEqual(suggestions.cameras, ["first": "right", "second": "extra", "named": "left", "shared": "left"])
+        XCTAssertEqual(ScenePreset.cameraChoiceNames(devices), ["Desk", "Logitech Brio", "Logitech Brio 2"])
+    }
+
+    func testImportedMappedCamerasUseLocalNamesAndDeferredCamerasKeepFileNames() throws {
+        let preset = ScenePreset(cameras: [
+            .init(id: "named", name: "Brio"), .init(id: "unnamed", name: "Brio"), .init(id: "deferred", name: "Brio")
+        ], scenes: [.init(name: "Demo", layout: .grid, items: [
+            .init(source: "named", name: "From file"), .init(source: "unnamed", name: "From file"),
+            .init(source: "deferred", name: "From file")
+        ])])
+        let scenes = preset.buildScenes(phones: [:], slotNames: [:], windows: [:], cameras: [
+            "named": .chosen(key: "device1", label: "Local Brio", cameraName: "Local name"),
+            "unnamed": .chosen(key: "device2", label: "Another Brio")
+        ], images: [:], hostHasDefaultBackground: false)
+
+        let items = try XCTUnwrap(scenes.first).arrangement.items
+        XCTAssertEqual(items.map(\.name), ["Local name", nil, "From file"])
+        XCTAssertEqual(items.map(\.label), ["Local Brio", "Another Brio", "Brio"])
+        XCTAssertTrue(items[2].key.hasPrefix(ScenePreset.unassignedSourcePrefix))
     }
 
     func testBuildSkipsMissingPhonesDeduplicatesSlotsAndNamesDeferredSources() throws {
@@ -316,17 +354,19 @@ final class ScenePresetTests: XCTestCase {
     func testFillingACameraAllowsAnotherItemToUseTheSameDevice() throws {
         let key = ScenePreset.unassignedSourcePrefix + UUID().uuidString
         let deferred = StageItem(kind: .camera, key: key, label: "Brio", name: "Overhead")
-        let live = StageItem(kind: .camera, key: "device", label: "Logitech Brio")
-        let arrangement = StageArrangement(items: [deferred, live])
-        let locked = SavedStageLayout(name: "Both views", arrangement: arrangement, locked: true)
-        let updated = try XCTUnwrap(ScenePreset.fillUnassignedSource(kind: .camera, oldKey: key, key: live.key, label: live.label,
-                                                                    arrangement: arrangement, scenes: [locked]))
-        XCTAssertEqual(updated.arrangement.items, [
-            .init(id: deferred.id, kind: .camera, key: live.key, label: live.label, name: deferred.name),
-            live
-        ])
-        XCTAssertEqual(updated.arrangement, updated.scenes[0].arrangement)
-        XCTAssertTrue(updated.scenes[0].isLocked)
+        let other = SavedStageLayout(name: "Other view", arrangement: .init(items: [deferred]), locked: true)
+        for name in [nil, "Local name"] as [String?] {
+            let live = StageItem(kind: .camera, key: "device", label: "Logitech Brio", name: name)
+            let arrangement = StageArrangement(items: [deferred, live])
+            let locked = SavedStageLayout(name: "Both views", arrangement: arrangement, locked: true)
+            let updated = try XCTUnwrap(ScenePreset.fillUnassignedSource(kind: .camera, oldKey: key, key: live.key, label: live.label,
+                                                                        cameraName: name, arrangement: arrangement, scenes: [locked, other]))
+            let filled = StageItem(id: deferred.id, kind: .camera, key: live.key, label: live.label, name: name)
+            XCTAssertEqual(updated.arrangement.items, [filled, live])
+            XCTAssertEqual(updated.arrangement, updated.scenes[0].arrangement)
+            XCTAssertEqual(updated.scenes[1].arrangement.items, [filled])
+            XCTAssertTrue(updated.scenes.allSatisfy(\.isLocked))
+        }
     }
 
     func testRemapRowNamesUseFirstGivenNamesAndNumberDuplicatesPerSection() {
@@ -367,7 +407,7 @@ final class ScenePresetTests: XCTestCase {
         let preset = try ScenePreset.decode(exported.encode())
         let imported = try XCTUnwrap(preset.buildScenes(phones: ["phone-1": 1], slotNames: [1: "Mirror Wall 1"],
                                                        windows: ["window-1": .chosen(key: "Deck", label: "Deck")],
-                                                       cameras: ["camera-1": .chosen(key: "Camera ID", label: "Brio")],
+                                                       cameras: ["camera-1": .chosen(key: "Camera ID", label: "Brio", cameraName: "Overhead")],
                                                        images: [:], hostHasDefaultBackground: true).first)
         XCTAssertEqual(imported.name, original.name)
         XCTAssertEqual(imported.locked, original.locked)

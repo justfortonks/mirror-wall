@@ -50,6 +50,7 @@ public sealed class ScenePresetTests
         var missingSlot = Item(StageSourceKind.Phone, "SECRET_SLOT_KEY", "SECRET_PHONE_NAME");
         var window = Item(StageSourceKind.Window, "SECRET_WINDOW_KEY", "SECRET_WINDOW_LABEL", "Slides");
         var camera = Item(StageSourceKind.Camera, "SECRET_CAMERA_DEVICE_ID", "SECRET_OWNER’s iPhone Camera", "Overhead");
+        var parkedCamera = Item(StageSourceKind.Camera, "missing-camera:046d:085e:SERIAL123", "Logitech Brio", "Desk");
         var screen = Item(StageSourceKind.Window, "screen", "SECRET_DISPLAY_TITLE");
         var memory = new Dictionary<string, RememberedWindow>
         {
@@ -61,7 +62,7 @@ public sealed class ScenePresetTests
         var requested = new List<string>();
         var preset = ScenePreset.Export([
             Layout("Intro", [phone, window, camera, missingSlot, phone]),
-            Layout("Demo", [camera, phone, window, screen], background),
+            Layout("Demo", [camera, phone, window, screen, parkedCamera], background),
             Layout("Close", [], new StageBackground("#334455", "unreadable")),
         ], background, [new SlotConfig(1, "Mirror Wall 1 · SECRET_COMPUTER", "SECRET_LAST_PHONE")], memory, name =>
         {
@@ -69,14 +70,17 @@ public sealed class ScenePresetTests
             return name == "SECRET_IMAGE_FILE" ? picture.Data : null;
         });
 
-        Assert.DoesNotContain("SECRET_", Encoding.UTF8.GetString(preset.Encode()));
+        string json = Encoding.UTF8.GetString(preset.Encode());
+        Assert.DoesNotContain("SECRET_", json);
+        Assert.DoesNotContain("SERIAL123", json);
         Assert.Equal(["Phone 1", "Phone 2"], preset.Phones.Select(source => source.Name));
         Assert.Equal([new ScenePreset.Window("window-1", "Slides App", "slides.exe"),
             new ScenePreset.Window("window-2", "Screen", "<screen>")], preset.Windows);
-        Assert.Equal("iPhone Camera", Assert.Single(preset.Cameras).Name);
+        Assert.Equal(["iPhone Camera", "Logitech Brio"], preset.Cameras.Select(camera => camera.Name));
         Assert.Equal([null, "Slides", "Overhead", null], preset.Scenes[0].Items.Select(item => item.Name));
+        Assert.Equal("Desk", preset.Scenes[1].Items[^1].Name);
         Assert.Equal(["phone-1", "window-1", "camera-1", "phone-2"], preset.Scenes[0].Items.Select(item => item.Source));
-        Assert.Equal(["camera-1", "phone-1", "window-1", "window-2"], preset.Scenes[1].Items.Select(item => item.Source));
+        Assert.Equal(["camera-1", "phone-1", "window-1", "window-2", "camera-2"], preset.Scenes[1].Items.Select(item => item.Source));
         Assert.Equal(["SECRET_IMAGE_FILE", "unreadable"], requested);
         Assert.Single(preset.Images);
         Assert.Equal(new ScenePreset.Background("#0B1F3A", "image-1"), preset.Scenes[0].Background);
@@ -241,7 +245,7 @@ public sealed class ScenePresetTests
             (new WindowCandidate("c", "com.google.Chrome", "Docs"), "Chrome"), (new WindowCandidate("s", "com.example.Slides", "Deck"), "Slides"),
             (new WindowCandidate("n1", "com.apple.Notes", "One"), "Notes"), (new WindowCandidate("n2", "com.apple.Notes", "Two"), "Notes"),
             (new WindowCandidate("display", "<screen>", "Display"), "Screen"), (new WindowCandidate("e", "EDGE.EXE", "Inbox"), "Edge"),
-        ], [("device-id", "Alex’s IPHONE CAMERA")]);
+        ], [new("device-id", "Alex’s IPHONE CAMERA")]);
         Assert.Equal(3, suggestions.Windows.Count);
         Assert.Equal("c", suggestions.Windows["byProgram"]);
         Assert.Equal("s", suggestions.Windows["byApp"]);
@@ -249,6 +253,52 @@ public sealed class ScenePresetTests
         Assert.Equal(2, suggestions.Cameras.Count);
         Assert.Equal("device-id", suggestions.Cameras["camera"]);
         Assert.Equal("device-id", suggestions.Cameras["shared"]);
+    }
+
+    [Fact]
+    public void CameraSuggestionsReserveSavedNamesThenUseUnusedOwnNameMatches()
+    {
+        var preset = new ScenePreset
+        {
+            Cameras = [
+                new("first", "Logitech Brio"), new("second", "Logitech Brio"), new("named", "Other brand"),
+                new("shared", "Logitech Brio"), new("unmatched", "Desk"),
+            ],
+            Scenes = [new("Demo", "grid", [new("named", "dEsK")])],
+        };
+        var devices = new ScenePreset.CameraOption[]
+        {
+            new("left", "Logitech Brio", "Desk"), new("right", "Logitech Brio"), new("extra", "Logitech Brio"),
+        };
+
+        var suggestions = preset.Suggest([], 0, [], devices);
+        Assert.Equal(4, suggestions.Cameras.Count);
+        Assert.Equal("right", suggestions.Cameras["first"]);
+        Assert.Equal("extra", suggestions.Cameras["second"]);
+        Assert.Equal("left", suggestions.Cameras["named"]);
+        Assert.Equal("left", suggestions.Cameras["shared"]);
+        Assert.Equal(["Desk", "Logitech Brio", "Logitech Brio 2"], ScenePreset.CameraChoiceNames(devices));
+    }
+
+    [Fact]
+    public void ImportedMappedCamerasUseLocalNamesAndDeferredCamerasKeepFileNames()
+    {
+        var preset = new ScenePreset
+        {
+            Cameras = [new("named", "Brio"), new("unnamed", "Brio"), new("deferred", "Brio")],
+            Scenes = [new("Demo", "grid", [new("named", "From file"), new("unnamed", "From file"), new("deferred", "From file")])],
+        };
+        var scenes = preset.BuildScenes(new Dictionary<string, int>(), new Dictionary<int, string>(),
+            new Dictionary<string, ScenePreset.ResolvedSource>(), new Dictionary<string, ScenePreset.ResolvedSource>
+            {
+                ["named"] = new("device1", "Local Brio", "Local name"),
+                ["unnamed"] = new("device2", "Another Brio"),
+            }, new Dictionary<string, string>(), hostHasDefaultBackground: false);
+
+        var items = Assert.Single(scenes).Arrangement.Items;
+        Assert.Equal(["Local name", null, "From file"], items.Select(item => item.Name));
+        Assert.Equal(["Local Brio", "Another Brio", "Brio"], items.Select(item => item.Label));
+        Assert.StartsWith(ScenePreset.UnassignedPrefix, items[2].Key);
     }
 
     [Fact]
@@ -329,23 +379,44 @@ public sealed class ScenePresetTests
         Assert.Equal(filled, model.Scenes[0].Arrangement.Items[0]);
     }
 
-    [Fact]
-    public void FillingACameraAllowsAnotherItemToUseTheSameDevice()
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Local name")]
+    public void FillingACameraAllowsAnotherItemToUseTheSameDevice(string? name)
     {
         var deferred = Item(StageSourceKind.Camera, ScenePreset.UnassignedPrefix + Guid.NewGuid(), "Brio", "Overhead");
-        var live = Item(StageSourceKind.Camera, "device", "Logitech Brio");
+        var live = Item(StageSourceKind.Camera, "device", "Logitech Brio", name);
         var current = Layout("Both views", [deferred, live], locked: true);
         var other = Layout("Other", [deferred], locked: true);
         var model = new StageModel(current.Arrangement, [current, other], current.Id, null);
 
         model.ChangeSource(deferred.Id, live.Key, live.Label);
 
-        var filled = deferred with { Key = live.Key, Label = live.Label };
+        var filled = deferred with { Key = live.Key, Label = live.Label, Name = name };
         Assert.Equal([filled, live], model.Arrangement.Items);
         Assert.Equal(model.Arrangement, model.Scenes[0].Arrangement);
         Assert.Equal(filled, Assert.Single(model.Scenes[1].Arrangement.Items));
         Assert.All(model.Scenes, scene => Assert.True(scene.IsLocked));
         Assert.False(model.DiffersFromLockedScene);
+    }
+
+    [Fact]
+    public void UnassignedCameraNamesStayOnItemsThroughMigrationAndRename()
+    {
+        var deferred = Item(StageSourceKind.Camera, ScenePreset.UnassignedPrefix + Guid.NewGuid(), "Brio", "From file");
+        var current = Layout("Current", [deferred]);
+        var other = Layout("Other", [deferred with { Id = Guid.NewGuid(), Name = null }], locked: true);
+        var model = new StageModel(current.Arrangement, [current, other], current.Id, null);
+
+        Assert.Empty(model.CameraNames);
+        Assert.Equal("From file", Assert.Single(model.Arrangement.Items).Name);
+        Assert.Null(Assert.Single(model.Scenes[1].Arrangement.Items).Name);
+
+        model.RenameItem(deferred.Id, "  Later angle  ");
+
+        Assert.Empty(model.CameraNames);
+        Assert.Equal("Later angle", Assert.Single(model.Arrangement.Items).Name);
+        Assert.All(model.Scenes, scene => Assert.Equal("Later angle", Assert.Single(scene.Arrangement.Items).Name));
     }
 
     [Fact]
@@ -386,7 +457,7 @@ public sealed class ScenePresetTests
         var imported = Assert.Single(preset.BuildScenes(new Dictionary<string, int> { ["phone-1"] = 1 },
             new Dictionary<int, string> { [1] = "Mirror Wall 1" },
             new Dictionary<string, ScenePreset.ResolvedSource> { ["window-1"] = new("Deck", "Deck") },
-            new Dictionary<string, ScenePreset.ResolvedSource> { ["camera-1"] = new("Camera ID", "Brio") },
+            new Dictionary<string, ScenePreset.ResolvedSource> { ["camera-1"] = new("Camera ID", "Brio", "Overhead") },
             new Dictionary<string, string>(), hostHasDefaultBackground: true));
 
         Assert.NotEqual(original.Id, imported.Id);

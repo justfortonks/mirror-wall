@@ -284,24 +284,41 @@ public sealed record ScenePreset
 
     public (IReadOnlyList<RemapRowName> Windows, IReadOnlyList<RemapRowName> Cameras) RemapRowNames()
     {
-        var firstNames = new Dictionary<string, string>();
-        foreach (var item in Scenes.SelectMany(scene => scene.Items))
-        {
-            if (Tidy(item.Name) is { } name) firstNames.TryAdd(item.Source, name);
-        }
-
+        var firstNames = FirstItemNames();
         RemapRowName[] Rows(IEnumerable<(string Id, string Name)> sources)
         {
-            var taken = new HashSet<string>();
-            return sources.Select(source =>
-            {
-                string title = WindowFeedName.Unique(firstNames.GetValueOrDefault(source.Id) ?? source.Name, taken);
-                taken.Add(title);
-                return new RemapRowName(source.Id, title, source.Name);
-            }).ToArray();
+            var entries = sources.ToArray();
+            var titles = NumberedNames(entries.Select(source => firstNames.GetValueOrDefault(source.Id) ?? source.Name));
+            return entries.Zip(titles, (source, title) => new RemapRowName(source.Id, title, source.Name)).ToArray();
         }
 
         return (Rows(Windows.Select(window => (window.Id, window.App))), Rows(Cameras.Select(camera => (camera.Id, camera.Name))));
+    }
+
+    private Dictionary<string, string> FirstItemNames()
+    {
+        var names = new Dictionary<string, string>();
+        foreach (var item in Scenes.SelectMany(scene => scene.Items))
+        {
+            if (Tidy(item.Name) is { } name) names.TryAdd(item.Source, name);
+        }
+        return names;
+    }
+
+    public sealed record CameraOption(string Id, string Name, string? SavedName = null);
+
+    public static IReadOnlyList<string> CameraChoiceNames(IReadOnlyList<CameraOption> cameras) =>
+        NumberedNames(cameras.Select(camera => camera.SavedName ?? camera.Name));
+
+    private static IReadOnlyList<string> NumberedNames(IEnumerable<string> names)
+    {
+        var taken = new HashSet<string>();
+        return names.Select(name =>
+        {
+            string title = WindowFeedName.Unique(name, taken);
+            taken.Add(title);
+            return title;
+        }).ToArray();
     }
 
     public readonly record struct PhoneChoice(int? SlotId, bool NewSlot = false)
@@ -313,7 +330,7 @@ public sealed record ScenePreset
         IReadOnlyDictionary<string, string> Cameras);
 
     public Suggestions Suggest(IReadOnlyList<SlotConfig> slots, int newSlotCapacity,
-        IReadOnlyList<(WindowCandidate Candidate, string App)> windows, IReadOnlyList<(string Id, string Name)> cameras)
+        IReadOnlyList<(WindowCandidate Candidate, string App)> windows, IReadOnlyList<CameraOption> cameras)
     {
         var free = slots.OrderBy(slot => slot.Id).ToList();
         var phoneChoices = new Dictionary<string, PhoneChoice>();
@@ -361,20 +378,37 @@ public sealed record ScenePreset
         }
 
         var cameraChoices = new Dictionary<string, string>();
-        foreach (var camera in Cameras)
+        var usedCameras = new HashSet<string>();
+        void SuggestCamera(string id, IEnumerable<CameraOption> matches)
         {
-            string name = SlotConfig.WithoutOwner(camera.Name);
-            foreach (var device in cameras)
+            CameraOption? first = null;
+            foreach (var match in matches)
             {
-                if (!SameName(SlotConfig.WithoutOwner(device.Name), name)) continue;
-                cameraChoices.Add(camera.Id, device.Id);
+                first ??= match;
+                if (usedCameras.Contains(match.Id)) continue;
+                first = match;
                 break;
             }
+            if (first == null) return;
+            cameraChoices.Add(id, first.Id);
+            usedCameras.Add(first.Id);
+        }
+
+        var firstNames = FirstItemNames();
+        foreach (var camera in Cameras)
+        {
+            if (firstNames.TryGetValue(camera.Id, out string? name))
+                SuggestCamera(camera.Id, cameras.Where(device => SameName(device.SavedName, name)));
+        }
+        foreach (var camera in Cameras.Where(camera => !cameraChoices.ContainsKey(camera.Id)))
+        {
+            string name = SlotConfig.WithoutOwner(camera.Name);
+            SuggestCamera(camera.Id, cameras.Where(device => SameName(SlotConfig.WithoutOwner(device.Name), name)));
         }
         return new Suggestions(phoneChoices, windowChoices, cameraChoices);
     }
 
-    public sealed record ResolvedSource(string Key, string Label);
+    public sealed record ResolvedSource(string Key, string Label, string? CameraName = null);
 
     public static bool IsUnassigned(string key) => key.StartsWith(UnassignedPrefix, StringComparison.Ordinal);
 
@@ -390,7 +424,7 @@ public sealed record ScenePreset
         }
 
         void Add(string id, StageSourceKind kind, string name, ResolvedSource? choice) =>
-            sources.Add(id, (kind, choice?.Key ?? UnassignedPrefix + Guid.NewGuid(), choice?.Label ?? name, null));
+            sources.Add(id, (kind, choice?.Key ?? UnassignedPrefix + Guid.NewGuid(), choice?.Label ?? name, choice?.CameraName));
 
         foreach (var window in Windows) Add(window.Id, StageSourceKind.Window, window.App, windowChoices.GetValueOrDefault(window.Id));
         foreach (var camera in Cameras) Add(camera.Id, StageSourceKind.Camera, camera.Name, cameraChoices.GetValueOrDefault(camera.Id));
@@ -411,8 +445,9 @@ public sealed record ScenePreset
                 if (!sources.TryGetValue(entry.Source, out var source) ||
                     (source.Kind == StageSourceKind.Phone && !usedSlots.Add(source.Key))) continue;
                 var frame = entry.Frame?.Rect ?? (layout == null ? Stage.DefaultFrame(items.Count) : (StageRect?)null);
-                items.Add(new StageItem(Guid.NewGuid(), source.Kind, source.Key, source.Label, frame,
-                    entry.Turns, entry.Hidden, source.Kind == StageSourceKind.Phone ? source.Name : entry.Name));
+                string? name = source.Kind == StageSourceKind.Window || (source.Kind == StageSourceKind.Camera && IsUnassigned(source.Key))
+                    ? entry.Name : source.Name;
+                items.Add(new StageItem(Guid.NewGuid(), source.Kind, source.Key, source.Label, frame, entry.Turns, entry.Hidden, name));
             }
             string? image = scene.Background?.Image is { } id ? imageNames.GetValueOrDefault(id) : null;
             string? color = scene.Background?.Color ?? (image == null && hostHasDefaultBackground ? "#000000" : null);

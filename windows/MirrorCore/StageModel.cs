@@ -1,3 +1,5 @@
+using System.Collections.ObjectModel;
+
 namespace MirrorWall.Core;
 
 /// <summary>One phone slot, as the Stage model sees it.</summary>
@@ -43,18 +45,31 @@ public sealed class StageModel
     private IStageHost? host;
     private StageArrangement arrangement;
     private readonly List<SavedStageLayout> scenes;
+    private readonly Dictionary<string, string> cameraNames = new(StringComparer.OrdinalIgnoreCase);
+    private bool migratedCameraNames;
     private Guid? currentSceneId;
     private StageBackground? defaultBackground;
     /// <summary>Phones taken off the Stage by their slot's switch, with where they were, so one that
     /// comes back goes back to the same place (and the same place in line) instead of the end.</summary>
     private readonly Dictionary<string, (int Index, StageItem Item)> parkedPhones = new();
 
-    public StageModel(StageArrangement arrangement, IEnumerable<SavedStageLayout>? scenes, Guid? currentSceneId, StageBackground? defaultBackground)
+    public StageModel(StageArrangement arrangement, IEnumerable<SavedStageLayout>? scenes, Guid? currentSceneId, StageBackground? defaultBackground,
+        IReadOnlyDictionary<string, string>? cameraNames = null)
     {
         this.arrangement = arrangement;
         this.scenes = scenes?.ToList() ?? [];
         this.currentSceneId = this.scenes.Any(scene => scene.Id == currentSceneId) ? currentSceneId : null;
         this.defaultBackground = defaultBackground;
+        if (cameraNames != null)
+        {
+            foreach (var (key, name) in cameraNames)
+            {
+                if (key.Length > 0 && !ScenePreset.IsUnassigned(key) && !string.IsNullOrWhiteSpace(name))
+                    this.cameraNames.TryAdd(key, name.Trim());
+            }
+        }
+        CameraNames = new ReadOnlyDictionary<string, string>(this.cameraNames);
+        MigrateCameraNames();
     }
 
     /// <summary>The structure changed: the items, scenes, hiding, locking, editing or selection. The
@@ -73,6 +88,8 @@ public sealed class StageModel
     public StageArrangement Arrangement => arrangement;
 
     public IReadOnlyList<SavedStageLayout> Scenes => scenes;
+
+    public IReadOnlyDictionary<string, string> CameraNames { get; }
 
     /// <summary>The scene the Stage is showing (every change is kept in it), if any.</summary>
     public Guid? CurrentSceneId => currentSceneId;
@@ -100,7 +117,17 @@ public sealed class StageModel
 
     /// <summary>Whether what's on the Stage now differs from the locked scene it's showing (a picture
     /// hidden for now, say), so choosing the scene again puts it back.</summary>
-    public bool DiffersFromLockedScene => CurrentScene is { IsLocked: true } current && current.Arrangement != arrangement;
+    public bool DiffersFromLockedScene => CurrentScene is { IsLocked: true } current && !MatchesArrangement(current.Arrangement);
+
+    private bool MatchesArrangement(StageArrangement other) =>
+        arrangement.Automatic == other.Automatic && arrangement.Background == other.Background &&
+        arrangement.Items.Count == other.Items.Count && arrangement.Items.Zip(other.Items).All(pair =>
+        {
+            var (item, otherItem) = pair;
+            if (item.Kind == StageSourceKind.Camera && string.Equals(item.Key, otherItem.Key, StringComparison.OrdinalIgnoreCase))
+                item = item with { Key = otherItem.Key, Name = otherItem.Name };
+            return item == otherItem;
+        });
 
     public IEnumerable<string> UsedBackgroundImages
     {
@@ -125,6 +152,11 @@ public sealed class StageModel
         host = stageHost;
         RestorePhones();
         Sync();
+        if (migratedCameraNames)
+        {
+            migratedCameraNames = false;
+            StateChanged?.Invoke();
+        }
     }
 
     /// <summary>At launch, the phones that were on the Stage come back onto it, each where it was: always
@@ -390,6 +422,7 @@ public sealed class StageModel
     public StageItem AddItem(StageSourceKind kind, string key, string label)
     {
         var item = StageItem.Create(kind, key, label, NewFrame());
+        if (kind == StageSourceKind.Camera) item = item with { Name = cameraNames.GetValueOrDefault(key) };
         arrangement = arrangement with { Items = arrangement.Items.Append(item).ToList() };
         SelectedId = item.Id;
         Persist();
@@ -403,6 +436,7 @@ public sealed class StageModel
         int index = IndexOf(id);
         if (index < 0) return null;
         var item = arrangement.Items[index];
+        string? cameraName = item.Kind == StageSourceKind.Camera ? cameraNames.GetValueOrDefault(key) : null;
         if (item.Kind != StageSourceKind.Phone && ScenePreset.IsUnassigned(item.Key))
         {
             StageArrangement Fill(StageArrangement target)
@@ -413,7 +447,8 @@ public sealed class StageModel
                 return target with
                 {
                     Items = target.Items.Select(other => other.Kind == item.Kind && other.Key == item.Key
-                        ? other with { Key = key, Label = label } : other).ToArray(),
+                        ? other with { Key = key, Label = label, Name = item.Kind == StageSourceKind.Camera ? cameraName : other.Name }
+                        : other).ToArray(),
                 };
             }
 
@@ -429,12 +464,11 @@ public sealed class StageModel
             return item.Key;
         }
         var items = arrangement.Items.ToList();
-        string oldKey = items[index].Key;
-        items[index] = items[index] with { Key = key, Label = label };
+        items[index] = item with { Key = key, Label = label, Name = item.Kind == StageSourceKind.Camera ? cameraName : item.Name };
         arrangement = arrangement with { Items = items };
         SelectedId = id;
         Persist();
-        return oldKey;
+        return item.Key;
     }
 
     /// <summary>Shows or hides a picture, keeping its place in the scene (the control bar's chips).</summary>
@@ -482,10 +516,60 @@ public sealed class StageModel
     {
         int index = IndexOf(id);
         if (index < 0) return;
+        if (arrangement.Items[index].Kind == StageSourceKind.Camera)
+        {
+            RenameCamera(arrangement.Items[index].Key, name);
+            return;
+        }
         var items = arrangement.Items.ToList();
         items[index] = items[index] with { Name = string.IsNullOrWhiteSpace(name) ? null : name.Trim() };
         arrangement = arrangement with { Items = items };
         Persist();
+    }
+
+    public void RenameCamera(string key, string? name)
+    {
+        name = string.IsNullOrWhiteSpace(name) ? null : name.Trim();
+        if (!ScenePreset.IsUnassigned(key))
+        {
+            if (name == null) cameraNames.Remove(key);
+            else cameraNames[key] = name;
+        }
+        UpdateCameraItems(item => string.Equals(item.Key, key, StringComparison.OrdinalIgnoreCase) ? item with { Name = name } : item);
+        Persist(updateCurrentScene: false);
+    }
+
+    private void MigrateCameraNames()
+    {
+        // The arrangement supplies older names first, then the scenes in their saved order.
+        foreach (var item in arrangement.Items.Concat(scenes.SelectMany(scene => scene.Arrangement.Items)))
+        {
+            if (item.Kind == StageSourceKind.Camera && !ScenePreset.IsUnassigned(item.Key) && !string.IsNullOrWhiteSpace(item.Name))
+                migratedCameraNames |= cameraNames.TryAdd(item.Key, item.Name.Trim());
+        }
+        migratedCameraNames |= UpdateCameraItems(item =>
+            item.Name == null && cameraNames.TryGetValue(item.Key, out string? name) ? item with { Name = name } : item);
+    }
+
+    private bool UpdateCameraItems(Func<StageItem, StageItem> update)
+    {
+        bool changed = false;
+        StageArrangement Update(StageArrangement original)
+        {
+            var items = original.Items.Select(item => item.Kind == StageSourceKind.Camera ? update(item) : item).ToList();
+            if (original.Items.SequenceEqual(items)) return original;
+            changed = true;
+            return original with { Items = items };
+        }
+
+        arrangement = Update(arrangement);
+        for (int index = 0; index < scenes.Count; index++)
+        {
+            var scene = scenes[index];
+            var updated = Update(scene.Arrangement);
+            if (!ReferenceEquals(updated, scene.Arrangement)) scenes[index] = scene with { Arrangement = updated };
+        }
+        return changed;
     }
 
     /// <summary>Takes an item off the Stage. A phone's slot stays; it's just off the Stage.</summary>
@@ -521,7 +605,7 @@ public sealed class StageModel
     public void Apply(SavedStageLayout scene)
     {
         // Choosing the scene showing again puts a locked one back as it was kept.
-        if (scene.Id == currentSceneId && !(scene.IsLocked && scene.Arrangement != arrangement)) return;
+        if (scene.Id == currentSceneId && !(scene.IsLocked && !MatchesArrangement(scene.Arrangement))) return;
         arrangement = scene.Arrangement;
         currentSceneId = scene.Id;
         SelectedId = null;
@@ -639,13 +723,14 @@ public sealed class StageModel
     // MARK: Saving
 
     /// <summary>Saves what's on the Stage, into the current scene too unless it's locked.</summary>
-    private void Persist()
+    private void Persist(bool updateCurrentScene = true)
     {
         int index = scenes.FindIndex(scene => scene.Id == currentSceneId);
-        if (index >= 0 && !scenes[index].IsLocked && scenes[index].Arrangement != arrangement)
+        if (updateCurrentScene && index >= 0 && !scenes[index].IsLocked && scenes[index].Arrangement != arrangement)
         {
             scenes[index] = scenes[index] with { Arrangement = arrangement };
         }
+        migratedCameraNames = false;
         StateChanged?.Invoke();
         Changed?.Invoke();
     }

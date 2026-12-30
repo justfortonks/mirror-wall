@@ -663,15 +663,18 @@ struct StageItemMenuItems: View {
             Divider()
         case .camera:
             Menu("Choose Another Camera") {
-                ForEach(stage.cameraDevices, id: \.uniqueID) { device in
-                    Button(device.localizedName) { stage.chooseCamera(device, for: item) }
+                let devices = stage.cameraDevices
+                if devices.isEmpty {
+                    Button("No cameras found") {}
+                        .disabled(true)
+                }
+                ForEach(devices, id: \.uniqueID) { device in
+                    Button(stage.cameraDisplayName(device)) { stage.chooseCamera(device, for: item) }
                 }
             }
             Button("Rename…") { stage.promptRename(item) }
-                .disabled(stage.isLocked)
             if item.name != nil {
                 Button("Use the Camera's Own Name") { stage.rename(item, to: nil) }
-                    .disabled(stage.isLocked)
             }
             Divider()
         case .phone:
@@ -719,7 +722,15 @@ struct StageAddItems: View {
                     .disabled(true)
             }
             ForEach(devices, id: \.uniqueID) { device in
-                Button(device.localizedName) { stage.addCamera(device) }
+                Button(stage.cameraDisplayName(device)) { stage.addCamera(device) }
+            }
+            if !devices.isEmpty {
+                Divider()
+                Menu("Rename") {
+                    ForEach(devices, id: \.uniqueID) { device in
+                        Button(stage.cameraDisplayName(device)) { stage.promptRenameCamera(device) }
+                    }
+                }
             }
         }
         let offStage = store.slots.filter { !$0.showsOnStage }
@@ -779,7 +790,7 @@ private struct StageItemContent: View {
             }
         case .camera:
             if let source = stage.cameraSource(for: item) {
-                StageCameraTile(source: source, turns: item.quarterTurns)
+                StageCameraTile(source: source, item: item)
             } else {
                 StagePlaceholder(systemImage: "video", title: item.displayName, detail: "Starting…")
             }
@@ -823,23 +834,23 @@ private struct StageWindowTile: View {
 /// A camera's picture, or why there isn't one.
 private struct StageCameraTile: View {
     @ObservedObject var source: StageCameraSource
-    let turns: Int
+    let item: StageItem
 
     var body: some View {
         switch source.status {
         case .live:
-            StageCameraPreview(session: source.session, turns: turns)
+            StageCameraPreview(session: source.session, turns: item.quarterTurns)
                 .background(Color.black)
         case .starting:
-            StagePlaceholder(systemImage: "video", title: source.name, detail: "Starting the camera…")
+            StagePlaceholder(systemImage: "video", title: item.displayName, detail: "Starting the camera…")
         case .noPermission:
-            StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "Camera access is off for Mirror Wall. Turn it on in System Settings › Privacy & Security › Camera.", buttonTitle: "Open Camera Settings", action: {
+            StagePlaceholder(systemImage: "video.slash", title: item.displayName, detail: "Camera access is off for Mirror Wall. Turn it on in System Settings › Privacy & Security › Camera.", buttonTitle: "Open Camera Settings", action: {
                 if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Camera") {
                     NSWorkspace.shared.open(url)
                 }
             })
         case .notFound:
-            StagePlaceholder(systemImage: "video.slash", title: source.name, detail: "This camera isn't plugged in, or another app has it.")
+            StagePlaceholder(systemImage: "video.slash", title: item.displayName, detail: "This camera isn't plugged in, or another app has it.")
         }
     }
 }
