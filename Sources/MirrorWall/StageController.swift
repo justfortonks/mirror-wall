@@ -452,7 +452,8 @@ final class StageController: ObservableObject {
         let elsewhere = Set(savedLayouts.filter { $0.id != currentLayoutID || $0.isLocked }
             .flatMap(\.arrangement.items).filter { $0.kind == .window }.map(\.key))
         let remembered = picked.remembered
-        let (key, needsCatalog) = windowKey(for: picked, here: here, elsewhere: elsewhere, open: open)
+        let filling = index.map { arrangement.items[$0].key.hasPrefix(ScenePreset.unassignedSourcePrefix) } ?? false
+        let (key, needsCatalog) = windowKey(for: picked, here: here, elsewhere: elsewhere, open: open, reuseCapture: filling)
         if needsCatalog, !elsewhere.contains(key), MacWindowCatalog.hasAccess {
             // The arrangement and its sources may change while macOS lists windows. Choose again
             // against the current state before installing the pick.
@@ -468,7 +469,6 @@ final class StageController: ObservableObject {
         } else if !elsewhere.contains(key) {
             windowMemory[key] = nil
         }
-        let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
         var items = arrangement.items
         let id: UUID
         if let index {
@@ -484,15 +484,26 @@ final class StageController: ObservableObject {
             id = item.id
             items.append(item)
         }
-        attach(source: source, key: key)
+        if !filling || !hasWindowCapture(key, for: picked) {
+            let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName, windowID: picked.windowID, title: picked.title)
+            attach(source: source, key: key)
+        }
         arrangement.items = items
         selectedID = id
         persist()
         reconcileSources()
     }
 
+    private func hasWindowCapture(_ key: String, for picked: PickedMacWindow) -> Bool {
+        guard let id = picked.windowID, let source = windowSources[key] else { return false }
+        return source.windowID == id && source.windowExists
+    }
+
     private func windowKey(for picked: PickedMacWindow, here: Set<String>, elsewhere: Set<String>,
-                           open: [WindowCandidate]?) -> (key: String, needsCatalog: Bool) {
+                           open: [WindowCandidate]?, reuseCapture: Bool) -> (key: String, needsCatalog: Bool) {
+        if reuseCapture, let key = windowSources.keys.first(where: { !here.contains($0) && hasWindowCapture($0, for: picked) }) {
+            return (key, false)
+        }
         let candidate = picked.windowID.flatMap { id in
             picked.remembered.map { WindowCandidate(id: String(id), program: $0.program, title: picked.title ?? "") }
         }
@@ -903,19 +914,20 @@ final class StageController: ObservableObject {
                               windows: [String: MacOpenWindow], open: [WindowCandidate],
                               cameras: [String: ScenePreset.ResolvedSource], images: [String: String]) {
         let items = arrangement.items + savedLayouts.flatMap(\.arrangement.items)
-        var taken = Set(items.map(\.key)).union(windowMemory.keys).union(windowSources.keys).union(cameraSources.keys)
+        let taken = Set(items.map(\.key)).union(windowMemory.keys).union(windowSources.keys).union(cameraSources.keys)
+        var used = Set<String>()
         var choices: [String: ScenePreset.ResolvedSource] = [:]
         for window in preset.windows {
             if let picked = windows[window.id]?.picked {
-                let (key, _) = windowKey(for: picked, here: [], elsewhere: taken, open: open)
+                let (key, _) = windowKey(for: picked, here: used, elsewhere: taken, open: open, reuseCapture: true)
                 windowMemory[key] = picked.remembered
-                if windowSources[key]?.windowID != picked.windowID || windowSources[key]?.windowExists != true {
+                if !hasWindowCapture(key, for: picked) {
                     let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName,
                                                    windowID: picked.windowID, title: picked.title)
                     attach(source: source, key: key)
                 }
                 choices[window.id] = .chosen(key: key, label: key)
-                taken.insert(key)
+                used.insert(key)
             }
         }
         let slotNames = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0.name) })

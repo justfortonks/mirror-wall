@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 @MainActor
 enum ScenePresetPanel {
     private static let contentType = UTType(filenameExtension: ScenePreset.fileExtension) ?? UTType(exportedAs: "com.mirrorwall.scenes")
+    private static var importingScenes = false
 
     static func exportScenes(makePreset: (_ imageData: (String) -> Data?) -> ScenePreset) {
         let panel = NSSavePanel()
@@ -34,6 +35,11 @@ enum ScenePresetPanel {
     }
 
     static func importScenes(stage: StageController, store: SlotStore) {
+        guard !importingScenes else { return }
+        importingScenes = true
+        var scheduledRemap = false
+        defer { if !scheduledRemap { importingScenes = false } }
+
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [contentType]
         panel.allowsMultipleSelection = false
@@ -48,8 +54,7 @@ enum ScenePresetPanel {
             }
             let data = try Data(contentsOf: url, options: .mappedIfSafe)
             guard data.count <= ScenePreset.maximumFileSize else { throw ScenePreset.ReadError.damaged }
-            preset = try ScenePreset.decode(data)
-            guard preset.images.allSatisfy(ScenePresetPicture.canRead) else { throw ScenePreset.ReadError.damaged }
+            preset = try ScenePreset.decode(data, validateImage: ScenePresetPicture.canRead)
         } catch ScenePreset.ReadError.newerVersion {
             showError("This file was made by a newer Mirror Wall. Update Mirror Wall to import it.")
             return
@@ -58,7 +63,12 @@ enum ScenePresetPanel {
             return
         }
 
-        withOpenWindows(needed: !preset.windows.isEmpty) { open in
+        scheduledRemap = true
+        withOpenWindows(needed: !preset.windows.isEmpty) { [weak stage, weak store] open in
+            guard let stage, let store else {
+                importingScenes = false
+                return
+            }
             remapSources(preset, stage: stage, store: store, open: open)
         }
     }
@@ -85,9 +95,14 @@ enum ScenePresetPanel {
                                              windows: open.map { ($0.candidate, $0.appName) }, cameras: devices)
         let remap = ScenePresetRemap(preset: preset, slots: slots, capacity: capacity, windows: open,
                                      cameras: devices, suggestions: suggestions)
-        guard remap.confirm() else { return }
+        guard remap.confirm() else {
+            importingScenes = false
+            return
+        }
 
-        withOpenWindows(needed: !remap.windows.isEmpty) { currentWindows in
+        withOpenWindows(needed: !remap.windows.isEmpty) { [weak stage, weak store] currentWindows in
+            defer { importingScenes = false }
+            guard let stage, let store else { return }
             finishImport(preset, stage: stage, store: store, slots: slots, remap: remap, open: open, currentWindows: currentWindows)
         }
     }
