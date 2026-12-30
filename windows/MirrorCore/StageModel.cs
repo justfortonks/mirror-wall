@@ -164,14 +164,14 @@ public sealed class StageModel
             {
                 if (items[index].Label != phone.Name)
                 {
-                    items[index] = items[index] with { Label = phone.Name };
+                    items[index] = items[index] with { Label = phone.Name, Name = null };
                     changed = true;
                 }
             }
             else if (parkedPhones.Remove(phone.Key, out var parked))
             {
                 // Back where it was.
-                var item = parked.Item with { Label = phone.Name };
+                var item = parked.Item.Label == phone.Name ? parked.Item : parked.Item with { Label = phone.Name, Name = null };
                 if (arrangement.IsFree && item.Frame == null) item = item with { Frame = Stage.DefaultFrame(items.Count) };
                 items.Insert(Math.Min(parked.Index, items.Count), item);
                 changed = true;
@@ -402,6 +402,32 @@ public sealed class StageModel
     {
         int index = IndexOf(id);
         if (index < 0) return null;
+        var item = arrangement.Items[index];
+        if (item.Kind != StageSourceKind.Phone && ScenePreset.IsUnassigned(item.Key))
+        {
+            StageArrangement Fill(StageArrangement target)
+            {
+                if (!target.Items.Any(other => other.Kind == item.Kind && other.Key == item.Key) ||
+                    (item.Kind == StageSourceKind.Window && target.Items.Any(other => other.Kind == item.Kind && other.Key == key)))
+                    return target;
+                return target with
+                {
+                    Items = target.Items.Select(other => other.Kind == item.Kind && other.Key == item.Key
+                        ? other with { Key = key, Label = label } : other).ToArray(),
+                };
+            }
+
+            for (int sceneIndex = 0; sceneIndex < scenes.Count; sceneIndex++)
+            {
+                var scene = scenes[sceneIndex];
+                var filled = Fill(scene.Arrangement);
+                if (!ReferenceEquals(filled, scene.Arrangement)) scenes[sceneIndex] = scene with { Arrangement = filled };
+            }
+            arrangement = Fill(arrangement);
+            SelectedId = id;
+            Persist();
+            return item.Key;
+        }
         var items = arrangement.Items.ToList();
         string oldKey = items[index].Key;
         items[index] = items[index] with { Key = key, Label = label };
@@ -517,6 +543,22 @@ public sealed class StageModel
 
     public string UniqueSceneName(string name, Guid? excluding = null) =>
         WindowFeedName.Unique(name, scenes.Where(scene => scene.Id != excluding).Select(scene => scene.Name));
+
+    /// <summary>Appends imported scenes without applying one or saving edits into the current scene.</summary>
+    public void AppendScenes(IEnumerable<SavedStageLayout> imported)
+    {
+        var added = imported.ToArray();
+        if (added.Length == 0) return;
+        var names = scenes.Select(scene => scene.Name).ToHashSet();
+        foreach (var scene in added)
+        {
+            string name = WindowFeedName.Unique(scene.Name, names);
+            scenes.Add(scene with { Name = name });
+            names.Add(name);
+        }
+        StateChanged?.Invoke();
+        Changed?.Invoke();
+    }
 
     /// <summary>Makes a new scene, starting as a copy of what's on the Stage now, and switches to it,
     /// ready to arrange: it's kept as you change it until you lock it.</summary>

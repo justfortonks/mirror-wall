@@ -160,12 +160,16 @@ final class StageController: ObservableObject {
             if let index = items.firstIndex(where: { $0.kind == .phone && $0.key == key }) {
                 if items[index].label != slot.name {
                     items[index].label = slot.name
+                    items[index].name = nil
                     changed = true
                 }
             } else if let parked = parkedPhones.removeValue(forKey: key) {
                 // Back where it was.
                 var item = parked.item
-                item.label = slot.name
+                if item.label != slot.name {
+                    item.label = slot.name
+                    item.name = nil
+                }
                 if arrangement.isFree, item.frame == nil { item.frame = stageDefaultFrame(index: items.count) }
                 items.insert(item, at: min(parked.index, items.count))
                 changed = true
@@ -434,21 +438,7 @@ final class StageController: ObservableObject {
         let elsewhere = Set(savedLayouts.filter { $0.id != currentLayoutID || $0.isLocked }
             .flatMap(\.arrangement.items).filter { $0.kind == .window }.map(\.key))
         let remembered = picked.remembered
-        let candidate = picked.windowID.flatMap { id in
-            remembered.map { WindowCandidate(id: String(id), program: $0.program, title: picked.title ?? "") }
-        }
-        var needsCatalog = false
-        let key = WindowFeedName.choose(WindowFeedName.make(app: picked.appName, title: picked.title), here: here, elsewhere: elsewhere) { key in
-            if let source = windowSources[key], source.windowExists {
-                return source.windowID != nil && source.windowID == picked.windowID
-            }
-            guard let candidate, let memory = windowMemory[key], WindowMatcher.isStrongMatch(memory, candidate) else { return false }
-            guard let open else {
-                needsCatalog = true
-                return false
-            }
-            return WindowMatcher.isOnlyStrongMatch(memory, picked: candidate, in: open)
-        }
+        let (key, needsCatalog) = windowKey(for: picked, here: here, elsewhere: elsewhere, open: open)
         if needsCatalog, !elsewhere.contains(key), MacWindowCatalog.hasAccess {
             // The arrangement and its sources may change while macOS lists windows. Choose again
             // against the current state before installing the pick.
@@ -469,8 +459,12 @@ final class StageController: ObservableObject {
         let id: UUID
         if let index {
             id = items[index].id
-            items[index].key = key
-            items[index].label = key
+            if let updated = fillUnassignedSource(items[index], key: key, label: key) {
+                items = updated
+            } else {
+                items[index].key = key
+                items[index].label = key
+            }
         } else {
             let item = StageItem(kind: .window, key: key, label: key, frame: newFrame())
             id = item.id
@@ -481,6 +475,26 @@ final class StageController: ObservableObject {
         selectedID = id
         persist()
         reconcileSources()
+    }
+
+    private func windowKey(for picked: PickedMacWindow, here: Set<String>, elsewhere: Set<String>,
+                           open: [WindowCandidate]?) -> (key: String, needsCatalog: Bool) {
+        let candidate = picked.windowID.flatMap { id in
+            picked.remembered.map { WindowCandidate(id: String(id), program: $0.program, title: picked.title ?? "") }
+        }
+        var needsCatalog = false
+        let key = WindowFeedName.choose(WindowFeedName.make(app: picked.appName, title: picked.title), here: here, elsewhere: elsewhere) { key in
+            if let source = windowSources[key], source.windowExists {
+                return source.windowID != nil && source.windowID == picked.windowID
+            }
+            guard let candidate, let memory = windowMemory[key], WindowMatcher.isStrongMatch(memory, candidate) else { return false }
+            guard let open else {
+                needsCatalog = true
+                return false
+            }
+            return WindowMatcher.isOnlyStrongMatch(memory, picked: candidate, in: open)
+        }
+        return (key, needsCatalog)
     }
 
     /// Takes a window's capture into use for an item, replacing any it had.
@@ -552,10 +566,24 @@ final class StageController: ObservableObject {
 
     func chooseCamera(_ device: AVCaptureDevice, for item: StageItem) {
         guard let index = arrangement.items.firstIndex(where: { $0.id == item.id }) else { return }
-        arrangement.items[index].key = device.uniqueID
-        arrangement.items[index].label = device.localizedName
+        if let updated = fillUnassignedSource(arrangement.items[index], key: device.uniqueID, label: device.localizedName) {
+            arrangement.items = updated
+        } else {
+            arrangement.items[index].key = device.uniqueID
+            arrangement.items[index].label = device.localizedName
+        }
         reconcileSources()
         persist()
+    }
+
+    private func fillUnassignedSource(_ item: StageItem, key: String, label: String) -> [StageItem]? {
+        guard let updated = ScenePreset.fillUnassignedSource(kind: item.kind, oldKey: item.key, key: key, label: label,
+                                                             arrangement: arrangement, scenes: savedLayouts) else { return nil }
+        if updated.scenes != savedLayouts {
+            savedLayouts = updated.scenes
+            persistSavedLayouts()
+        }
+        return updated.arrangement.items
     }
 
     /// Shows or hides a picture, keeping its place in the scene (the control bar's chips).
@@ -782,6 +810,52 @@ final class StageController: ObservableObject {
 
     // MARK: - Scenes
 
+    func exportScenes() {
+        ScenePresetPanel.exportScenes { imageData in
+            let scenes = savedLayouts.isEmpty ? [SavedStageLayout(name: "Stage", arrangement: arrangement)] : savedLayouts
+            return ScenePreset.export(scenes: scenes, defaultBackground: defaultBackground, slots: store?.slots.map(\.config) ?? [],
+                                      windowMemory: windowMemory, imageData: imageData)
+        }
+    }
+
+    func importScenes() {
+        guard let store else { return }
+        ScenePresetPanel.importScenes(stage: self, store: store)
+    }
+
+    func appendImportedScenes(_ preset: ScenePreset, phones: [String: Int], slots: [SlotConfig],
+                              windows: [String: MacOpenWindow], open: [WindowCandidate],
+                              cameras: [String: ScenePreset.ResolvedSource], images: [String: String]) {
+        let items = arrangement.items + savedLayouts.flatMap(\.arrangement.items)
+        var taken = Set(items.map(\.key)).union(windowMemory.keys).union(windowSources.keys).union(cameraSources.keys)
+        var choices: [String: ScenePreset.ResolvedSource] = [:]
+        for window in preset.windows {
+            if let picked = windows[window.id]?.picked {
+                let (key, _) = windowKey(for: picked, here: [], elsewhere: taken, open: open)
+                windowMemory[key] = picked.remembered
+                if windowSources[key]?.windowID != picked.windowID || windowSources[key]?.windowExists != true {
+                    let source = StageWindowSource(filter: picked.filter, key: key, appName: picked.appName,
+                                                   windowID: picked.windowID, title: picked.title)
+                    attach(source: source, key: key)
+                }
+                choices[window.id] = .chosen(key: key, label: key)
+                taken.insert(key)
+            }
+        }
+        let slotNames = Dictionary(uniqueKeysWithValues: slots.map { ($0.id, $0.name) })
+        var imported = preset.buildScenes(phones: phones, slotNames: slotNames, windows: choices, cameras: cameras,
+                                          images: images, hostHasDefaultBackground: defaultBackground != nil)
+        var names = savedLayouts.map(\.name)
+        for index in imported.indices {
+            imported[index].name = WindowFeedName.unique(imported[index].name, among: names)
+            names.append(imported[index].name)
+        }
+        savedLayouts.append(contentsOf: imported)
+        persistSavedLayouts()
+        persist()
+        reconcileSources()
+    }
+
     /// The scene the Stage is showing, which every change is saved into. Nil until a scene has
     /// been made.
     var currentLayout: SavedStageLayout? {
@@ -933,7 +1007,7 @@ final class StageController: ObservableObject {
         return image
     }
 
-    private static func backgroundsFolder() -> URL? {
+    static func backgroundsFolder() -> URL? {
         guard let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else { return nil }
         let folder = support.appendingPathComponent("Mirror Wall/Stage Backgrounds", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

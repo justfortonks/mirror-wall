@@ -392,12 +392,15 @@ internal sealed class SlotStore : Observable
 
     public bool CanAddSlot => Slots.Count < MaxSlots && UxPlayPath != null;
 
-    public void AddSlot()
+    public void AddSlot() => AddSlot(null);
+
+    public Slot? AddSlot(string? name)
     {
-        if (!CanAddSlot) return;
+        if (!CanAddSlot) return null;
         var used = Slots.Select(slot => slot.Id).ToHashSet();
         int id = Enumerable.Range(1, MaxSlots).First(candidate => !used.Contains(candidate));
-        var slot = new Slot(new SlotConfig(id, SlotConfig.DefaultName(id, ComputerName)), TrackRecordingFinish, Network);
+        string tidy = name == null ? "" : SlotConfig.TidyName(name);
+        var slot = new Slot(new SlotConfig(id, tidy.Length > 0 ? tidy : SlotConfig.DefaultName(id, ComputerName)), TrackRecordingFinish, Network);
         Watch(slot);
         int index = Slots.TakeWhile(existing => existing.Id < id).Count();
         Slots.Insert(index, slot);
@@ -407,6 +410,7 @@ internal sealed class SlotStore : Observable
         if (WantsObsFeed(slot)) SetSlotObsFeed(slot, true, WindowTitles[slot.Id]);
         Changed(nameof(CanAddSlot));
         UpdateKeepAwake();
+        return slot;
     }
 
     public void Remove(Slot slot)

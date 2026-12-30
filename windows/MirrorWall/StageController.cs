@@ -34,6 +34,7 @@ internal sealed class StageController : IStageHost
     private readonly Dictionary<string, BitmapImage> backgroundImages = new();
     private DeviceWatcher? cameraWatcher;
     private bool syncPending;
+    private bool importingScenes;
     /// <summary>Whether the Stage window is open, which is when cameras and window captures run.</summary>
     private bool isVisible;
 
@@ -156,11 +157,17 @@ internal sealed class StageController : IStageHost
     // MARK: Adding and removing
 
     /// <summary>Opens Mirror Wall's window list; the chosen window goes on the Stage.</summary>
-    public async void AddWindow(Window owner) => await PickWindowAsync(owner, null);
+    public void AddWindow(Window owner) => PickWindow(owner, null);
 
     /// <summary>Picks the window again for an item: one that wasn't found at launch, was closed, or is the
     /// wrong one.</summary>
-    public async void ChooseWindow(StageItem item, Window owner) => await PickWindowAsync(owner, item.Id);
+    public void ChooseWindow(StageItem item, Window owner) => PickWindow(owner, item.Id);
+
+    private async void PickWindow(Window owner, Guid? replacing)
+    {
+        try { await PickWindowAsync(owner, replacing); }
+        catch (Exception error) { Debug.WriteLine($"Stage window picker: {error.Message}"); }
+    }
 
     private async Task PickWindowAsync(Window owner, Guid? replacing)
     {
@@ -181,13 +188,47 @@ internal sealed class StageController : IStageHost
         var elsewhere = Model.Scenes.Where(scene => scene.Id != Model.CurrentSceneId || scene.IsLocked)
             .SelectMany(scene => scene.Arrangement.Items).Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
         var pickedWindow = picked.Window;
+        bool filling = items.Any(item => item.Id == replacing && ScenePreset.IsUnassigned(item.Key));
+        if (filling)
+        {
+            // Filling a placeholder can reuse a window already on view. The model skips scenes that already use its key.
+            elsewhere.UnionWith(here);
+            here.Clear();
+        }
+        string key = ChooseWindowKey(pickedWindow, here, elsewhere, reuseCapture: filling);
+
+        // Remembered first: the model saving what's on the Stage forgets what no item names.
+        windowMemory[key] = pickedWindow.ToRemembered();
+        if (!filling || !HasWindowCapture(key, pickedWindow))
+            AttachWindow(key, new StageWindowSource(picked.Item, key, pickedWindow));
+        if (replacing is { } id)
+            Model.ChangeSource(id, key, key);
+        else
+            Model.AddItem(StageSourceKind.Window, key, key);
+    }
+
+    private static bool SameWindow(StageWindowSource source, OpenWindow window) =>
+        source.Handle != IntPtr.Zero && source.Handle == window.Handle && source.IsScreen == window.IsScreen;
+
+    private bool HasWindowCapture(string key, OpenWindow window) =>
+        windowSources.TryGetValue(key, out var source) && SameWindow(source, window) && source.WindowExists;
+
+    private string ChooseWindowKey(OpenWindow pickedWindow, IReadOnlySet<string> here, IReadOnlySet<string> elsewhere,
+        IReadOnlyList<WindowCandidate>? open = null, bool reuseCapture = false)
+    {
+        if (reuseCapture)
+        {
+            foreach (var (savedKey, source) in windowSources)
+            {
+                if (!here.Contains(savedKey) && SameWindow(source, pickedWindow) && source.WindowExists) return savedKey;
+            }
+        }
         var candidate = pickedWindow.ToCandidate();
         bool needsCatalog = false;
-        List<WindowCandidate>? open = null;
         bool Holds(string key)
         {
             if (windowSources.TryGetValue(key, out var source) && source.WindowExists)
-                return source.Handle != IntPtr.Zero && source.Handle == pickedWindow.Handle && source.IsScreen == pickedWindow.IsScreen;
+                return SameWindow(source, pickedWindow);
             if (!windowMemory.TryGetValue(key, out var memory) || !WindowMatcher.IsStrongMatch(memory, candidate)) return false;
             if (open == null)
             {
@@ -213,13 +254,7 @@ internal sealed class StageController : IStageHost
             }
         }
 
-        // Remembered first: the model saving what's on the Stage forgets what no item names.
-        windowMemory[key] = pickedWindow.ToRemembered();
-        AttachWindow(key, new StageWindowSource(picked.Item, key, pickedWindow));
-        if (replacing is { } id)
-            Model.ChangeSource(id, key, key);
-        else
-            Model.AddItem(StageSourceKind.Window, key, key);
+        return key;
     }
 
     /// <summary>Takes a window's capture into use for an item, replacing any it had.</summary>
@@ -517,6 +552,50 @@ internal sealed class StageController : IStageHost
         if (!StageDialogs.Confirm(owner, $"Delete the scene “{current.Name}”?", "The Stage keeps showing what's on it now.", "Delete")) return;
         Model.DeleteScene(current.Id);
         ForgetUnusedBackgroundImages();
+    }
+
+    public void ExportScenes(Window owner) => ScenePresetWindow.Export(owner, BackgroundsFolder, imageData =>
+    {
+        var scenes = Model.Scenes.Count > 0 ? Model.Scenes : [new SavedStageLayout(Guid.NewGuid(), "Stage", Model.Arrangement)];
+        return ScenePreset.Export(scenes, Model.DefaultBackground, store.Slots.Select(slot => slot.Config).ToArray(), windowMemory, imageData);
+    });
+
+    public async void ImportScenes(Window owner)
+    {
+        if (importingScenes) return;
+        importingScenes = true;
+        try { await ScenePresetWindow.ImportAsync(owner, this, store, BackgroundsFolder); }
+        catch (Exception error) { ScenePresetWindow.ShowError(owner, "Couldn't import scenes", error.Message); }
+        finally { importingScenes = false; }
+    }
+
+    internal void AppendImportedScenes(ScenePreset preset, IReadOnlyDictionary<string, int> phones,
+        IReadOnlyDictionary<string, OpenWindow> windows, IReadOnlyList<OpenWindow> open,
+        IReadOnlyDictionary<string, ScenePreset.ResolvedSource> cameras, IReadOnlyDictionary<string, string> images)
+    {
+        var taken = Model.Arrangement.Items.Concat(Model.Scenes.SelectMany(scene => scene.Arrangement.Items))
+            .Where(item => item.Kind == StageSourceKind.Window).Select(item => item.Key).ToHashSet();
+        taken.UnionWith(windowMemory.Keys);
+        taken.UnionWith(windowSources.Keys);
+        var used = new HashSet<string>();
+        var candidates = open.Select(window => window.ToCandidate()).ToArray();
+        var choices = new Dictionary<string, ScenePreset.ResolvedSource>();
+        foreach (var window in preset.Windows)
+        {
+            if (!windows.TryGetValue(window.Id, out var picked)) continue;
+            string key = ChooseWindowKey(picked, used, taken, candidates, reuseCapture: true);
+            if (!HasWindowCapture(key, picked))
+            {
+                if (WindowCatalog.CreateItem(picked) is not { } item) continue;
+                AttachWindow(key, new StageWindowSource(item, key, picked));
+            }
+            windowMemory[key] = picked.ToRemembered();
+            choices.Add(window.Id, new ScenePreset.ResolvedSource(key, picked.DisplayName));
+            used.Add(key);
+        }
+
+        var slotNames = store.Slots.ToDictionary(slot => slot.Id, slot => slot.Name);
+        Model.AppendScenes(preset.BuildScenes(phones, slotNames, choices, cameras, images, Model.DefaultBackground != null));
     }
 
     // MARK: Background
