@@ -7,11 +7,12 @@ namespace MirrorWall.Core;
 public sealed record StreamDeckScene(Guid Id, string Name);
 public sealed record StreamDeckSlot(int Id, string Name, bool Showing, bool Recording, bool Problem);
 public sealed record StreamDeckState(IReadOnlyList<StreamDeckScene> Scenes, Guid? Current, bool StageOpen,
-    IReadOnlyList<StreamDeckSlot> Slots);
+    IReadOnlyList<StreamDeckSlot> Slots, bool Standby = false);
 
 public abstract record StreamDeckCommand
 {
     public sealed record Switch(Guid Scene) : StreamDeckCommand;
+    public sealed record Standby(bool On) : StreamDeckCommand;
     public sealed record Record(int? Slot, bool On) : StreamDeckCommand;
     public sealed record Screenshot(int? Slot) : StreamDeckCommand;
 }
@@ -63,11 +64,16 @@ internal static class StreamDeckProtocol
         }
 
         bool on = false;
-        if (type == "record")
+        if (type is "record" or "standby")
         {
             if (!message.TryGetProperty("on", out value) || value.ValueKind is not (JsonValueKind.True or JsonValueKind.False))
                 return false;
             on = value.GetBoolean();
+        }
+        if (type == "standby")
+        {
+            command = new StreamDeckCommand.Standby(on);
+            return true;
         }
         if (!message.TryGetProperty("slot", out value)) return false;
         int? slot = null;
@@ -86,7 +92,7 @@ internal static class StreamDeckProtocol
     public static byte[] Discovery(int port, string token) => Line(new { protocol = Version, port, token });
 
     public static byte[] State(StreamDeckState state) =>
-        Line(new { type = "state", protocol = Version, state.Scenes, state.Current, state.StageOpen, state.Slots });
+        Line(new { type = "state", protocol = Version, state.Scenes, state.Current, state.StageOpen, state.Standby, state.Slots });
 
     public static byte[] Result(int request, string? error) => error == null
         ? Line(new { type = "result", request, ok = true })

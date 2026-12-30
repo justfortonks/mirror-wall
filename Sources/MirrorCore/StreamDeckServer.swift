@@ -310,7 +310,7 @@ public final class StreamDeckServer: @unchecked Sendable {
                 guard let client, self.clients[client.id] != nil,
                       client.pendingCommands.remove(commandID) != nil else { return }
                 switch command {
-                case .switchScene, .record: client.waitingForCommand = false
+                case .switchScene, .standby, .record: client.waitingForCommand = false
                 case .screenshot: break
                 }
                 client.results.append(StreamDeckProtocol.resultLine(request: request, outcome: outcome))

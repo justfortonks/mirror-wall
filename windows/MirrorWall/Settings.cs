@@ -76,6 +76,10 @@ internal sealed class Settings
     public Guid? StageCurrentScene { get; set; }
     /// <summary>What's behind the pictures in scenes that don't have their own background; null for plain black.</summary>
     public StageBackground? StageDefaultBackground { get; set; }
+    /// <summary>Whether the Stage is covered by its standby screen.</summary>
+    public bool StageOnStandby { get; set; }
+    /// <summary>The copied Stage background used for standby, or null for the Mirror Wall screen.</summary>
+    public string? StageStandbyPicture { get; set; }
     /// <summary>What the Stage's windows were (program and title), by the name each goes by in its scenes, so
     /// they're found again at the next launch.</summary>
     public Dictionary<string, RememberedWindow>? StageWindows { get; set; }
@@ -83,7 +87,7 @@ internal sealed class Settings
     public bool StageControlsPoppedOut { get; set; }
     /// <summary>The Stage window's place: left, top, width, height.</summary>
     public double[]? StageWindowBounds { get; set; }
-    /// <summary>The Stage controls window's place: left, top.</summary>
+    /// <summary>The Presenter View's place: left, top.</summary>
     public double[]? StageControlsPosition { get; set; }
     public bool PopOutSizeLocked { get; set; } = true;
     public List<KnownPhone> KnownPhones { get; set; } = new();

@@ -73,7 +73,7 @@ final class StreamDeckControl: ObservableObject {
             }).prepend(())
         }.switchToLatest()
         stateWatcher = store.stage.$savedLayouts.map { _ in () }
-            .merge(with: store.stage.$currentLayoutID.map { _ in () })
+            .merge(with: store.stage.$currentLayoutID.map { _ in () }, store.stage.$isOnStandby.map { _ in () })
             .merge(with: slotChanges)
             .sink { [weak self] _ in self?.scheduleStatePush() }
         pushState()
@@ -96,6 +96,7 @@ final class StreamDeckControl: ObservableObject {
             scenes: store.stage.savedLayouts.map { StreamDeckProtocol.Scene(id: $0.id, name: $0.name) },
             current: store.stage.currentLayoutID,
             stageOpen: store.isStageOpen,
+            standby: store.stage.isOnStandby,
             slots: store.slots.map {
                 let recording = $0.recordingSince != nil
                 return .init(id: $0.id, name: $0.name, showing: $0.showsPicture,
@@ -107,6 +108,10 @@ final class StreamDeckControl: ObservableObject {
     private func handle(_ command: StreamDeckProtocol.Command, reply: @escaping StreamDeckServer.Reply) {
         guard let store else { reply(.error(.failed)); return }
         switch command {
+        case .standby(let on):
+            store.setStageStandby(on)
+            pushState()
+            reply(.ok)
         case .switchScene(let id):
             guard let scene = store.stage.savedLayouts.first(where: { $0.id == id }) else {
                 reply(.error(.unknownScene))

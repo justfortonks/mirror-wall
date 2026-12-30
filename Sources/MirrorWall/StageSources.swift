@@ -414,10 +414,49 @@ final class StageWindowSource: ObservableObject {
 
     /// Whether macOS has the window on screen. Needs no permission: only the window's own
     /// listing, which leaves the key out for a window that isn't.
-    private static func isOnScreen(_ windowID: CGWindowID) -> Bool? {
+    nonisolated fileprivate static func isOnScreen(_ windowID: CGWindowID) -> Bool? {
         guard let list = CGWindowListCopyWindowInfo([.optionIncludingWindow], windowID) as? [[String: Any]],
               let entry = list.first else { return nil }
         return (entry[kCGWindowIsOnscreen as String] as? Bool) ?? false
+    }
+}
+
+/// Checks saved scenes without choosing or starting captures.
+struct StagePresenterWindows {
+    struct Snapshot: Equatable {
+        let hasAccess: Bool
+        let scenes: [UUID: [String: StageReadiness.Window]]
+    }
+
+    let scenes: [UUID: [String]]
+    let attached: [String: CGWindowID]
+    let memory: [String: RememberedWindow]
+
+    func read() async -> Snapshot {
+        guard MacWindowCatalog.hasAccess else { return Snapshot(hasAccess: false, scenes: [:]) }
+        let keys = Set(scenes.values.joined())
+        let direct: [String: StageReadiness.Window] = attached.filter { keys.contains($0.key) }.compactMapValues { id in
+            StageWindowSource.isOnScreen(id).map { $0 ? .drawn : .minimized }
+        }
+        let needsMatch = keys.contains { direct[$0] == nil && memory[$0] != nil }
+        let taken = Set(attached.values)
+        let free = needsMatch ? await MacWindowCatalog.windows().filter { !taken.contains($0.id) } : []
+        guard !Task.isCancelled else { return Snapshot(hasAccess: true, scenes: [:]) }
+        let candidates = free.map(\.candidate)
+        let drawn = Dictionary(free.map { (String($0.id), $0.isOnScreen) }, uniquingKeysWith: { first, _ in first })
+        var result: [UUID: [String: StageReadiness.Window]] = [:]
+        for (scene, keys) in scenes where !keys.isEmpty {
+            var statuses: [String: StageReadiness.Window] = [:]
+            for key in keys {
+                statuses[key] = direct[key] ?? (memory[key] != nil || attached[key] != nil ? .notOpen : .notChosen)
+            }
+            let pending = keys.filter { direct[$0] == nil && memory[$0] != nil }
+            for (key, candidate) in WindowMatcher.matches(for: pending, memory: memory, candidates: candidates) {
+                statuses[key] = drawn[candidate.id] == true ? .drawn : .minimized
+            }
+            result[scene] = statuses
+        }
+        return Snapshot(hasAccess: true, scenes: result)
     }
 }
 
@@ -445,10 +484,20 @@ final class StageCameraSource: ObservableObject {
 
     private let queue = DispatchQueue(label: "Mirror Wall camera")
     private var wantsRunning = false
+    private var startingID: UUID?
+    private var failureWatcher: AnyCancellable?
 
     init(deviceID: String, name: String) {
         self.deviceID = deviceID
         self.name = name
+        failureWatcher = NotificationCenter.default.publisher(for: AVCaptureSession.runtimeErrorNotification, object: session)
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.status == .live, !self.session.isRunning else { return }
+                    self.status = .notFound
+                }
+            }
     }
 
     /// The cameras on this Mac: built in, plugged in, a phone or a desk camera.
@@ -461,7 +510,7 @@ final class StageCameraSource: ObservableObject {
     }
 
     func start() {
-        if wantsRunning, status == .live { return }
+        if wantsRunning, status == .live || startingID != nil { return }
         wantsRunning = true
         switch AVCaptureDevice.authorizationStatus(for: .video) {
         case .authorized:
@@ -482,6 +531,7 @@ final class StageCameraSource: ObservableObject {
 
     func stop() {
         wantsRunning = false
+        startingID = nil
         let session = session
         queue.async { if session.isRunning { session.stopRunning() } }
         if status == .live { status = .starting }
@@ -491,6 +541,7 @@ final class StageCameraSource: ObservableObject {
     func devicesChanged() {
         guard wantsRunning else { return }
         if AVCaptureDevice(uniqueID: deviceID) == nil {
+            startingID = nil
             status = .notFound
         } else if status == .notFound {
             run()
@@ -513,17 +564,26 @@ final class StageCameraSource: ObservableObject {
         }
         let dimensions = CMVideoFormatDescriptionGetDimensions(device.activeFormat.formatDescription)
         pixelSize = CGSize(width: CGFloat(dimensions.width), height: CGFloat(dimensions.height))
-        status = .live
+        let startingID = UUID()
+        self.startingID = startingID
+        status = .starting
         let session = session
         // Configured on the camera's queue, where it's started and stopped: AVFoundation raises an
         // exception, which ends the app, if one thread starts a session while another configures it
         // (a camera plugged back in just as the Stage opens).
-        queue.async {
+        queue.async { [weak self] in
             session.beginConfiguration()
             for existing in session.inputs { session.removeInput(existing) }
-            if session.canAddInput(input) { session.addInput(input) }
+            let added = session.canAddInput(input)
+            if added { session.addInput(input) }
             session.commitConfiguration()
-            if !session.isRunning { session.startRunning() }
+            if added, !session.isRunning { session.startRunning() }
+            let running = added && session.isRunning
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.startingID == startingID else { return }
+                self.startingID = nil
+                self.status = running && self.session.isRunning ? .live : .notFound
+            }
         }
     }
 }

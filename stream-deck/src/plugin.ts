@@ -13,6 +13,7 @@ import { MirrorWallClient } from "./client.ts";
 import type { InspectorChoices } from "./key.ts";
 import { findSlot, phoneAppearance, phoneChoices, phoneTarget, recordOn, type PhoneSettings } from "./phone.ts";
 import { findScene, keyAppearance, sceneChoices, type SceneSettings } from "./scene.ts";
+import { standbyAppearance, standbyOn } from "./standby.ts";
 
 type Appearance = { title: string; state?: 0 | 1; warning: boolean };
 
@@ -30,7 +31,7 @@ abstract class WallAction<T extends Settings> extends SingletonAction<T> {
   protected readonly keys = new Map<string, WallKey<T>>();
   private inspectorPayload?: string;
 
-  constructor(private readonly inspectorEvent: string, private readonly warningState?: 0) {
+  constructor(private readonly inspectorEvent?: string, private readonly warningState?: 0) {
     super();
     client.on("change", () => {
       for (const key of this.keys.values()) this.render(key);
@@ -68,12 +69,12 @@ abstract class WallAction<T extends Settings> extends SingletonAction<T> {
     }
   }
 
-  protected abstract renamedSettings(settings: T): T | undefined;
+  protected renamedSettings?(settings: T): T | undefined;
   protected abstract appearance(settings: T): Appearance;
-  protected abstract choices(settings: T): InspectorChoices;
+  protected choices?(settings: T): InspectorChoices;
 
   protected render(key: WallKey<T>): void {
-    const renamed = this.renamedSettings(key.settings);
+    const renamed = this.renamedSettings?.(key.settings);
     if (renamed) {
       key.settings = renamed;
       void key.action.setSettings(key.settings);
@@ -90,6 +91,7 @@ abstract class WallAction<T extends Settings> extends SingletonAction<T> {
   }
 
   private refreshInspector(requestedBy?: string): void {
+    if (!this.choices) return;
     const id = streamDeck.ui.action?.id;
     if (!id || (requestedBy !== undefined && requestedBy !== id)) return;
     const key = this.keys.get(id);
@@ -188,8 +190,39 @@ class ScreenshotAction extends PhoneAction {
   }
 }
 
+@action({ UUID: "com.justfortonks.mirrorwall.standby" })
+class StandbyAction extends WallAction<Settings> {
+  private pending = false;
+
+  constructor() {
+    super(undefined, 0);
+  }
+
+  override async onKeyDown(ev: KeyDownEvent<Settings>): Promise<void> {
+    if (this.pending) return;
+
+    const on = standbyOn(ev.payload, client.state);
+    if (on === undefined) {
+      void ev.action.showAlert();
+      return;
+    }
+
+    this.pending = true;
+    try {
+      if (!await client.standby(on)) void ev.action.showAlert();
+    } finally {
+      this.pending = false;
+    }
+  }
+
+  protected override appearance(): Appearance {
+    return standbyAppearance(client.state);
+  }
+}
+
 streamDeck.actions.registerAction(new SceneAction());
 streamDeck.actions.registerAction(new RecordAction());
 streamDeck.actions.registerAction(new ScreenshotAction());
+streamDeck.actions.registerAction(new StandbyAction());
 await streamDeck.connect();
 client.start();

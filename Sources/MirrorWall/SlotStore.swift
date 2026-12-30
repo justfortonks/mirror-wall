@@ -139,7 +139,7 @@ final class SlotStore: ObservableObject {
     }
 
     private var popOutWindows: [Int: PopOutWindow] = [:]
-    private var stageWindow: StageWindow?
+    @Published private var stageWindow: StageWindow?
     /// Watches each slot's state, to send its standby picture to OBS when the phone leaves.
     private var standbyWatchers: [Int: AnyCancellable] = [:]
     /// Watches each slot's state and recording, to keep the Mac awake while any is in use.
@@ -820,6 +820,17 @@ final class SlotStore: ObservableObject {
     // MARK: - Stage
 
     var isStageOpen: Bool { stageWindow != nil }
+
+    func setStageStandby(_ on: Bool) {
+        if on, !stage.isOnStandby { stageWindow?.dismissPopupMenus() }
+        stage.setStandby(on)
+        if on, !isStageOpen { showStage() }
+    }
+
+    func setPresenterView(_ on: Bool) {
+        stage.setControlsPoppedOut(on)
+        if on, !isStageOpen { showStage() }
+    }
 
     func showStage() {
         if stageWindow == nil {

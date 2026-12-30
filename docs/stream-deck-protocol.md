@@ -1,7 +1,7 @@
 # Stream Deck control protocol (version 1)
 
-How Mirror Wall's Stream Deck plugin (`stream-deck/`) switches Stage scenes, records and takes
-screenshots in the Mac and Windows apps. Both apps behave the same.
+How Mirror Wall's Stream Deck plugin (`stream-deck/`) switches Stage scenes, controls standby, records
+and takes screenshots in the Mac and Windows apps. Both apps behave the same.
 
 ## Finding the app
 
@@ -33,19 +33,23 @@ The client's first line must arrive within 5 seconds, or the app closes the conn
 {"type":"hello","protocol":1,"token":"…"}
 ```
 
-The app answers with the state, and sends it again whenever anything in it changes (a scene switched,
-renamed, added, deleted or moved, the Stage opened or closed, or anything shown about a slot). It's always complete, and never sent
+The app answers with the complete state and sends it again whenever it changes. This includes scene
+changes, opening or closing the Stage, standby changes, and slot updates. It's never sent
 twice in a row unchanged.
 
 ```json
-{"type":"state","protocol":1,"scenes":[{"id":"…","name":"Demo"}],"current":"…","stageOpen":true,
+{"type":"state","protocol":1,"scenes":[{"id":"…","name":"Demo"}],"current":"…","stageOpen":true,"standby":false,
  "slots":[{"id":1,"name":"Mirror Wall 1","showing":true,"recording":false,"problem":false}]}
 ```
 
 (On one line; it's broken here to fit.)
 
-`scenes` is in the order of the Stage's buttons. `current` is the scene the Stage is set to, or null; it's on
-screen only if `stageOpen` is true.
+`scenes` is in the order of the Stage's buttons. `current` is the scene the Stage is set to, or null.
+The Stage shows that scene when `stageOpen` is true and standby is off.
+
+`standby` is a boolean that reports whether standby is on, even while the Stage is closed. Apps that
+support standby always send the field. An app from before standby was added omits `standby`. A client
+must send the `standby` command only when the field is present.
 
 `slots` is in the order of the wall. `id` is the slot's number, which stays the same when it's renamed. `showing` is
 whether it has a current picture, live or paused. `recording` is whether recording is on for it, which can
@@ -63,7 +67,19 @@ To switch scene (`request` is an integer the client picks, from 0 to 2147483647,
 
 Switching does what the scene's own button does, including putting a locked scene that's already
 showing back as it was kept. If the Stage is closed it opens. If it's open, its window isn't raised or
-given the keyboard focus, so the program being presented in stays in front.
+given the keyboard focus, so the program being presented in stays in front. A scene switch during
+standby changes which scene appears after standby ends. The standby screen stays in place.
+
+To set standby:
+
+```json
+{"type":"standby","request":10,"on":true}
+{"type":"result","request":10,"ok":true}
+```
+
+`on` is required and must be a boolean. It sets the requested standby state, so repeating the same
+command leaves standby in that state. Turning standby on opens the Stage if it's closed. Turning it
+off leaves a closed Stage closed.
 
 To turn recording on or off, or take a screenshot, of one slot or, with `"slot":null`, of all of them:
 
@@ -90,8 +106,9 @@ Refusals, after which the app closes the connection:
 {"type":"error","error":"bad-message"}
 ```
 
-`bad-message` covers a line that isn't a JSON object, is too long, or a first line that isn't a hello, or a switch, record or screenshot with a missing or unusable field (`slot` must be there: a whole number or null). The
-protocol number is checked before the token.
+`bad-message` covers invalid JSON objects, lines that are too long, a first line that isn't a hello,
+and switch, standby, record or screenshot commands with a missing or unusable field. `slot` must be a
+whole number or null. The protocol number is checked before the token.
 
 ## Why web pages can't use it
 

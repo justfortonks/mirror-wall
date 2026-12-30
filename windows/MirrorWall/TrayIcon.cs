@@ -63,6 +63,8 @@ internal sealed class TrayIcon : IDisposable
         }
         menu.Items.Add(new Forms.ToolStripSeparator());
         menu.Items.Add("Show Stage", null, (_, _) => Later(store.ShowStage));
+        menu.Items.Add(new Forms.ToolStripMenuItem("Standby", null, (_, _) => Later(store.ToggleStageStandby))
+            { Checked = store.Stage.Model.IsOnStandby });
         menu.Items.Add("Show Wall", null, (_, _) => Later(MainWindow.ShowMain));
         if (SpoutFeed.IsAvailable)
         {

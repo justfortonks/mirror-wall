@@ -49,12 +49,15 @@ public sealed class StageModel
     /// comes back goes back to the same place (and the same place in line) instead of the end.</summary>
     private readonly Dictionary<string, (int Index, StageItem Item)> parkedPhones = new();
 
-    public StageModel(StageArrangement arrangement, IEnumerable<SavedStageLayout>? scenes, Guid? currentSceneId, StageBackground? defaultBackground)
+    public StageModel(StageArrangement arrangement, IEnumerable<SavedStageLayout>? scenes, Guid? currentSceneId,
+        StageBackground? defaultBackground, bool isOnStandby = false, string? standbyPicture = null)
     {
         this.arrangement = arrangement;
         this.scenes = scenes?.ToList() ?? [];
         this.currentSceneId = this.scenes.Any(scene => scene.Id == currentSceneId) ? currentSceneId : null;
         this.defaultBackground = defaultBackground;
+        IsOnStandby = isOnStandby;
+        StandbyPicture = standbyPicture;
     }
 
     /// <summary>The structure changed: the items, scenes, hiding, locking, editing or selection. The
@@ -78,6 +81,29 @@ public sealed class StageModel
     public Guid? CurrentSceneId => currentSceneId;
 
     public SavedStageLayout? CurrentScene => scenes.FirstOrDefault(scene => scene.Id == currentSceneId);
+
+    public SavedStageLayout? NextScene => StageReadiness.NextScene(Scenes, CurrentSceneId);
+
+    public bool IsOnStandby { get; private set; }
+
+    /// <summary>The copied picture for standby, or null for the Mirror Wall screen.</summary>
+    public string? StandbyPicture { get; private set; }
+
+    public void SetStandby(bool on)
+    {
+        if (IsOnStandby == on) return;
+        IsOnStandby = on;
+        StateChanged?.Invoke();
+        Changed?.Invoke();
+    }
+
+    public void SetStandbyPicture(string? picture)
+    {
+        if (StandbyPicture == picture) return;
+        StandbyPicture = picture;
+        StateChanged?.Invoke();
+        Changed?.Invoke();
+    }
 
     /// <summary>Layout editing: pictures can be dragged and resized.</summary>
     public bool IsEditing { get; private set; }
@@ -107,6 +133,7 @@ public sealed class StageModel
         get
         {
             var used = new HashSet<string>();
+            if (StandbyPicture is { } standby) used.Add(standby);
             if (defaultBackground?.Image is { } own) used.Add(own);
             if (arrangement.Background?.Image is { } now) used.Add(now);
             foreach (var scene in scenes)
@@ -274,6 +301,7 @@ public sealed class StageModel
     /// keeps its arrangement as it is now; Edit on a locked scene unlocks it, and starts editing.</summary>
     public void ToggleEditing()
     {
+        if (IsOnStandby) return;
         if (IsEditing)
         {
             if (CurrentScene is { IsLocked: false })

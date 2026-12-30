@@ -23,6 +23,7 @@ final class StreamDeckServerTests: XCTestCase {
         XCTAssertEqual(state["type"] as? String, "state")
         XCTAssertEqual(state["protocol"] as? Int, 1)
         XCTAssertEqual(state["stageOpen"] as? Bool, true)
+        XCTAssertEqual(state["standby"] as? Bool, false)
         XCTAssertEqual(state["current"] as? String, firstID.uuidString.lowercased())
         XCTAssertEqual(state["scenes"] as? [[String: String]], [
             ["id": secondID.uuidString.lowercased(), "name": "Zoom"],
@@ -121,6 +122,48 @@ final class StreamDeckServerTests: XCTestCase {
         XCTAssertEqual((reordered["scenes"] as? [[String: String]])?.map { $0["name"] }, ["B", "A"])
         server.update(.init(scenes: [two, one], current: firstID, stageOpen: true))
         XCTAssertEqual(try client.message()["stageOpen"] as? Bool, true)
+    }
+
+    func testStandbyStatePushesEvenWhenTheStageStaysClosed() throws {
+        let (server, file) = try makeServer()
+        let client = try connect(start(server, file))
+        XCTAssertEqual(try client.message()["standby"] as? Bool, false)
+
+        let state = StreamDeckProtocol.State(scenes: [], current: nil, stageOpen: false, standby: true)
+        server.update(state)
+        let update = try client.message()
+        XCTAssertEqual(update["standby"] as? Bool, true)
+        XCTAssertEqual(update["stageOpen"] as? Bool, false)
+        XCTAssertTrue(update["current"] is NSNull)
+        server.update(state)
+        XCTAssertFalse(try client.isReadable(within: 150))
+
+        server.update(.init(scenes: [], current: nil, stageOpen: false, standby: false))
+        XCTAssertEqual(try client.message()["standby"] as? Bool, false)
+    }
+
+    func testStandbyCommandsAcceptBothBooleans() throws {
+        let received = OSAllocatedUnfairLock(initialState: [StreamDeckProtocol.Command]())
+        let (server, file) = try makeServer { command, reply in
+            received.withLock { $0.append(command) }
+            reply(.ok)
+        }
+        let client = try connect(start(server, file))
+        _ = try client.message()
+        try client.write(#"{"type":"standby","request":10,"on":true}"# + "\n"
+            + #"{"type":"standby","request":11,"on":false}"# + "\n")
+        try assertResult(client, request: 10)
+        try assertResult(client, request: 11)
+        XCTAssertEqual(received.withLock { $0 }, [.standby(on: true), .standby(on: false)])
+    }
+
+    func testStandbyRequiresHelloAndABoolean() throws {
+        let (server, file) = try makeServer { _, _ in XCTFail("Invalid command was dispatched") }
+        let discovery = try start(server, file)
+        try assertRefusal("bad-message", port: discovery.port, input: #"{"type":"standby","request":10,"on":true}"# + "\n")
+        for on in ["", #","on":0"#, #","on":1"#, #","on":"true""#, #","on":null"#, #","on":{}"#, #","on":[]"#] {
+            try assertBadCommand(discovery, #"{"type":"standby","request":10"# + on + "}\n")
+        }
     }
 
     func testMaximumRequestIntegerRoundTrips() throws {

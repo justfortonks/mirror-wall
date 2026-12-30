@@ -87,6 +87,7 @@ struct MenuBarMenu: View {
         }
         Divider()
         Button("Show Stage") { store.showStage() }
+        StageStandbyToggle(stage: store.stage, store: store)
         Button("Show Wall") {
             MainWindow.open = openWindow
             MainWindow.show()

@@ -124,6 +124,7 @@ internal sealed class MainWindow : Window
         Content = root;
         // View › Show Stage, as ⌘1 is on the Mac.
         InputBindings.Add(new KeyBinding(new RelayCommand(store.ShowStage), Key.D1, ModifierKeys.Control));
+        stageMenus.BindStandbyShortcut(this);
 
         foreach (var slot in store.Slots) AddTile(slot);
         WatchSlots();
@@ -161,9 +162,11 @@ internal sealed class MainWindow : Window
             Menus.Submenu("Own Window Size", Menus.PopOutSizeItems(store)),
             new Separator(),
             Menus.Item("Show Stage", store.ShowStage, shortcut: "Ctrl+1"),
-            Menus.Submenu("Stage Layout", stageMenus.Layout(), enabled: !store.Stage.Model.IsLocked),
+            stageMenus.Standby("Ctrl+Shift+1"),
+            stageMenus.PresenterView(),
+            Menus.Submenu("Stage Layout", stageMenus.Layout(), enabled: !store.Stage.Model.IsLocked && !store.Stage.Model.IsOnStandby),
             Menus.Submenu("Stage Scenes", stageMenus.Scenes()),
-            Menus.Submenu("Add to Stage", stageMenus.Add(), enabled: !store.Stage.Model.IsLocked),
+            Menus.Submenu("Add to Stage", stageMenus.Add(), enabled: !store.Stage.Model.IsLocked && !store.Stage.Model.IsOnStandby),
             Menus.Submenu("Phones on Stage", stageMenus.PhonesOnStage()),
         }));
         menu.Items.Add(Menus.Dynamic("_Window", () => WindowItems()));

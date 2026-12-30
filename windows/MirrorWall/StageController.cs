@@ -33,6 +33,8 @@ internal sealed class StageController : IStageHost
     private readonly HashSet<Slot> watchedSlots = new();
     private readonly Dictionary<string, BitmapImage> backgroundImages = new();
     private DeviceWatcher? cameraWatcher;
+    private CancellationTokenSource? presenterWatch;
+    private StagePresenterSources.Snapshot presenterSources = new([], []);
     private bool syncPending;
     /// <summary>Whether the Stage window is open, which is when cameras and window captures run.</summary>
     private bool isVisible;
@@ -41,7 +43,8 @@ internal sealed class StageController : IStageHost
     {
         this.store = store;
         var arrangement = settings.StageArrangement ?? new StageArrangement { Automatic = settings.StageLayout };
-        Model = new StageModel(arrangement, settings.StageScenes, settings.StageCurrentScene, settings.StageDefaultBackground);
+        Model = new StageModel(arrangement, settings.StageScenes, settings.StageCurrentScene, settings.StageDefaultBackground,
+            settings.StageOnStandby, settings.StageStandbyPicture);
         windowMemory = settings.StageWindows != null ? new Dictionary<string, RememberedWindow>(settings.StageWindows) : new();
     }
 
@@ -164,7 +167,7 @@ internal sealed class StageController : IStageHost
 
     private async Task PickWindowAsync(Window owner, Guid? replacing)
     {
-        if (replacing == null && Model.IsLocked) return;
+        if (replacing == null && (Model.IsLocked || Model.IsOnStandby)) return;
         var sceneId = Model.CurrentSceneId;
         var picked = await WindowPicker.PickAsync(owner);
         if (picked == null) return;
@@ -175,7 +178,7 @@ internal sealed class StageController : IStageHost
             // goes on whatever the Stage shows by now.
             if (sceneId != Model.CurrentSceneId || !items.Any(item => item.Id == target && item.Kind == StageSourceKind.Window)) return;
         }
-        else if (Model.IsLocked) return;
+        else if (Model.IsLocked || Model.IsOnStandby) return;
 
         var here = items.Where(item => item.Kind == StageSourceKind.Window && item.Id != replacing).Select(item => item.Key).ToHashSet();
         var elsewhere = Model.Scenes.Where(scene => scene.Id != Model.CurrentSceneId || scene.IsLocked)
@@ -364,8 +367,8 @@ internal sealed class StageController : IStageHost
         List<OpenWindow> free;
         try
         {
-            var taken = windowSources.Values.Select(source => source.Handle).ToHashSet();
-            free = WindowCatalog.Windows().Concat(WindowCatalog.Screens()).Where(window => !taken.Contains(window.Handle)).ToList();
+            var taken = windowSources.Values.Select(source => (source.Handle, source.IsScreen)).ToHashSet();
+            free = WindowCatalog.Windows().Concat(WindowCatalog.Screens()).Where(window => !taken.Contains((window.Handle, window.IsScreen))).ToList();
         }
         catch (Exception error)
         {
@@ -373,33 +376,15 @@ internal sealed class StageController : IStageHost
             return;
         }
         bool found = false;
-        while (pending.Count > 0 && free.Count > 0)
+        var byId = free.ToDictionary(window => window.ToCandidate().Id);
+        foreach (var (key, candidate) in WindowMatcher.Matches(pending, windowMemory, free.Select(window => window.ToCandidate())).ToList())
         {
-            string? bestKey = null;
-            WindowMatch? best = null;
-            var candidates = free.Select(window => window.ToCandidate()).ToList();
-            foreach (string key in pending)
-            {
-                var memory = windowMemory[key];
-                // A program's only window is taken whatever its title says, but only when the Stage remembers just one
-                // window from that program: with two or more, a leftover window may be an unrelated one.
-                bool onlyOne = windowMemory.Values.Count(other => string.Equals(other.Program, memory.Program, StringComparison.OrdinalIgnoreCase)) == 1;
-                var match = WindowMatcher.Match(memory, candidates, onlyOne);
-                if (match != null && (best == null || match.Score > best.Score))
-                {
-                    best = match;
-                    bestKey = key;
-                }
-            }
-            if (best == null || bestKey == null) break;
-            var window = free.First(open => open.ToCandidate().Id == best.Candidate.Id);
-            free.Remove(window);
-            pending.Remove(bestKey);
+            var window = byId[candidate.Id];
             var item = WindowCatalog.CreateItem(window);
             if (item == null) continue;
-            WindowFeedLog.Write($"stage: found \"{bestKey}\" again as \"{window.Title}\" ({window.Program})");
-            windowMemory[bestKey] = windowMemory[bestKey].WithTitle(window.Title);
-            AttachWindow(bestKey, new StageWindowSource(item, bestKey, window));
+            WindowFeedLog.Write($"stage: found \"{key}\" again as \"{window.Title}\" ({window.Program})");
+            windowMemory[key] = windowMemory[key].WithTitle(window.Title);
+            AttachWindow(key, new StageWindowSource(item, key, window));
             found = true;
         }
         if (!found) return;
@@ -422,6 +407,7 @@ internal sealed class StageController : IStageHost
     public void Suspend()
     {
         isVisible = false;
+        SetPresenterVisible(false);
         if (memorySaveTimer != null) SaveWindowMemory();
         StopWatchingCameras();
         Model.Suspend();
@@ -484,6 +470,79 @@ internal sealed class StageController : IStageHost
         Changed?.Invoke();
     }
 
+    public void SetPresenterVisible(bool visible)
+    {
+        if (visible == (presenterWatch != null)) return;
+        if (visible)
+        {
+            presenterWatch = new CancellationTokenSource();
+            _ = WatchPresenterSources(presenterWatch.Token);
+        }
+        else
+        {
+            presenterWatch!.Cancel();
+            presenterWatch.Dispose();
+            presenterWatch = null;
+            presenterSources = new([], []);
+        }
+    }
+
+    private async Task WatchPresenterSources(CancellationToken stop)
+    {
+        while (!stop.IsCancellationRequested)
+        {
+            var scenes = Model.Scenes.ToDictionary(scene => scene.Id, scene =>
+                (scene.Id == Model.CurrentSceneId ? Model.Arrangement : scene.Arrangement).Items
+                    .Where(item => item.Kind == StageSourceKind.Window && !item.IsHidden).Select(item => item.Key).ToArray());
+            var lookup = new StagePresenterSources(scenes,
+                windowSources.ToDictionary(pair => pair.Key, pair => (pair.Value.Handle, pair.Value.IsScreen)),
+                new Dictionary<string, RememberedWindow>(windowMemory), Cameras);
+            try
+            {
+                var sources = await Task.Run(lookup.Read, stop);
+                if (stop.IsCancellationRequested) return;
+                if (!sources.SameAs(presenterSources))
+                {
+                    presenterSources = sources;
+                    Changed?.Invoke();
+                }
+            }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+            catch (Exception error) { Debug.WriteLine($"Presenter View lookup: {error.Message}"); }
+
+            try { await Task.Delay(TimeSpan.FromSeconds(2), stop); }
+            catch (OperationCanceledException) when (stop.IsCancellationRequested) { return; }
+        }
+    }
+
+    public StageReadiness Readiness(SavedStageLayout scene) =>
+        StageReadiness.Summarize(scene, Model.CurrentSceneId, Model.Arrangement, item =>
+        {
+            switch (item.Kind)
+            {
+                case StageSourceKind.Phone:
+                    var slot = SlotFor(item);
+                    return StageReadiness.PhoneReason(slot != null, slot?.ShowsPicture == true);
+                case StageSourceKind.Window:
+                    return StageReadiness.WindowReason(true, WindowReadiness(scene.Id, item));
+                default:
+                    var state = scene.Id == Model.CurrentSceneId ? CameraSource(item)?.State : null;
+                    return StageReadiness.CameraReason(Cameras.Any(camera => camera.Id == item.Key),
+                        state != StageSourceState.NoPermission && !presenterSources.CamerasDenied.Contains(item.Key),
+                        state == StageSourceState.NotFound);
+            }
+        });
+
+    private StageWindowReadiness WindowReadiness(Guid scene, StageItem item)
+    {
+        var window = WindowSource(item);
+        if (window?.State == StageSourceState.Stopped) return StageWindowReadiness.NotOpen;
+        if (presenterSources.Windows.TryGetValue((scene, item.Key), out var status)) return status;
+        if (window != null)
+            return window.IsMinimized ? StageWindowReadiness.Minimized : StageWindowReadiness.Drawn;
+        return windowMemory.ContainsKey(item.Key) ? StageWindowReadiness.NotOpen : StageWindowReadiness.NotChosen;
+    }
+
     // MARK: Scenes
 
     public void PromptNewScene(Window owner)
@@ -537,11 +596,11 @@ internal sealed class StageController : IStageHost
 
     /// <summary>Asks for a picture and copies it into Mirror Wall's Stage backgrounds folder, so it stays
     /// even if the original moves. Null if none was chosen or it couldn't be copied.</summary>
-    public StageBackground? ChooseBackgroundPicture(Window owner)
+    public StageBackground? ChooseBackgroundPicture(Window owner, string title = "Choose a picture for behind the Stage")
     {
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
-            Title = "Choose a picture for behind the Stage",
+            Title = title,
             Filter = "Pictures|*.png;*.jpg;*.jpeg;*.bmp;*.gif;*.tif;*.tiff;*.webp|All files|*.*",
         };
         if (dialog.ShowDialog(owner) != true) return null;
@@ -566,15 +625,23 @@ internal sealed class StageController : IStageHost
     }
 
     /// <summary>Asks for a color with Windows' color window; null if cancelled.</summary>
-    public static string? ChooseBackgroundColor(string? initial)
+    public static string? ChooseBackgroundColor(Window owner, string? initial)
     {
-        var dialog = new System.Windows.Forms.ColorDialog { FullOpen = true, AnyColor = true };
+        using var dialog = new System.Windows.Forms.ColorDialog { FullOpen = true, AnyColor = true };
         if (initial != null && StageColor.Components(initial) is { } parts)
         {
             dialog.Color = System.Drawing.Color.FromArgb((int)Math.Round(parts.Red * 255), (int)Math.Round(parts.Green * 255), (int)Math.Round(parts.Blue * 255));
         }
-        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return null;
+        if (dialog.ShowDialog(new DialogOwner(new WindowInteropHelper(owner).Handle)) != System.Windows.Forms.DialogResult.OK) return null;
         return $"#{dialog.Color.R:X2}{dialog.Color.G:X2}{dialog.Color.B:X2}";
+    }
+
+    private sealed record DialogOwner(IntPtr Handle) : System.Windows.Forms.IWin32Window;
+
+    public void SetStandbyPicture(string? picture)
+    {
+        Model.SetStandbyPicture(picture);
+        ForgetUnusedBackgroundImages();
     }
 
     /// <summary>A background picture, loaded once.</summary>
@@ -594,7 +661,7 @@ internal sealed class StageController : IStageHost
             backgroundImages[name] = image;
             return image;
         }
-        catch (Exception error) when (error is IOException or NotSupportedException or UnauthorizedAccessException or FileFormatException)
+        catch (Exception error) when (error is IOException or NotSupportedException or UnauthorizedAccessException or FileFormatException or InvalidOperationException or ArgumentException)
         {
             return null;
         }
@@ -635,6 +702,8 @@ internal sealed class StageController : IStageHost
         settings.StageScenes = Model.Scenes.ToList();
         settings.StageCurrentScene = Model.CurrentSceneId;
         settings.StageDefaultBackground = Model.DefaultBackground;
+        settings.StageOnStandby = Model.IsOnStandby;
+        settings.StageStandbyPicture = Model.StandbyPicture;
         settings.Save();
     }
 }
@@ -674,6 +743,7 @@ internal static class StageDialogs
         stack.Children.Add(field);
         stack.Children.Add(buttons);
         window.Content = stack;
+        if (owner is StagePresenterWindow) StagePresenterWindow.SetDialogCaptureExclusion(window);
         window.Loaded += (_, _) =>
         {
             field.Focus();

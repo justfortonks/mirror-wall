@@ -18,6 +18,8 @@ final class StageWindow: NSObject, NSWindowDelegate {
     /// The control bar's own window, while it's popped out of the Stage.
     private let controlsPanel: StageControlsPanel
     private var poppedOutWatcher: AnyCancellable?
+    private var menuTrackingWatcher: AnyCancellable?
+    private var trackedPopupMenus: Set<NSMenu> = []
 
     init(store: SlotStore) {
         stage = store.stage
@@ -44,11 +46,35 @@ final class StageWindow: NSObject, NSWindowDelegate {
         window.center()
         window.setFrameAutosaveName("MacMirror stage")
         controlsPanel.onUserClose = { [weak self] in self?.stage.setControlsPoppedOut(false) }
+        controlsPanel.onVisibilityChange = { [weak self] visible in self?.stage.setPresenterVisible(visible) }
         poppedOutWatcher = stage.$controlsPoppedOut
             .receive(on: DispatchQueue.main)
             .sink { [weak self] _ in
                 MainActor.assumeIsolated { self?.updateControlsPanel() }
             }
+        let notifications = NotificationCenter.default
+        menuTrackingWatcher = notifications.publisher(for: NSMenu.didBeginTrackingNotification)
+            .merge(with: notifications.publisher(for: NSMenu.didEndTrackingNotification),
+                   notifications.publisher(for: NSMenu.willSendActionNotification))
+            .sink { [weak self] notification in
+                MainActor.assumeIsolated { self?.trackMenu(notification) }
+            }
+    }
+
+    private func trackMenu(_ notification: Notification) {
+        guard var menu = notification.object as? NSMenu else { return }
+        while let parent = menu.supermenu { menu = parent }
+        guard menu !== NSApp.mainMenu else { return }
+        if notification.name == NSMenu.didBeginTrackingNotification {
+            trackedPopupMenus.insert(menu)
+        } else {
+            // Once a menu sends an action, let AppKit finish dismissing it.
+            trackedPopupMenus.remove(menu)
+        }
+    }
+
+    func dismissPopupMenus() {
+        for menu in trackedPopupMenus { menu.cancelTrackingWithoutAnimation() }
     }
 
     func show() {
@@ -83,6 +109,7 @@ final class StageWindow: NSObject, NSWindowDelegate {
 final class StageControlsPanel: NSObject, NSWindowDelegate {
     private let panel: NSPanel
     var onUserClose: (() -> Void)?
+    var onVisibilityChange: ((Bool) -> Void)?
     private var closingForStage = false
     private var placed = false
     private static let autosaveName = "MacMirror stage controls"
@@ -93,7 +120,7 @@ final class StageControlsPanel: NSObject, NSWindowDelegate {
         panel = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: 60), styleMask: [.titled, .closable, .utilityWindow], backing: .buffered, defer: true)
         super.init()
         panel.contentViewController = controller
-        panel.title = "Stage Controls"
+        panel.title = "Presenter View"
         panel.appearance = NSAppearance(named: .darkAqua)
         panel.isFloatingPanel = true
         panel.hidesOnDeactivate = false
@@ -119,17 +146,30 @@ final class StageControlsPanel: NSObject, NSWindowDelegate {
             panel.setFrameOrigin(origin)
         }
         panel.orderFront(nil)
+        reportVisibility()
     }
 
     func hide() {
-        guard panel.isVisible else { return }
+        guard panel.isVisible else {
+            onVisibilityChange?(false)
+            return
+        }
         closingForStage = true
         panel.close()
         closingForStage = false
     }
 
     func windowWillClose(_ notification: Notification) {
+        onVisibilityChange?(false)
         if !closingForStage { onUserClose?() }
+    }
+
+    func windowDidChangeOcclusionState(_ notification: Notification) {
+        reportVisibility()
+    }
+
+    private func reportVisibility() {
+        onVisibilityChange?(panel.isVisible && panel.occlusionState.contains(.visible))
     }
 }
 
@@ -147,7 +187,7 @@ struct StageView: View {
     @State private var overControls = false
     @State private var hideTask: Task<Void, Never>?
 
-    var body: some View {
+    private var liveContent: some View {
         GeometryReader { proxy in
             let captionHeight = showsCaption ? min(64, max(34, proxy.size.height * 0.085)) : 0
             let area = CGSize(width: proxy.size.width, height: max(0, proxy.size.height - captionHeight))
@@ -179,10 +219,7 @@ struct StageView: View {
                 // the Stage window is too short for all of it.
                 StageControlsHost(stage: stage, store: store, docked: true)
                     .environment(\.hoverLabelsEnabled, showsControls)
-                    .onHover { inside in
-                        overControls = inside
-                        if inside { showControls() } else { scheduleHide() }
-                    }
+                    .onHover(perform: controlsHover)
                     .frame(maxHeight: max(120, area.height - 36 - 12), alignment: .top)
                     .offset(x: 12, y: 36)
                     .opacity(showsControls ? 1 : 0)
@@ -191,7 +228,22 @@ struct StageView: View {
             .onAppear { stage.areaSize = area }
             .onChange(of: area) { _, newArea in stage.areaSize = newArea }
         }
+    }
+
+    var body: some View {
+        Group {
+            if stage.isOnStandby {
+                StageStandby(stage: stage, store: store, controlsVisible: controlsVisible, controlsHover: controlsHover)
+                    .transition(.identity)
+            } else {
+                liveContent.transition(.identity)
+            }
+        }
         .ignoresSafeArea()
+        .onChange(of: stage.isOnStandby) {
+            overControls = false
+            scheduleHide()
+        }
         .onContinuousHover { phase in
             switch phase {
             case .active: showControls()
@@ -199,28 +251,32 @@ struct StageView: View {
             }
         }
         .contextMenu {
-            StageAddMenu(stage: stage, store: store)
-            StageLayoutMenu(title: "Layout", stage: stage)
-            Menu("Scenes") {
-                StageSceneItems(stage: stage)
+            StageStandbyToggle(stage: stage, store: store)
+            if !stage.isOnStandby {
+                StageAddMenu(stage: stage, store: store)
+                StageLayoutMenu(title: "Layout", stage: stage)
+                Menu("Scenes") { StageSceneItems(stage: stage) }
+                Menu("Background") { StageBackgroundItems(stage: stage) }
             }
-            Menu("Background") {
-                StageBackgroundItems(stage: stage)
+            StageStandbyScreenMenu(stage: stage)
+            if !stage.isOnStandby {
+                Button(stage.isEditing ? "Done Editing" : "Edit Layout") { stage.toggleEditing() }
+                Toggle("Show Caption Bar", isOn: $showsCaption)
             }
-            Button(stage.isEditing ? "Done Editing" : "Edit Layout") { stage.toggleEditing() }
-            Toggle("Show Caption Bar", isOn: $showsCaption)
-            Toggle("Controls in Their Own Window", isOn: Binding(
-                get: { stage.controlsPoppedOut },
-                set: { stage.setControlsPoppedOut($0) }
-            ))
-            Divider()
-            Menu("Phones on Stage") {
-                StageSlotItems(store: store)
+            StagePresenterToggle(stage: stage, store: store)
+            if !stage.isOnStandby {
+                Divider()
+                Menu("Phones on Stage") { StageSlotItems(store: store) }
+                Divider()
             }
-            Divider()
             Button("Show Wall") { MainWindow.show() }
             Button("Close Stage", action: onClose)
         }
+    }
+
+    private func controlsHover(_ inside: Bool) {
+        overControls = inside
+        if inside { showControls() } else { scheduleHide() }
     }
 
     private func showControls() {
@@ -295,16 +351,24 @@ private struct StageControls: View {
     /// more rows instead of growing wider.
     private var panel: some View {
         VStack(alignment: .leading, spacing: 14) {
-            section("Scenes") {
-                StageFlow(spacing: 4) {
-                    if stage.savedLayouts.isEmpty {
-                        Text("None yet. Make one to switch setups with one click.")
-                            .font(theme.font(12))
-                            .foregroundStyle(.white.opacity(0.6))
-                    } else {
-                        StageSceneButtons(stage: stage, wraps: true)
+            StageStandbyButton(stage: stage, store: store)
+            if docked {
+                section("Scenes") {
+                    StageFlow(spacing: 4) {
+                        if stage.savedLayouts.isEmpty {
+                            Text("None yet. Make one to switch setups with one click.")
+                                .font(theme.font(12))
+                                .foregroundStyle(.white.opacity(0.6))
+                        } else {
+                            StageSceneButtons(stage: stage, wraps: true)
+                        }
+                        scenesMenu(title: stage.savedLayouts.isEmpty ? "New Scene" : nil)
                     }
-                    scenesMenu(title: stage.savedLayouts.isEmpty ? "New Scene" : nil)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: 6) {
+                    StagePresenterScenes(stage: stage)
+                    scenesMenu(title: nil)
                 }
             }
             section("On the Stage") {
@@ -373,8 +437,9 @@ private struct StageControls: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(stage.isLocked)
-        .hoverLabel(stage.isLocked ? "Press Edit to add to this scene" : "Put a Mac window, a camera or a phone on the Stage")
+        .disabled(stage.isLocked || stage.isOnStandby)
+        .hoverLabel(stage.isOnStandby ? "End standby first"
+                    : stage.isLocked ? "Press Edit to add to this scene" : "Put a Mac window, a camera or a phone on the Stage")
     }
 
     private var layoutMenu: some View {
@@ -384,12 +449,16 @@ private struct StageControls: View {
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .fixedSize()
-        .disabled(stage.isLocked)
-        .hoverLabel(stage.isLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged")
+        .disabled(stage.isLocked || stage.isOnStandby)
+        .hoverLabel(stage.isOnStandby ? "End standby first"
+                    : stage.isLocked ? "Press Edit to change how this scene is arranged" : "How the pictures are arranged")
     }
 
     private func scenesMenu(title: String?) -> some View {
-        Menu { StageSceneItems(stage: stage) } label: {
+        Menu {
+            if docked { StageSceneItems(stage: stage) }
+            else { StageSceneManagementItems(stage: stage) }
+        } label: {
             HUDLabel(title: title, systemImage: title == "New Scene" ? "plus" : "square.stack.3d.up")
         }
         .menuStyle(.button)
@@ -402,7 +471,9 @@ private struct StageControls: View {
         Button { stage.toggleEditing() } label: {
             HUDLabel(title: stage.isEditing ? "Done" : "Edit", systemImage: stage.isEditing ? "checkmark" : "arrow.up.left.and.arrow.down.right", isOn: stage.isEditing)
         }
-        .hoverLabel(stage.isEditing ? (stage.currentLayout != nil ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
+        .disabled(stage.isOnStandby)
+        .hoverLabel(stage.isOnStandby ? "End standby first"
+                    : stage.isEditing ? (stage.currentLayout != nil ? "Finish arranging. The scene keeps this arrangement until you press Edit again" : "Finish arranging")
               : stage.isLocked ? "Change this scene: Done keeps it as you leave it" : "Drag pictures to move them and their corners to resize them")
     }
 
@@ -424,10 +495,8 @@ private struct StageControls: View {
         Menu {
             Toggle("Caption Bar", isOn: $showsCaption)
             Menu("Background") { StageBackgroundItems(stage: stage) }
-            Toggle("Controls in Their Own Window", isOn: Binding(
-                get: { stage.controlsPoppedOut },
-                set: { stage.setControlsPoppedOut($0) }
-            ))
+            StageStandbyScreenMenu(stage: stage)
+            StagePresenterToggle(stage: stage, store: store)
             Button("Screenshot All Phones") { store.screenshotAll() }
             Divider()
             Button("Show Wall") { MainWindow.show() }
@@ -1149,7 +1218,8 @@ private struct StageLayoutMenu: View {
 
     var body: some View {
         Menu(title) { StageLayoutItems(stage: stage) }
-            .disabled(stage.isLocked)
+            .disabled(stage.isLocked || stage.isOnStandby)
+            .help(stage.isOnStandby ? "End standby first" : "")
     }
 }
 
@@ -1159,7 +1229,8 @@ private struct StageAddMenu: View {
 
     var body: some View {
         Menu("Add to Stage") { StageAddItems(stage: stage, store: store) }
-            .disabled(stage.isLocked)
+            .disabled(stage.isLocked || stage.isOnStandby)
+            .help(stage.isOnStandby ? "End standby first" : "")
     }
 }
 
@@ -1195,7 +1266,16 @@ struct StageSceneItems: View {
             ))
         }
         if !stage.savedLayouts.isEmpty { Divider() }
-        Button(stage.savedLayouts.isEmpty ? "Make a Scene of This Setup…" : "New Scene…") { stage.promptNewScene() }
+        StageSceneManagementItems(stage: stage, newTitle: stage.savedLayouts.isEmpty ? "Make a Scene of This Setup…" : "New Scene…")
+    }
+}
+
+private struct StageSceneManagementItems: View {
+    @ObservedObject var stage: StageController
+    var newTitle = "New Scene…"
+
+    var body: some View {
+        Button(newTitle) { stage.promptNewScene() }
         if let current = stage.currentLayout {
             Button("Rename “\(current.name)”…") { stage.promptRename() }
             Button("Move “\(current.name)” Left") { stage.moveCurrentScene(by: -1) }
@@ -1225,16 +1305,9 @@ private struct StageSceneButtons: View {
     @ViewBuilder private var buttons: some View {
         ForEach(stage.savedLayouts) { scene in
             let current = stage.currentLayoutID == scene.id
-            let changed = current && stage.differsFromLockedScene
+            let name = StageSceneLabel(scene: scene, current: current, changed: current && stage.differsFromLockedScene)
             Button { stage.apply(scene) } label: {
-                HStack(spacing: 4) {
-                    Text(scene.name).lineLimit(1)
-                    if changed {
-                        Image(systemName: "arrow.uturn.backward").font(.system(size: 9, weight: .bold))
-                    } else if scene.isLocked {
-                        Image(systemName: "lock.fill").font(.system(size: 8))
-                    }
-                }
+                name
                 .font(theme.font(12, .semibold))
                 .foregroundStyle(current ? Color.black : Color.white.opacity(0.85))
                 .padding(.horizontal, 10)
@@ -1243,7 +1316,7 @@ private struct StageSceneButtons: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .hoverLabel(changed ? "Changed for now. Click to put the scene back as you kept it." : current ? (scene.isLocked ? "Showing this scene. Its arrangement is kept until you press Edit." : "Showing this scene. Changes you make are kept in it.") : "Switch to this scene")
+            .hoverLabel(name.tooltip)
         }
     }
 }
@@ -1280,6 +1353,9 @@ struct StageCommands: Commands {
             Divider()
             Button("Show Stage") { store.showStage() }
                 .keyboardShortcut("1")
+            StageStandbyToggle(stage: store.stage, store: store)
+                .keyboardShortcut("1", modifiers: [.command, .shift])
+            StagePresenterToggle(stage: store.stage, store: store)
             StageLayoutMenu(title: "Stage Layout", stage: store.stage)
             Menu("Stage Scenes") {
                 StageSceneItems(stage: store.stage)
@@ -1435,7 +1511,7 @@ final class StageColorPicker: NSObject {
 
 /// The strip along the Stage's top, where a title bar would be: double-click it to fill the
 /// screen (or go back), drag it to move the window.
-private struct StageTitleBarArea: NSViewRepresentable {
+struct StageTitleBarArea: NSViewRepresentable {
     func makeNSView(context: Context) -> NSView { TitleBarView() }
     func updateNSView(_ nsView: NSView, context: Context) {}
 

@@ -34,6 +34,7 @@ internal sealed class StageWindow : Window
     private readonly StageControls controls;
 
     private readonly Grid root = new();
+    private readonly StageStandby standby;
     private readonly Border backdrop = new() { IsHitTestVisible = false, ClipToBounds = true };
     private readonly Image backdropImage = new() { Stretch = Stretch.UniformToFill };
     /// <summary>Everything above the caption strip: the pictures, the edit layer, the empty screen.</summary>
@@ -53,10 +54,12 @@ internal sealed class StageWindow : Window
     private readonly DispatcherTimer hideTimer = new() { Interval = TimeSpan.FromSeconds(2.2) };
     private readonly Dictionary<Guid, ItemView> views = new();
     private readonly Dictionary<Guid, EditItem> edits = new();
-    private StageControlsWindow? controlsWindow;
+    private StagePresenterWindow? controlsWindow;
     private bool controlsVisible;
     private bool redrawPending;
     private bool closed;
+    private bool? standbyApplied;
+    private string? standbyPictureDrawn;
     /// <summary>What the control bar, empty screen and caption were last built from, so they're only
     /// rebuilt when it changes (slots change with every frame).</summary>
     private string controlsBuiltFrom = "";
@@ -67,7 +70,9 @@ internal sealed class StageWindow : Window
     {
         this.store = store;
         menus = new StageMenus(store, () => this);
+        menus.BindStandbyShortcut(this);
         controls = new StageControls(store, menus, () => this);
+        standby = new StageStandby(() => store.SetStageStandby(false));
         Title = StageTitle;
         Icon = Application.Current.MainWindow?.Icon;
         WindowStyle = WindowStyle.None;
@@ -105,6 +110,7 @@ internal sealed class StageWindow : Window
         root.RowDefinitions.Add(new RowDefinition());
         root.RowDefinitions.Add(captionRow);
         Grid.SetRowSpan(backdrop, 2);
+        Grid.SetRowSpan(standby, 2);
         Grid.SetRow(caption, 1);
         area.Children.Add(canvas);
         area.Children.Add(editLayer);
@@ -115,6 +121,7 @@ internal sealed class StageWindow : Window
         root.Children.Add(backdrop);
         root.Children.Add(area);
         root.Children.Add(caption);
+        root.Children.Add(standby);
         root.Children.Add(titleStrip);
         root.Children.Add(controlsHost);
         root.Children.Add(closeButton);
@@ -131,7 +138,7 @@ internal sealed class StageWindow : Window
         hideTimer.Tick += (_, _) =>
         {
             hideTimer.Stop();
-            if (controlsHost.IsMouseOver || controls.IsMenuOpen) ScheduleHide();
+            if (controlsHost.IsMouseOver || standby.EndButton.IsMouseOver || controls.IsMenuOpen) ScheduleHide();
             else SetControlsVisible(false);
         };
         titleStrip.MouseLeftButtonDown += (_, e) =>
@@ -158,7 +165,8 @@ internal sealed class StageWindow : Window
         root.SizeChanged += (_, _) => ScheduleRedraw();
         Controller.Changed += OnStageChanged;
         Controller.FramesChanged += Reposition;
-        // Windows owned by this one (the controls) can only be made once this one has been shown.
+        store.PropertyChanged += OnStoreChanged;
+        // Open the Presenter View after the Stage has a place on screen.
         Loaded += (_, _) => ScheduleRedraw();
         Closing += (_, _) =>
         {
@@ -171,6 +179,7 @@ internal sealed class StageWindow : Window
             hideTimer.Stop();
             Controller.Changed -= OnStageChanged;
             Controller.FramesChanged -= Reposition;
+            store.PropertyChanged -= OnStoreChanged;
             Controller.Suspend();
             settings.Save();
         };
@@ -258,7 +267,16 @@ internal sealed class StageWindow : Window
 
     // MARK: Drawing
 
-    private void OnStageChanged() => ScheduleRedraw();
+    private void OnStageChanged()
+    {
+        ApplyStandby();
+        ScheduleRedraw();
+    }
+
+    private void OnStoreChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(SlotStore.ShowsStageCaption)) ScheduleRedraw();
+    }
 
     /// <summary>Draws again once, after whatever is changing has finished changing: slots change in runs.</summary>
     private void ScheduleRedraw()
@@ -279,6 +297,7 @@ internal sealed class StageWindow : Window
         redrawPending = false;
         if (closed) return;
         SizeCaption();
+        ApplyStandby();
         var (width, height) = AreaSize;
         if (width > 0 && height > 0) Model.AreaSize = (width, height);
         var placed = Model.PlacedItems(width, height);
@@ -311,6 +330,39 @@ internal sealed class StageWindow : Window
         RebuildCaption(placed);
         RebuildControls();
         UpdateControlsWindow();
+        controlsWindow?.Rebuild();
+        SetControlsVisible(controlsVisible, animate: false);
+    }
+
+    /// <summary>Covers the Stage straight away, including on the first drawing. The live layout keeps its size.</summary>
+    private void ApplyStandby()
+    {
+        bool on = Model.IsOnStandby;
+        bool changed = on != standbyApplied;
+        if (changed)
+        {
+            standbyApplied = on;
+            backdrop.Visibility = area.Visibility = controlsHost.Visibility = on ? Visibility.Hidden : Visibility.Visible;
+            caption.Visibility = on ? Visibility.Hidden : captionRow.Height.Value > 0 ? Visibility.Visible : Visibility.Collapsed;
+            standby.Visibility = on ? Visibility.Visible : Visibility.Collapsed;
+        }
+        if (on && (changed || standbyPictureDrawn != Model.StandbyPicture))
+        {
+            standbyPictureDrawn = Model.StandbyPicture;
+            standby.ShowPicture(standbyPictureDrawn is { } name ? Controller.BackgroundImage(name) : null);
+        }
+        if (!changed) return;
+        if (on)
+        {
+            RebuildControls();
+            controlsWindow?.ClosePopups();
+            if (ContextMenu.IsOpen) ContextMenu.IsOpen = false;
+            foreach (var edit in edits.Values)
+            {
+                if (edit.Element.ContextMenu.IsOpen) edit.Element.ContextMenu.IsOpen = false;
+            }
+            if (Mouse.Captured is DependencyObject captured && IsInside(captured, area)) Mouse.Capture(null);
+        }
         SetControlsVisible(controlsVisible, animate: false);
     }
 
@@ -385,7 +437,7 @@ internal sealed class StageWindow : Window
         double height = root.ActualHeight;
         double captionHeight = store.ShowsStageCaption ? Math.Min(64, Math.Max(34, height * 0.085)) : 0;
         if (Math.Abs(captionRow.Height.Value - captionHeight) > 0.5) captionRow.Height = new GridLength(captionHeight);
-        caption.Visibility = captionHeight > 0 ? Visibility.Visible : Visibility.Collapsed;
+        caption.Visibility = Model.IsOnStandby ? Visibility.Hidden : captionHeight > 0 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void RebuildCaption(IReadOnlyList<StagePlacedItem> placed)
@@ -498,35 +550,37 @@ internal sealed class StageWindow : Window
 
     /// <summary>The control bar shows while the pointer moves over the Stage, and stays while editing, unless
     /// it's in a window of its own.</summary>
-    private bool ShouldShowControls(bool pointer) => (pointer || Model.IsEditing) && !Controller.ControlsPoppedOut;
-
     private void SetControlsVisible(bool visible, bool animate = true)
     {
         controlsVisible = visible;
-        bool show = ShouldShowControls(visible);
-        controlsHost.IsHitTestVisible = show;
-        double target = show ? 1 : 0;
-        if (!animate && Math.Abs(controlsHost.Opacity - target) < 0.01) return;
-        controlsHost.BeginAnimation(OpacityProperty, new DoubleAnimation(target, TimeSpan.FromSeconds(animate ? (show ? 0.15 : 0.4) : 0)));
+        bool docked = !Controller.ControlsPoppedOut;
+        Fade(controlsHost, docked && !Model.IsOnStandby && (visible || Model.IsEditing), animate);
+        Fade(standby.EndButton, docked && Model.IsOnStandby && visible, animate);
     }
 
-    /// <summary>Everything the control bar draws, so it's rebuilt when that changes and not before.</summary>
-    private string ControlsState() => string.Join("|",
-        string.Join(";", store.Slots.Select(slot => $"{slot.Id},{slot.Name},{slot.State},{slot.IsPictureStuck},{slot.ShowsPicture},{slot.RecordingSince != null},{Model.PhoneIsShown(slot.Id.ToString())}")),
-        string.Join(";", Model.Scenes.Select(scene => $"{scene.Id},{scene.Name},{scene.IsLocked}")),
-        $"{Model.CurrentSceneId},{Model.DiffersFromLockedScene}",
-        string.Join(";", Model.Arrangement.Items.Where(item => item.Kind != StageSourceKind.Phone).Select(item =>
-            $"{item.Id},{item.Kind},{item.DisplayName},{item.IsHidden},{item.Kind == StageSourceKind.Window && Controller.WindowSource(item)?.IsMinimized == true}")),
-        $"{Model.IsEditing},{Model.IsLocked},{store.CanAddSlot},{store.BezelsForAllSlots},{store.IsAnyRecording},{Controller.ControlsPoppedOut}");
+    private static void Fade(UIElement control, bool show, bool animate)
+    {
+        if (control.IsHitTestVisible == show) return;
+        control.IsHitTestVisible = show;
+        control.BeginAnimation(OpacityProperty, new DoubleAnimation(show ? 1 : 0,
+            TimeSpan.FromSeconds(animate ? (show ? 0.15 : 0.4) : 0)));
+    }
 
     private void RebuildControls()
     {
-        string state = ControlsState();
+        if (Controller.ControlsPoppedOut || Model.IsOnStandby)
+        {
+            controls.ClosePopups();
+            controlsHost.Children.Clear();
+            controlsBuiltFrom = "";
+            return;
+        }
+        string state = controls.ControlsState();
         if (state == controlsBuiltFrom) return;
         controlsBuiltFrom = state;
+        controls.ClosePopups();
         controlsHost.Children.Clear();
-        if (!Controller.ControlsPoppedOut) controlsHost.Children.Add(controls.Docked());
-        controlsWindow?.Rebuild();
+        controlsHost.Children.Add(controls.Docked());
     }
 
     /// <summary>The control bar's own window is open while it's popped out and the Stage is open.</summary>
@@ -535,13 +589,13 @@ internal sealed class StageWindow : Window
         if (Controller.ControlsPoppedOut)
         {
             if (controlsWindow != null || new WindowInteropHelper(this).Handle == IntPtr.Zero) return;
-            var window = new StageControlsWindow(this, controls);
+            var window = new StagePresenterWindow(this, store);
             controlsWindow = window;
             window.Closed += (_, _) =>
             {
                 if (controlsWindow == window) controlsWindow = null;
                 // Closed by hand: the control bar goes back onto the Stage.
-                if (!window.ClosedWithStage) Controller.SetControlsPoppedOut(false);
+                if (!window.ClosedWithStage && !App.Current.Quitting) Controller.SetControlsPoppedOut(false);
             };
             window.Show();
         }
@@ -557,17 +611,27 @@ internal sealed class StageWindow : Window
     /// <summary>Right-click anywhere on the Stage that has no menu of its own.</summary>
     private IEnumerable<object> StageMenuItems()
     {
-        bool locked = Model.IsLocked;
-        yield return Menus.Submenu("Add to Stage", menus.Add(), enabled: !locked);
-        yield return Menus.Submenu("Layout", menus.Layout(), enabled: !locked);
-        yield return Menus.Submenu("Scenes", menus.Scenes());
-        yield return Menus.Submenu("Background", menus.Background());
-        yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing);
-        yield return Menus.Item("Show Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption);
-        yield return Menus.Item("Controls in Their Own Window", () => Controller.SetControlsPoppedOut(!Controller.ControlsPoppedOut), isChecked: Controller.ControlsPoppedOut);
-        yield return new Separator();
-        yield return Menus.Submenu("Phones on Stage", menus.PhonesOnStage());
-        yield return new Separator();
+        yield return menus.Standby();
+        if (!Model.IsOnStandby)
+        {
+            yield return Menus.Submenu("Add to Stage", menus.Add(), enabled: !Model.IsLocked);
+            yield return Menus.Submenu("Layout", menus.Layout(), enabled: !Model.IsLocked);
+            yield return Menus.Submenu("Scenes", menus.Scenes());
+            yield return Menus.Submenu("Background", menus.Background());
+        }
+        yield return menus.StandbyScreen();
+        if (!Model.IsOnStandby)
+        {
+            yield return Menus.Item(Model.IsEditing ? "Done Editing" : "Edit Layout", Model.ToggleEditing);
+            yield return Menus.Item("Show Caption Bar", () => store.SetShowsStageCaption(!store.ShowsStageCaption), isChecked: store.ShowsStageCaption);
+        }
+        yield return menus.PresenterView();
+        if (!Model.IsOnStandby)
+        {
+            yield return new Separator();
+            yield return Menus.Submenu("Phones on Stage", menus.PhonesOnStage());
+            yield return new Separator();
+        }
         yield return Menus.Item("Show Wall", MainWindow.ShowMain);
         yield return Menus.Item("Close Stage", Close);
     }
@@ -1077,17 +1141,24 @@ internal sealed class StageWindow : Window
 /// people watching the Stage seeing the controls. It's kept out of screen sharing and recordings where
 /// Windows allows it. Closing it puts the control bar back on the Stage.
 /// </summary>
-internal sealed class StageControlsWindow : Window
+internal sealed class StagePresenterWindow : Window
 {
     private readonly StageControls controls;
     private readonly Window stage;
+    private readonly StageController controller;
+    private string builtFrom = "";
+    private double sceneOffset;
 
-    public StageControlsWindow(Window stage, StageControls controls)
+    public StagePresenterWindow(Window stage, SlotStore store)
     {
         this.stage = stage;
-        this.controls = controls;
-        Title = "Stage Controls";
-        Owner = stage;
+        controller = store.Stage;
+        var menus = new StageMenus(store, () => this);
+        menus.BindStandbyShortcut(this);
+        controls = new StageControls(store, menus, () => this, presenter: true);
+        Title = "Presenter View";
+        Topmost = true;
+        ShowActivated = false;
         Icon = Application.Current.MainWindow?.Icon;
         WindowStyle = WindowStyle.ToolWindow;
         ResizeMode = ResizeMode.CanResize;
@@ -1113,6 +1184,13 @@ internal sealed class StageControlsWindow : Window
             Loaded += (_, _) => PlaceNearStage();
         }
         SourceInitialized += (_, _) => Native.ExcludeFromCapture(new WindowInteropHelper(this).Handle);
+        IsVisibleChanged += (_, _) => WatchSources();
+        StateChanged += (_, _) => WatchSources();
+        Closed += (_, _) =>
+        {
+            controller.SetPresenterVisible(false);
+            ClosePopups();
+        };
         LocationChanged += (_, _) =>
         {
             if (IsLoaded && WindowState == WindowState.Normal) Settings.Current.StageControlsPosition = [Left, Top];
@@ -1129,14 +1207,36 @@ internal sealed class StageControlsWindow : Window
         Close();
     }
 
-    public void Rebuild() => Content = controls.Panel();
+    public void ClosePopups() => controls.ClosePopups();
+
+    /// <summary>Dialogs opened by the Presenter View have their own window handles.</summary>
+    public static void SetDialogCaptureExclusion(Window window)
+    {
+        void Exclude() => Native.ExcludeFromCapture(new WindowInteropHelper(window).Handle, window.Owner is StagePresenterWindow);
+        if (new WindowInteropHelper(window).Handle == IntPtr.Zero) window.SourceInitialized += (_, _) => Exclude();
+        else Exclude();
+    }
+
+    public void Rebuild()
+    {
+        var readiness = controller.Model.Scenes.Select(controller.Readiness).ToList();
+        string state = controls.ControlsState(readiness);
+        if (state == builtFrom) return;
+        builtFrom = state;
+        if (controls.SceneList is { IsLoaded: true } list) sceneOffset = list.VerticalOffset;
+        ClosePopups();
+        Content = controls.Panel(readiness, sceneOffset);
+    }
+
+    private void WatchSources() => controller.SetPresenterVisible(IsVisible && WindowState != WindowState.Minimized);
 
     /// <summary>The first time: just above the Stage's top left corner, or inside it if there's no room above.</summary>
     private void PlaceNearStage()
     {
-        double left = stage.Left + 20;
-        double top = stage.Top - ActualHeight - 8;
-        if (top < SystemParameters.WorkArea.Top) top = stage.Top + 40;
+        var corner = stage.WindowState == WindowState.Minimized ? stage.RestoreBounds.TopLeft : new Point(stage.Left, stage.Top);
+        double left = corner.X + 20;
+        double top = corner.Y - ActualHeight - 8;
+        if (top < SystemParameters.WorkArea.Top) top = corner.Y + 40;
         Left = Math.Max(SystemParameters.WorkArea.Left, left);
         Top = top;
     }
