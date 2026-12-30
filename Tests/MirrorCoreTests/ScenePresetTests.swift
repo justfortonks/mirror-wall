@@ -78,6 +78,44 @@ final class ScenePresetTests: XCTestCase {
         XCTAssertEqual(preset.scenes[2].background, .init(color: "#334455"))
     }
 
+    func testBuiltInBackgroundsRoundTripByName() throws {
+        let own = StageBackground(color: "#112233", image: "builtin:deep-slate-2")
+        let shared = StageBackground(image: "builtin:" + String(repeating: "a", count: 64))
+        let preset = ScenePreset.export(scenes: [
+            .init(name: "Own", arrangement: .init(background: own)),
+            .init(name: "Shared", arrangement: .init())
+        ], defaultBackground: shared, slots: [], windowMemory: [:]) {
+            XCTFail("Unexpected image lookup: \($0)")
+            return nil
+        }
+
+        XCTAssertTrue(preset.images.isEmpty)
+        XCTAssertEqual(preset.scenes.map(\.background), [.init(color: own.color, image: own.image), .init(image: shared.image)])
+        let decoded = try ScenePreset.decode(preset.encode())
+        XCTAssertEqual(decoded, preset)
+        let scenes = decoded.buildScenes(phones: [:], slotNames: [:], windows: [:], cameras: [:],
+                                         images: [:], hostHasDefaultBackground: true)
+        XCTAssertEqual(scenes.map(\.arrangement.background), [own, shared])
+    }
+
+    func testMalformedBuiltInBackgroundsAreOmittedOnExportAndRejectedOnRead() throws {
+        let names = ["builtin:", "builtin:../x", "builtin:Slate", "builtin:é", "builtin:\u{0301}", "builtin:slate\n",
+                     "builtin:" + String(repeating: "a", count: 65)]
+        for name in names {
+            let own = StageBackground(color: "#112233", image: name)
+            let preset = ScenePreset.export(scenes: [
+                .init(name: "Own", arrangement: .init(background: own)),
+                .init(name: "Shared", arrangement: .init())
+            ], defaultBackground: .init(image: name), slots: [], windowMemory: [:]) {
+                XCTFail("Unexpected image lookup: \($0)")
+                return nil
+            }
+            XCTAssertTrue(preset.images.isEmpty)
+            XCTAssertEqual(preset.scenes.map(\.background), [.init(color: own.color), nil])
+            try assertDamaged(.init(scenes: [.init(name: "Scene", layout: .free, background: .init(image: name), items: [])]))
+        }
+    }
+
     func testExportFallbackWindowNamesAndUniquePhoneRoles() throws {
         let items: [StageItem] = [
             .init(kind: .window, key: "bundle", label: "SECRET"),
@@ -136,6 +174,12 @@ final class ScenePresetTests: XCTestCase {
         preset = fixture
         preset.images[0].id = ""
         try assertDamaged(preset)
+        for id in ["builtin:deep-slate", "builtin:"] {
+            preset = fixture
+            preset.images[0].id = id
+            preset.scenes[1].background?.image = id
+            try assertDamaged(preset)
+        }
         preset = fixture
         preset.scenes[0].items.append(preset.scenes[0].items[0])
         try assertDamaged(preset)

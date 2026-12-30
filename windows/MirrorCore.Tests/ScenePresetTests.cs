@@ -89,6 +89,52 @@ public sealed class ScenePresetTests
     }
 
     [Fact]
+    public void BuiltInBackgroundsRoundTripByName()
+    {
+        var own = new StageBackground("#112233", "builtin:deep-slate-2");
+        var shared = new StageBackground(Image: "builtin:" + new string('a', 64));
+        var preset = ScenePreset.Export([Layout("Own", [], own), Layout("Shared", [])], shared, [],
+            new Dictionary<string, RememberedWindow>(), name =>
+            {
+                Assert.Fail($"Unexpected image lookup: {name}");
+                return null;
+            });
+
+        Assert.Empty(preset.Images);
+        Assert.Equal([new ScenePreset.Background(own.Color, own.Image), new ScenePreset.Background(Image: shared.Image)],
+            preset.Scenes.Select(scene => scene.Background));
+        var decoded = ScenePreset.Decode(preset.Encode());
+        Assert.Empty(decoded.Images);
+        var scenes = decoded.BuildScenes(new Dictionary<string, int>(), new Dictionary<int, string>(),
+            new Dictionary<string, ScenePreset.ResolvedSource>(), new Dictionary<string, ScenePreset.ResolvedSource>(),
+            new Dictionary<string, string>(), hostHasDefaultBackground: true);
+        Assert.Equal([own, shared], scenes.Select(scene => scene.Arrangement.Background));
+    }
+
+    [Fact]
+    public void MalformedBuiltInBackgroundsAreOmittedOnExportAndRejectedOnRead()
+    {
+        string[] names = ["builtin:", "builtin:../x", "builtin:Slate", "builtin:é", "builtin:\u0301", "builtin:slate\n",
+            "builtin:" + new string('a', 65)];
+        var fixture = JsonNode.Parse(FixtureData())!;
+        foreach (string name in names)
+        {
+            var own = new StageBackground("#112233", name);
+            var preset = ScenePreset.Export([Layout("Own", [], own), Layout("Shared", [])], new StageBackground(Image: name), [],
+                new Dictionary<string, RememberedWindow>(), image =>
+                {
+                    Assert.Fail($"Unexpected image lookup: {image}");
+                    return null;
+                });
+            Assert.Empty(preset.Images);
+            Assert.Equal([new ScenePreset.Background(own.Color), null], preset.Scenes.Select(scene => scene.Background));
+
+            fixture["scenes"]![0]!["background"] = new JsonObject { ["image"] = name };
+            AssertDamaged(fixture);
+        }
+    }
+
+    [Fact]
     public void ExportFallbackWindowNamesAndUniquePhoneRoles()
     {
         var items = new List<StageItem>
@@ -149,6 +195,13 @@ public sealed class ScenePresetTests
         {
             var fixture = JsonNode.Parse(FixtureData())!;
             change(fixture);
+            AssertDamaged(fixture);
+        }
+        foreach (string id in new[] { "builtin:deep-slate", "builtin:" })
+        {
+            var fixture = JsonNode.Parse(FixtureData())!;
+            fixture["images"]![0]!["id"] = id;
+            fixture["scenes"]![1]!["background"]!["image"] = id;
             AssertDamaged(fixture);
         }
     }

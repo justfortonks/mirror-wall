@@ -16,6 +16,7 @@ public sealed record ScenePreset
     public const string UnassignedPrefix = "unassigned-";
     private const int EntryLimit = 100;
     private const int NameLimit = 100;
+    private const string BuiltinImagePrefix = "builtin:";
 
     public sealed class ReadException(bool newerVersion = false) : Exception
     {
@@ -106,6 +107,7 @@ public sealed record ScenePreset
         {
             if (image?.Extension == null || sources.Contains(image.Id)) throw new ReadException();
             AddId(pictures, image.Id);
+            if (image.Id.StartsWith(BuiltinImagePrefix, StringComparison.Ordinal)) throw new ReadException();
         }
 
         var scenes = Scenes.Select((scene, index) =>
@@ -113,7 +115,7 @@ public sealed record ScenePreset
             if (scene == null || scene.Items.Count > EntryLimit || scene.Layout is not ("sideBySide" or "stacked" or "grid" or "free"))
                 throw new ReadException();
             string? image = scene.Background?.Image;
-            if (image != null && !pictures.Contains(image)) throw new ReadException();
+            if (image != null && !pictures.Contains(image) && !IsBuiltinImage(image)) throw new ReadException();
             var seenPhones = new HashSet<string>(StringComparer.Ordinal);
             var items = scene.Items.Select(item =>
             {
@@ -155,6 +157,9 @@ public sealed record ScenePreset
 
     private static string? ProgramComponent(string? program) =>
         Tidy(program?.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries).LastOrDefault());
+
+    private static bool IsBuiltinImage(string image) =>
+        Regex.IsMatch(image, @"\A" + BuiltinImagePrefix + @"[a-z0-9-]{1,64}\z");
 
     private static Background? CleanBackground(string? color, string? image)
     {
@@ -230,6 +235,7 @@ public sealed record ScenePreset
 
         string? ImageId(string name)
         {
+            if (name.StartsWith(BuiltinImagePrefix, StringComparison.Ordinal)) return IsBuiltinImage(name) ? name : null;
             if (imageIds.TryGetValue(name, out string? id)) return id;
             if (imageData(name) is { } data)
             {
@@ -449,7 +455,8 @@ public sealed record ScenePreset
                     ? entry.Name : source.Name;
                 items.Add(new StageItem(Guid.NewGuid(), source.Kind, source.Key, source.Label, frame, entry.Turns, entry.Hidden, name));
             }
-            string? image = scene.Background?.Image is { } id ? imageNames.GetValueOrDefault(id) : null;
+            string? image = scene.Background?.Image;
+            if (image != null && !IsBuiltinImage(image)) image = imageNames.GetValueOrDefault(image);
             string? color = scene.Background?.Color ?? (image == null && hostHasDefaultBackground ? "#000000" : null);
             return new SavedStageLayout(Guid.NewGuid(), scene.Name, new StageArrangement
             {
