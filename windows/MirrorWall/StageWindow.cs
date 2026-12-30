@@ -349,7 +349,8 @@ internal sealed class StageWindow : Window
         if (on && (changed || standbyPictureDrawn != Model.StandbyPicture))
         {
             standbyPictureDrawn = Model.StandbyPicture;
-            standby.ShowPicture(standbyPictureDrawn is { } name ? Controller.BackgroundImage(name) : null);
+            standby.ShowPicture(standbyPictureDrawn is { } name ? Controller.BackgroundImage(name) : null,
+                StageBuiltInBackgrounds.IsBuiltIn(standbyPictureDrawn));
         }
         if (!changed) return;
         if (on)

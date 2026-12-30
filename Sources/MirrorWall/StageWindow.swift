@@ -1470,12 +1470,29 @@ private struct StageBackgroundChoices: View {
                 StageColorPicker.shared.pick(initial: current?.color) { hex in choose(StageBackground(color: hex)) }
             }
         }
+        StageBuiltInBackgroundMenu(current: current?.image) { choose(StageBackground(image: $0)) }
         Toggle("Picture…", isOn: Binding(
-            get: { current?.image != nil },
+            get: { current?.image != nil && !StageBuiltInBackgrounds.isBuiltIn(current?.image) },
             set: { _ in
                 if let picture = stage.chooseBackgroundPicture() { choose(picture) }
             }
         ))
+    }
+}
+
+struct StageBuiltInBackgroundMenu: View {
+    let current: String?
+    let choose: (String) -> Void
+
+    var body: some View {
+        Menu("Built-In") {
+            ForEach(StageBuiltInBackgrounds.choices, id: \.image) { choice in
+                Toggle(choice.name, isOn: Binding(
+                    get: { current == choice.image },
+                    set: { _ in choose(choice.image) }
+                ))
+            }
+        }
     }
 }
 

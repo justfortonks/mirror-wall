@@ -159,6 +159,33 @@ public class StageSceneTests
     }
 
     [Fact]
+    public void BuiltInBackgroundChoicesAndLookup()
+    {
+        var choices = StageBuiltInBackgrounds.Choices;
+        string[] slugs = ["deep-slate", "deep-pine", "warm-umber", "deep-cobalt", "deep-plum"];
+        Assert.Equal(new[] { "Deep Slate", "Deep Pine", "Warm Umber", "Deep Cobalt", "Deep Plum" }, choices.Select(choice => choice.Name));
+        Assert.Equal(slugs.Select(slug => $"builtin:{slug}"), choices.Select(choice => choice.Image));
+        Assert.Equal(slugs, choices.Select(choice => StageBuiltInBackgrounds.Slug(choice.Image)));
+        foreach (string unknown in new[] { "builtin:missing", "builtin:Deep-Slate", "builtin:deep-slate.png", "builtin:../deep-slate", "builtin:" })
+        {
+            Assert.True(StageBuiltInBackgrounds.IsBuiltIn(unknown));
+            Assert.Null(StageBuiltInBackgrounds.Slug(unknown));
+        }
+        Assert.False(StageBuiltInBackgrounds.IsBuiltIn("BUILTIN:deep-slate"));
+        Assert.False(StageBuiltInBackgrounds.IsBuiltIn("deep-slate.png"));
+        Assert.Null(StageBuiltInBackgrounds.Slug("deep-slate"));
+    }
+
+    [Fact]
+    public void BuiltInBackgroundSurvivesSaving()
+    {
+        var scene = new SavedStageLayout(Guid.NewGuid(), "Demo", new StageArrangement { Background = new StageBackground(Image: "builtin:deep-slate") });
+        var back = JsonSerializer.Deserialize<SavedStageLayout>(JsonSerializer.Serialize(scene))!;
+        Assert.Equal(scene, back);
+        Assert.Equal("builtin:deep-slate", back.Arrangement.Background?.Image);
+    }
+
+    [Fact]
     public void TheLayoutSettingStillReadsOldNumbers()
     {
         // Before scenes, the Stage's layout was saved as a number.

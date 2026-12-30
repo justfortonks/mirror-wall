@@ -66,9 +66,35 @@ public sealed record StageItem(Guid Id, StageSourceKind Kind, string Key, string
 
 /// <summary>What's behind the pictures on the Stage: a color, or a picture filling it.</summary>
 /// <param name="Color">"#RRGGBB".</param>
-/// <param name="Image">A picture's file name in Mirror Wall's Stage backgrounds folder; drawn filling
+/// <param name="Image">A copied picture's file name or a "builtin:" identifier; drawn filling
 /// the Stage (cropped to its shape), over <paramref name="Color"/> if both are set.</param>
 public sealed record StageBackground(string? Color = null, string? Image = null);
+
+/// <summary>Bundled pictures shared by the Stage and its standby screen.</summary>
+public static class StageBuiltInBackgrounds
+{
+    private const string Prefix = "builtin:";
+
+    public static IReadOnlyList<(string Name, string Image)> Choices { get; } =
+    [
+        ("Deep Slate", "builtin:deep-slate"),
+        ("Deep Pine", "builtin:deep-pine"),
+        ("Warm Umber", "builtin:warm-umber"),
+        ("Deep Cobalt", "builtin:deep-cobalt"),
+        ("Deep Plum", "builtin:deep-plum"),
+    ];
+
+    public static string? Slug(string image)
+    {
+        foreach (var choice in Choices)
+        {
+            if (choice.Image == image) return choice.Image[Prefix.Length..];
+        }
+        return null;
+    }
+
+    public static bool IsBuiltIn(string? image) => image?.StartsWith(Prefix, StringComparison.Ordinal) == true;
+}
 
 /// <summary>The items on the Stage, and how they're placed.</summary>
 public sealed record StageArrangement

@@ -1171,6 +1171,28 @@ final class StageSceneTests: XCTestCase {
         XCTAssertNil(restored.arrangement.background)
     }
 
+    func testBuiltInBackgroundChoicesAndLookup() {
+        let choices = StageBuiltInBackgrounds.choices
+        let slugs = ["deep-slate", "deep-pine", "warm-umber", "deep-cobalt", "deep-plum"]
+        XCTAssertEqual(choices.map(\.name), ["Deep Slate", "Deep Pine", "Warm Umber", "Deep Cobalt", "Deep Plum"])
+        XCTAssertEqual(choices.map(\.image), slugs.map { "builtin:" + $0 })
+        XCTAssertEqual(choices.map { StageBuiltInBackgrounds.slug(for: $0.image) }, slugs.map(Optional.some))
+        for unknown in ["builtin:missing", "builtin:Deep-Slate", "builtin:deep-slate.png", "builtin:../deep-slate", "builtin:"] {
+            XCTAssertTrue(StageBuiltInBackgrounds.isBuiltIn(unknown))
+            XCTAssertNil(StageBuiltInBackgrounds.slug(for: unknown))
+        }
+        XCTAssertFalse(StageBuiltInBackgrounds.isBuiltIn("BUILTIN:deep-slate"))
+        XCTAssertFalse(StageBuiltInBackgrounds.isBuiltIn("deep-slate.png"))
+        XCTAssertNil(StageBuiltInBackgrounds.slug(for: "deep-slate"))
+    }
+
+    func testBuiltInBackgroundSurvivesSaving() throws {
+        let scene = SavedStageLayout(name: "Demo", arrangement: StageArrangement(background: StageBackground(image: "builtin:deep-slate")))
+        let back = try JSONDecoder().decode(SavedStageLayout.self, from: JSONEncoder().encode(scene))
+        XCTAssertEqual(back, scene)
+        XCTAssertEqual(back.arrangement.background?.image, "builtin:deep-slate")
+    }
+
     func testHexColors() {
         let green = stageColorComponents(hex: "#00B140")
         XCTAssertEqual(green?.red, 0)
